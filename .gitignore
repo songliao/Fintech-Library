@@ -3,6 +3,13 @@ library-app/ai-cache/
 library-app/.trash/
 library-app/library-data.json.tmp
 
+# 个人文献不入库（本地保留，仅存在于本机）
+/*.pdf
+ipad-app/Seed/pdfs/
+ipad-app/Seed/cache/
+ipad-app/Seed/figs/
+ipad-app/Seed/seed.json
+
 # macOS / Xcode
 .DS_Store
 **/xcuserdata/

@@ -1,0 +1,342 @@
+import Foundation
+import SwiftUI
+import PDFKit
+import Observation
+
+struct Toast: Identifiable {
+    let id = UUID()
+    var msg: String
+    var kind: Kind = .info
+    var undo: (() -> Void)?
+    enum Kind { case info, danger, success }
+}
+
+@Observable
+final class LibraryStore {
+    var data = LibraryData(order: [], docs: [:])
+    var views: [SavedView] = []
+    var activeViewID: String?
+
+    var query = ""
+    var topic = "all"
+    var status = "all"
+    var type = "all"
+    var sort: SortKey = .manual
+    var layout = "grid"
+
+    var selecting = false
+    var selection = Set<String>()
+    var toasts: [Toast] = []
+    var aiMeta: [String: AICacheMeta] = [:]
+
+    private var trash: [(id: String, doc: Doc, index: Int)] = []
+    private var saveTask: Task<Void, Never>?
+
+    let root: URL
+    var pdfsDir: URL { root.appendingPathComponent("pdfs", isDirectory: true) }
+    var cacheDir: URL { root.appendingPathComponent("cache", isDirectory: true) }
+    var figsDir: URL { root.appendingPathComponent("figs", isDirectory: true) }
+    var libraryURL: URL { root.appendingPathComponent("library.json") }
+    var viewsURL: URL { root.appendingPathComponent("views.json") }
+
+    init() {
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        root = docs.appendingPathComponent("Library", isDirectory: true)
+        bootstrap()
+        load()
+    }
+
+    private func bootstrap() {
+        let fm = FileManager.default
+        try? fm.createDirectory(at: root, withIntermediateDirectories: true)
+        for dir in [pdfsDir, cacheDir, figsDir] {
+            try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        }
+        guard !fm.fileExists(atPath: libraryURL.path) else { return }
+        guard let seed = Bundle.main.resourceURL?.appendingPathComponent("Seed", isDirectory: true),
+              fm.fileExists(atPath: seed.path) else { return }
+        try? fm.copyItem(at: seed.appendingPathComponent("seed.json"), to: libraryURL)
+        for sub in ["pdfs", "cache", "figs"] {
+            let src = seed.appendingPathComponent(sub, isDirectory: true)
+            let dst = root.appendingPathComponent(sub, isDirectory: true)
+            if let items = try? fm.contentsOfDirectory(at: src, includingPropertiesForKeys: nil) {
+                for item in items {
+                    let target = dst.appendingPathComponent(item.lastPathComponent)
+                    if !fm.fileExists(atPath: target.path) {
+                        try? fm.copyItem(at: item, to: target)
+                    }
+                }
+            }
+        }
+    }
+
+    private func load() {
+        if let raw = try? Data(contentsOf: libraryURL),
+           let decoded = try? JSONDecoder().decode(LibraryData.self, from: raw) {
+            data = decoded
+            for key in data.order { data.docs[key]?.id = key }
+            for (key, _) in data.docs where !data.order.contains(key) {
+                data.docs[key]?.id = key
+            }
+        }
+        if let raw = try? Data(contentsOf: viewsURL),
+           let decoded = try? JSONDecoder().decode([SavedView].self, from: raw) {
+            views = decoded
+        }
+        refreshAllMeta()
+    }
+
+    func refreshAllMeta() {
+        aiMeta = [:]
+        let fm = FileManager.default
+        guard let items = try? fm.contentsOfDirectory(at: cacheDir, includingPropertiesForKeys: nil) else { return }
+        for url in items where url.pathExtension == "json" {
+            let id = url.deletingPathExtension().lastPathComponent
+            if let raw = try? Data(contentsOf: url),
+               let meta = try? JSONDecoder().decode(AICacheMeta.self, from: raw) {
+                aiMeta[id] = meta
+            }
+        }
+    }
+
+    func persist() {
+        saveTask?.cancel()
+        saveTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            guard let self, !Task.isCancelled else { return }
+            let enc = JSONEncoder()
+            enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+            if let raw = try? enc.encode(self.data) { try? raw.write(to: self.libraryURL, options: .atomic) }
+            if let raw = try? enc.encode(self.views) { try? raw.write(to: self.viewsURL, options: .atomic) }
+        }
+    }
+
+    func pdfURL(_ id: String) -> URL { pdfsDir.appendingPathComponent(id) }
+    func cacheHTMLURL(_ id: String) -> URL { cacheDir.appendingPathComponent(id + ".html") }
+    func cacheMetaURL(_ id: String) -> URL { cacheDir.appendingPathComponent(id + ".json") }
+    func figsURL(_ id: String) -> URL { figsDir.appendingPathComponent(id, isDirectory: true) }
+
+    func fileSize(_ id: String) -> Int64 {
+        (try? FileManager.default.attributesOfItem(atPath: pdfURL(id).path)[.size] as? Int64) ?? 0
+    }
+
+    var totalBytes: Int64 { data.order.reduce(0) { $0 + fileSize($1) } }
+
+    // MARK: - 过滤与排序
+
+    var filtered: [Doc] {
+        var ids = data.order
+        if status != "all" { ids = ids.filter { data.docs[$0]?.status == status } }
+        if topic != "all" { ids = ids.filter { data.docs[$0]?.topics.contains(topic) == true } }
+        if type != "all" { ids = ids.filter { data.docs[$0]?.type == type } }
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        if !q.isEmpty {
+            ids = ids.filter { id in
+                guard let d = data.docs[id] else { return false }
+                let hay = [d.title, d.authorLine, d.venue, d.abstract, d.tags.joined(separator: " ")]
+                    .joined(separator: " ").lowercased()
+                return hay.contains(q)
+            }
+        }
+        var docs = ids.compactMap { data.docs[$0] }
+        switch sort {
+        case .manual: break
+        case .addedDesc: docs.reverse()
+        case .yearDesc: docs.sort { ($0.year ?? 0) > ($1.year ?? 0) }
+        case .yearAsc: docs.sort { ($0.year ?? 9999) < ($1.year ?? 9999) }
+        case .title: docs.sort { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
+        case .pagesDesc: docs.sort { $0.pages > $1.pages }
+        case .sizeDesc: docs.sort { fileSize($0.id) > fileSize($1.id) }
+        case .ratingDesc: docs.sort { $0.rating > $1.rating }
+        }
+        return docs
+    }
+
+    var hasActiveFilter: Bool {
+        !query.isEmpty || status != "all" || topic != "all" || type != "all"
+    }
+
+    func clearFilters() {
+        query = ""; status = "all"; topic = "all"; type = "all"; activeViewID = nil
+    }
+
+    func count(status: String) -> Int {
+        status == "all" ? data.order.count : data.order.filter { data.docs[$0]?.status == status }.count
+    }
+    func count(topic: String) -> Int {
+        data.order.filter { data.docs[$0]?.topics.contains(topic) == true }.count
+    }
+
+    // MARK: - 变更
+
+    func update(_ id: String, _ mutate: (inout Doc) -> Void) {
+        guard var doc = data.docs[id] else { return }
+        mutate(&doc)
+        data.docs[id] = doc
+        persist()
+    }
+
+    func delete(_ ids: [String]) {
+        let removed = ids.compactMap { id -> (String, Doc, Int)? in
+            guard let doc = data.docs[id], let idx = data.order.firstIndex(of: id) else { return nil }
+            return (id, doc, idx)
+        }
+        guard !removed.isEmpty else { return }
+        trash.append(contentsOf: removed)
+        for (id, _, _) in removed {
+            data.docs.removeValue(forKey: id)
+            data.order.removeAll { $0 == id }
+            selection.remove(id)
+        }
+        persist()
+        let names = removed.count == 1 ? "「\(removed[0].1.title)」" : "\(removed.count) 篇文献"
+        toast("已删除 \(names)", kind: .danger, undo: { [weak self] in self?.undoDelete() })
+    }
+
+    func undoDelete() {
+        guard !trash.isEmpty else { return }
+        let batch = trash
+        trash = []
+        for (id, doc, idx) in batch.sorted(by: { $0.index < $1.index }) {
+            data.docs[id] = doc
+            data.order.insert(id, at: min(idx, data.order.count))
+        }
+        persist()
+        toast("已恢复删除的文献", kind: .success)
+    }
+
+    func moveFiltered(from: IndexSet, to: Int, in filteredIDs: [String]) {
+        let moving = from.map { filteredIDs[$0] }
+        var rest = filteredIDs
+        for id in moving { rest.removeAll { $0 == id } }
+        let anchor = to < filteredIDs.count ? filteredIDs[to] : nil
+        var order = data.order
+        for id in moving { order.removeAll { $0 == id } }
+        let insertAt: Int
+        if let anchor, let idx = order.firstIndex(of: anchor) {
+            insertAt = idx
+        } else {
+            insertAt = order.count
+        }
+        order.insert(contentsOf: moving, at: insertAt)
+        data.order = order
+        persist()
+    }
+
+    func bulkSet(status: String? = nil, favorite: Bool? = nil) {
+        for id in selection {
+            update(id) { doc in
+                if let status { doc.status = status }
+                if let favorite { doc.favorite = favorite }
+            }
+        }
+        let n = selection.count
+        selection = []
+        selecting = false
+        toast("已更新 \(n) 篇文献", kind: .success)
+    }
+
+    // MARK: - 视图
+
+    func saveView(name: String) {
+        let view = SavedView(
+            id: UUID().uuidString,
+            name: name.isEmpty ? "未命名视图" : name,
+            state: ViewState(query: query, topic: topic, status: status, type: type, sort: sort.rawValue, layout: layout)
+        )
+        views.append(view)
+        activeViewID = view.id
+        persist()
+        toast("视图「\(view.name)」已保存", kind: .success)
+    }
+
+    func applyView(_ v: SavedView) {
+        query = v.state.query
+        topic = v.state.topic
+        status = v.state.status
+        type = v.state.type
+        sort = SortKey(rawValue: v.state.sort) ?? .manual
+        layout = v.state.layout
+        activeViewID = v.id
+    }
+
+    func deleteView(_ v: SavedView) {
+        views.removeAll { $0.id == v.id }
+        if activeViewID == v.id { activeViewID = nil }
+        persist()
+        toast("已删除视图「\(v.name)」", kind: .danger, undo: { [weak self] in
+            self?.views.append(v)
+            self?.persist()
+            self?.toast("已恢复视图", kind: .success)
+        })
+    }
+
+    // MARK: - 导入
+
+    func importPDFs(_ urls: [URL]) {
+        var added = 0
+        for url in urls {
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            guard let pdf = PDFDocument(url: url) else { continue }
+            var name = url.lastPathComponent
+            if data.docs[name] != nil {
+                name = UUID().uuidString.prefix(8) + "-" + name
+            }
+            let dest = pdfsDir.appendingPathComponent(name)
+            do {
+                try FileManager.default.copyItem(at: url, to: dest)
+            } catch { continue }
+            let text = (0..<min(2, pdf.pageCount)).compactMap { pdf.page(at: $0)?.string }.joined(separator: "\n")
+            let lines = text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { $0.count > 6 }
+            let title = lines.first.map { String($0.prefix(120)) } ?? name
+            let yearRange = text.range(of: "(19|20)\\d{2}", options: .regularExpression)
+            let year = yearRange.flatMap { Int(text[$0]) }
+            let doc = Doc(
+                id: name, title: title, authors: [], year: year, type: "paper",
+                venue: "", topics: [], tags: [], abstract: "",
+                status: "unread", rating: 0, favorite: false, notes: "", pages: pdf.pageCount
+            )
+            data.docs[name] = doc
+            data.order.insert(name, at: 0)
+            added += 1
+        }
+        if added > 0 {
+            persist()
+            toast("已导入 \(added) 篇文献", kind: .success)
+        } else {
+            toast("导入失败：无法读取 PDF", kind: .danger)
+        }
+    }
+
+    // MARK: - AI 缓存
+
+    func cachedHTML(_ id: String) -> String? {
+        try? String(contentsOf: cacheHTMLURL(id), encoding: .utf8)
+    }
+
+    func deleteCache(_ id: String) {
+        try? FileManager.default.removeItem(at: cacheHTMLURL(id))
+        try? FileManager.default.removeItem(at: cacheMetaURL(id))
+        aiMeta.removeValue(forKey: id)
+    }
+
+    func writeCache(_ id: String, html: String, meta: AICacheMeta) {
+        try? html.write(to: cacheHTMLURL(id), atomically: true, encoding: .utf8)
+        if let raw = try? JSONEncoder().encode(meta) {
+            try? raw.write(to: cacheMetaURL(id), options: .atomic)
+        }
+        aiMeta[id] = meta
+    }
+
+    // MARK: - Toast
+
+    func toast(_ msg: String, kind: Toast.Kind = .info, undo: (() -> Void)? = nil) {
+        let t = Toast(msg: msg, kind: kind, undo: undo)
+        toasts.append(t)
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: undo == nil ? 3_200_000_000 : 6_000_000_000)
+            self?.toasts.removeAll { $0.id == t.id }
+        }
+    }
+}

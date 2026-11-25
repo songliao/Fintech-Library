@@ -1,0 +1,450 @@
+import SwiftUI
+
+struct AIReaderView: View {
+    @Environment(LibraryStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    let id: String
+
+    @State private var prefs = ReaderPrefs.load()
+    @State private var bodyHTML: String?
+    @State private var meta: AICacheMeta?
+    @State private var cached = false
+    @State private var job = AIJob()
+    @State private var generating = false
+    @State private var progress: Double = 0
+    @State private var showSettings = false
+    @State private var showRegen = false
+    @State private var shareURL: URL?
+    @State private var pdfTarget: PDFTarget?
+    @State private var task: Task<Void, Never>?
+    @State private var headHeight: CGFloat = 110
+
+    private var doc: Doc? { store.data.docs[id] }
+    private var shellHTML: String {
+        ReaderShellBridge.shell(doc: doc, body: bodyHTML ?? "")
+    }
+
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            VStack(spacing: 0) {
+                head
+                Divider().overlay(Ink.line).opacity(prefs.headOff ? 0 : 1)
+                ZStack {
+                    if bodyHTML != nil {
+                        ReaderWebView(
+                            html: shellHTML,
+                            prefs: prefs,
+                            figsRoot: store.figsDir,
+                            onOpenPDF: { pid, page in pdfTarget = PDFTarget(id: pid, page: page) },
+                            onProgress: { progress = $0 }
+                        )
+                    } else {
+                        ReaderShellBridge.placeholder(doc: doc)
+                    }
+                    if generating { progressCard }
+                    if job.phase == .failed { errorCard }
+                }
+                readBar
+            }
+            if prefs.headOff { floatPill }
+        }
+        .background(Ink.bg0)
+        .onAppear(perform: open)
+        .onDisappear { task?.cancel() }
+        .onKeyPress(.init("h")) {
+            setHeadOff(!prefs.headOff)
+            return .handled
+        }
+        .fullScreenCover(item: $pdfTarget) { t in PDFReaderView(target: t) }
+        .sheet(isPresented: $showSettings) { SettingsView() }
+        .sheet(isPresented: Binding(
+            get: { shareURL != nil },
+            set: { if !$0 { shareURL = nil } }
+        )) {
+            if let url = shareURL { ShareSheet(items: [url]) }
+        }
+        .confirmationDialog("重新生成重排版？", isPresented: $showRegen, titleVisibility: .visible) {
+            Button("重新生成（消耗 token）", role: .destructive) {
+                store.deleteCache(id)
+                bodyHTML = nil
+                meta = nil
+                cached = false
+                startGeneration()
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("将删除当前缓存并重新调用 DeepSeek；阅读已有缓存不消耗 token。")
+        }
+    }
+
+    // MARK: - 打开与生成
+
+    private func open() {
+        meta = store.aiMeta[id]
+        if let raw = store.cachedHTML(id) {
+            bodyHTML = ReaderContent.prepare(raw, meta: meta, id: id)
+            cached = true
+        } else if !generating {
+            startGeneration()
+        }
+    }
+
+    private func startGeneration() {
+        guard Keychain.getToken() != nil else {
+            job.error = AIError.noToken.errorDescription
+            job.phase = .failed
+            return
+        }
+        generating = true
+        job = AIJob()
+        task?.cancel()
+        task = Task { @MainActor in
+            await AIService.reflow(id: id, store: store, job: job)
+            generating = false
+            if job.phase == .done {
+                meta = store.aiMeta[id]
+                if let raw = store.cachedHTML(id) {
+                    bodyHTML = ReaderContent.prepare(raw, meta: meta, id: id)
+                    cached = true
+                    progress = 0
+                }
+                store.toast("重排完成，已缓存到本机", kind: .success)
+            }
+        }
+    }
+
+    private func setHeadOff(_ off: Bool) {
+        withAnimation(.easeInOut(duration: 0.42)) { prefs.headOff = off }
+        prefs.save()
+    }
+
+    private func setPrefs(_ mutate: (inout ReaderPrefs) -> Void) {
+        mutate(&prefs)
+        prefs.save()
+    }
+
+    // MARK: - 顶栏
+
+    private var head: some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 12) {
+                Button {
+                    dismiss()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Ink.inkDim)
+                        .frame(width: 32, height: 32)
+                        .background(Ink.bg3, in: Circle())
+                        .overlay(Circle().strokeBorder(Ink.line, lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("关闭阅读页")
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(doc?.title ?? id)
+                        .font(Serif.font(15, weight: .semibold))
+                        .foregroundStyle(Ink.ink)
+                        .lineLimit(1)
+                    badges
+                }
+                Spacer()
+                Button {
+                    pdfTarget = PDFTarget(id: id)
+                } label: {
+                    Label("PDF 原文", systemImage: "doc.richtext")
+                }
+                .buttonStyle(QuietButtonStyle())
+                Button {
+                    showRegen = true
+                } label: {
+                    Label("重新生成", systemImage: "arrow.clockwise")
+                }
+                .buttonStyle(QuietButtonStyle())
+                .disabled(generating)
+                Button {
+                    exportShare()
+                } label: {
+                    Image(systemName: "square.and.arrow.up")
+                }
+                .buttonStyle(QuietButtonStyle())
+                .disabled(bodyHTML == nil || generating)
+                .accessibilityLabel("分享 HTML")
+                Button {
+                    setHeadOff(true)
+                } label: {
+                    Image(systemName: "chevron.up")
+                        .font(.system(size: 13, weight: .semibold))
+                }
+                .buttonStyle(QuietButtonStyle())
+                .accessibilityLabel("收起顶栏，全屏阅读")
+            }
+            HStack(spacing: 8) {
+                toolButton("textformat.size.smaller", label: "缩小字号") {
+                    setPrefs { $0.fs = max(0, $0.fs - 1) }
+                }
+                .disabled(prefs.fs == 0)
+                toolButton("textformat.size.larger", label: "放大字号") {
+                    setPrefs { $0.fs = min(2, $0.fs + 1) }
+                }
+                .disabled(prefs.fs == 2)
+                toolToggle("宽栏", on: prefs.wide) { setPrefs { $0.wide.toggle() } }
+                toolToggle("纸面", on: prefs.paper) { setPrefs { $0.paper.toggle() } }
+                Spacer()
+                Text("快捷键 H 收起 / 展开顶栏")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(Ink.faint)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(Ink.bg1)
+        .background(
+            GeometryReader { proxy in
+                Color.clear.preference(key: HeadHeightKey.self, value: proxy.size.height)
+            }
+        )
+        .onPreferenceChange(HeadHeightKey.self) { headHeight = $0 }
+        .frame(height: prefs.headOff ? 0 : headHeight)
+        .opacity(prefs.headOff ? 0 : 1)
+        .clipped()
+        .accessibilityHidden(prefs.headOff)
+    }
+
+    private var badges: some View {
+        HStack(spacing: 6) {
+            badge(meta?.model ?? AIService.model, color: Ink.muted)
+            if let meta {
+                badge("\(meta.chunks) 段", color: Ink.muted)
+                badge(fmtDate(meta.createdDate), color: Ink.muted)
+                badge(meta.v >= 2 ? "KaTeX 公式" : "旧版排版", color: meta.v >= 2 ? Ink.cyan : Ink.amber)
+                if meta.truncated { badge("正文过长已截断", color: Ink.amber) }
+            }
+            if cached && !generating { badge("已缓存 · 零 token", color: Ink.green) }
+            if generating { badge("重排中", color: Ink.gold) }
+        }
+    }
+
+    private func badge(_ text: String, color: Color) -> some View {
+        Text(text)
+            .font(.system(size: 10, weight: .semibold))
+            .foregroundStyle(color)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2.5)
+            .background(color.opacity(0.1), in: Capsule())
+            .overlay(Capsule().strokeBorder(color.opacity(0.3), lineWidth: 1))
+    }
+
+    private func toolButton(_ icon: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 13))
+                .foregroundStyle(Ink.inkDim)
+                .frame(width: 34, height: 28)
+                .background(Ink.bg3, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Ink.line, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+
+    private func toolToggle(_ label: String, on: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(label)
+                .font(.system(size: 12, weight: on ? .semibold : .medium))
+                .foregroundStyle(on ? Ink.gold : Ink.inkDim)
+                .padding(.horizontal, 12)
+                .frame(height: 28)
+                .background(on ? Ink.goldSoft : Ink.bg3, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(on ? Ink.gold.opacity(0.45) : Ink.line, lineWidth: 1)
+                )
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .accessibilityValue(on ? "已开启" : "已关闭")
+    }
+
+    private var floatPill: some View {
+        HStack(spacing: 0) {
+            Button {
+                setHeadOff(false)
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 11, weight: .semibold))
+                    Text("顶栏")
+                        .font(.system(size: 12.5, weight: .semibold))
+                }
+                .foregroundStyle(Ink.ink)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("展开顶栏")
+            Rectangle().fill(Ink.lineStrong).frame(width: 1, height: 18)
+            Button {
+                dismiss()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Ink.inkDim)
+                    .padding(.horizontal, 13)
+                    .padding(.vertical, 9)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("关闭阅读页")
+        }
+        .background(Ink.bg1.opacity(0.88), in: Capsule())
+        .overlay(Capsule().strokeBorder(Ink.cyan.opacity(0.35), lineWidth: 1))
+        .shadow(color: Ink.shadow, radius: 16, y: 6)
+        .padding(.top, 12)
+        .padding(.trailing, 16)
+        .transition(.move(edge: .top).combined(with: .opacity))
+    }
+
+    // MARK: - 进度 / 错误 / 阅读进度条
+
+    private var progressCard: some View {
+        VStack(spacing: 16) {
+            ProgressView()
+                .controlSize(.large)
+                .tint(Ink.gold)
+            Text("AI 重排中")
+                .font(Serif.font(17, weight: .semibold))
+                .foregroundStyle(Ink.ink)
+            VStack(alignment: .leading, spacing: 9) {
+                stepRow(1, "提取 PDF 文本", done: job.phase != .extract, detail: job.chars > 0 ? "\(job.chars) 字符" : nil)
+                stepRow(2, "分段重排", done: job.chunkTotal > 0 && job.chunkDone >= job.chunkTotal, detail: job.chunkTotal > 0 ? "\(job.chunkDone) / \(job.chunkTotal) 段" : nil)
+                stepRow(3, "组装与图版渲染", done: job.phase == .done, detail: nil)
+            }
+            .frame(maxWidth: 280, alignment: .leading)
+            Text("公式重建为 KaTeX · 图版保留原文页码")
+                .font(.system(size: 11.5))
+                .foregroundStyle(Ink.muted)
+            Button("取消") {
+                task?.cancel()
+                generating = false
+                job.phase = .idle
+                dismiss()
+            }
+            .buttonStyle(QuietButtonStyle())
+        }
+        .padding(28)
+        .background(Ink.bg2.opacity(0.97), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Ink.lineStrong, lineWidth: 1))
+        .shadow(color: Ink.shadow, radius: 30, y: 12)
+    }
+
+    private func stepRow(_ n: Int, _ title: String, done: Bool, detail: String?) -> some View {
+        HStack(spacing: 9) {
+            Image(systemName: done ? "checkmark.circle.fill" : "circle")
+                .font(.system(size: 14))
+                .foregroundStyle(done ? Ink.green : Ink.faint)
+            Text(title)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(done ? Ink.inkDim : Ink.ink)
+            Spacer()
+            if let detail {
+                Text(detail)
+                    .font(.system(size: 11.5).monospacedDigit())
+                    .foregroundStyle(Ink.muted)
+            }
+        }
+    }
+
+    private var errorCard: some View {
+        VStack(spacing: 14) {
+            Image(systemName: "exclamationmark.triangle")
+                .font(.system(size: 26, weight: .light))
+                .foregroundStyle(Ink.amber)
+            Text("重排失败")
+                .font(Serif.font(17, weight: .semibold))
+                .foregroundStyle(Ink.ink)
+            Text(job.error ?? "未知错误")
+                .font(.system(size: 13))
+                .foregroundStyle(Ink.muted)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 340)
+            HStack(spacing: 10) {
+                Button("重试") { startGeneration() }
+                    .buttonStyle(GoldButtonStyle())
+                if Keychain.getToken() == nil {
+                    Button("设置 Token") { showSettings = true }
+                        .buttonStyle(CyanButtonStyle())
+                }
+                Button("关闭") { dismiss() }
+                    .buttonStyle(QuietButtonStyle())
+            }
+        }
+        .padding(28)
+        .background(Ink.bg2.opacity(0.97), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Ink.lineStrong, lineWidth: 1))
+        .shadow(color: Ink.shadow, radius: 30, y: 12)
+    }
+
+    private var readBar: some View {
+        HStack(spacing: 10) {
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Ink.bg3)
+                    Capsule()
+                        .fill(Ink.gold)
+                        .frame(width: max(6, geo.size.width * progress))
+                }
+            }
+            .frame(height: 3)
+            Text("\(Int(progress * 100))%")
+                .font(.system(size: 10.5, weight: .medium).monospacedDigit())
+                .foregroundStyle(Ink.faint)
+                .frame(width: 34, alignment: .trailing)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 7)
+        .background(Ink.bg1)
+        .overlay(alignment: .top) { Rectangle().fill(Ink.line).frame(height: 1) }
+    }
+
+    private func exportShare() {
+        guard let bodyHTML else { return }
+        let html = ReaderContent.exportHTML(doc: doc, body: bodyHTML)
+        let name = (doc?.title ?? "paper").replacingOccurrences(of: "[/\\\\:*?\"<>|]", with: "_", options: .regularExpression)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(name + "-AI重排.html")
+        try? html.write(to: url, atomically: true, encoding: .utf8)
+        shareURL = url
+    }
+}
+
+enum ReaderShellBridge {
+    static func shell(doc: Doc?, body: String) -> String {
+        ReaderContent.shell(doc: doc, body: body)
+    }
+    static func placeholder(doc: Doc?) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("AI REFLOW · 重排阅读版")
+                    .font(.system(size: 11, weight: .semibold).monospaced())
+                    .tracking(2)
+                    .foregroundStyle(Ink.cyan)
+                Text(doc?.title ?? "")
+                    .font(Serif.font(26, weight: .bold))
+                    .foregroundStyle(Ink.ink)
+                if let authors = doc?.authorLine, !authors.isEmpty {
+                    Text(authors)
+                        .font(.system(size: 13.5))
+                        .foregroundStyle(Ink.inkDim)
+                }
+            }
+            .frame(maxWidth: 760, alignment: .leading)
+            .padding(.horizontal, 26)
+            .padding(.top, 44)
+        }
+    }
+}
+
+struct HeadHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 110
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}

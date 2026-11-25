@@ -1,0 +1,17 @@
+library-app/ai-config.json
+library-app/ai-cache/
+library-app/.trash/
+library-app/library-data.json.tmp
+
+# macOS / Xcode
+.DS_Store
+**/xcuserdata/
+**/*.xcuserstate
+DerivedData/
+
+# iPad 构建产物与测试产物
+ipad-app/.dd/
+ipad-app/.shots/
+ipad-app/build/
+*.ipa
+*.xcresult

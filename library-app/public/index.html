@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Fintech Library · 量化金融文献库</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230d1424'/%3E%3Cpath d='M14 18c6-3 12-3 18 0v30c-6-3-12-3-18 0zM50 18c-6-3-12-3-18 0v30c6-3 12-3 18 0z' fill='none' stroke='%23e8b34b' stroke-width='3.5' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="vendor/katex/katex.min.css">
+</head>
+<body>
+
+<div class="bg" aria-hidden="true">
+  <div class="bg-grid"></div>
+  <div class="bg-grain"></div>
+</div>
+
+<header class="topbar">
+  <button id="menuBtn" class="icon-btn menu-btn" aria-label="打开侧栏">
+    <svg viewBox="0 0 24 24" width="20" height="20"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+  </button>
+  <a class="brand" href="/" aria-label="Fintech Library 首页">
+    <span class="brand-mark">
+      <svg viewBox="0 0 64 64" width="26" height="26"><path d="M14 18c6-3 12-3 18 0v30c-6-3-12-3-18 0zM50 18c-6-3-12-3-18 0v30c6-3 12-3 18 0z" fill="none" stroke="currentColor" stroke-width="4" stroke-linejoin="round"/></svg>
+    </span>
+    <span class="brand-text"><b>Fintech Library</b><i>量化金融文献库</i></span>
+  </a>
+  <div class="search-wrap">
+    <svg class="search-ico" viewBox="0 0 24 24" width="16" height="16"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="m20 20-3.8-3.8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+    <input id="searchInput" type="search" placeholder="搜索标题、作者、标签、笔记…" autocomplete="off" spellcheck="false">
+    <kbd class="search-kbd">⌘K</kbd>
+  </div>
+  <div class="topbar-actions">
+    <label class="sort-wrap">
+      <span class="sort-label">排序</span>
+      <select id="sortSelect" aria-label="排序方式">
+        <option value="manual">自定义顺序</option>
+        <option value="added-desc">最近添加</option>
+        <option value="year-desc">年份 · 新→旧</option>
+        <option value="year-asc">年份 · 旧→新</option>
+        <option value="title">标题 A→Z</option>
+        <option value="pages-desc">页数最多</option>
+        <option value="size-desc">文件最大</option>
+        <option value="rating-desc">评分最高</option>
+      </select>
+    </label>
+    <div class="layout-toggle" role="group" aria-label="布局切换">
+      <button data-layout="grid" class="active" title="卡片视图">
+        <svg viewBox="0 0 24 24" width="16" height="16"><rect x="4" y="4" width="7" height="7" rx="1.5" fill="currentColor"/><rect x="13" y="4" width="7" height="7" rx="1.5" fill="currentColor"/><rect x="4" y="13" width="7" height="7" rx="1.5" fill="currentColor"/><rect x="13" y="13" width="7" height="7" rx="1.5" fill="currentColor"/></svg>
+      </button>
+      <button data-layout="list" title="列表视图">
+        <svg viewBox="0 0 24 24" width="16" height="16"><path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+    <button id="uploadBtn" class="btn-gold">
+      <svg viewBox="0 0 24 24" width="15" height="15"><path d="M12 16V4m0 0 5 5m-5-5L7 9M4 20h16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span>导入 PDF</span>
+    </button>
+  </div>
+</header>
+
+<div id="sideScrim" class="side-scrim"></div>
+<aside class="sidebar" id="sidebar">
+  <nav class="side-section">
+    <h3>书库</h3>
+    <div id="statusNav"></div>
+  </nav>
+  <nav class="side-section">
+    <h3>研究主题</h3>
+    <div id="topicNav"></div>
+  </nav>
+  <nav class="side-section">
+    <h3>保存的视图 <button id="saveViewBtn" class="mini-add" title="把当前筛选保存为视图">＋</button></h3>
+    <div id="viewNav"></div>
+  </nav>
+  <div class="side-stats">
+    <h3>馆藏概览</h3>
+    <div class="donut-row">
+      <svg id="donut" viewBox="0 0 120 120" width="104" height="104"></svg>
+      <div id="donutLegend" class="donut-legend"></div>
+    </div>
+    <div class="progress-block">
+      <div class="progress-label"><span>阅读进度</span><span id="progressText"></span></div>
+      <div class="progress-track"><div id="progressFill"></div></div>
+    </div>
+  </div>
+</aside>
+
+<main class="main">
+  <div class="toolbar">
+    <div id="resultInfo" class="result-info"></div>
+    <div class="type-chips" id="typeChips"></div>
+  </div>
+  <div id="bulkbar" class="bulkbar" hidden></div>
+  <div id="content"></div>
+  <footer class="foot-note">文献文件保存在本机 Fintech-Library 文件夹 · 删除的文件可在 library-app/.trash 中找回</footer>
+</main>
+
+<div id="drawerScrim" class="drawer-scrim"></div>
+<aside id="drawer" class="drawer" aria-hidden="true"></aside>
+
+<div id="pdfModal" class="pdf-modal" hidden>
+  <div class="pdf-head">
+    <div class="pdf-title" id="pdfTitle"></div>
+    <div class="pdf-actions">
+      <button id="pdfAiBtn" class="btn-ghost btn-ai-ghost">
+        <svg viewBox="0 0 24 24" width="14" height="14"><path d="M12 3l1.9 5.4L19 10l-5.1 1.6L12 17l-1.9-5.4L5 10l5.1-1.6z" fill="currentColor"/><path d="M18.5 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z" fill="currentColor" opacity=".7"/></svg>
+        AI 阅读
+      </button>
+      <a id="pdfExternal" class="btn-ghost" target="_blank" rel="noopener">新窗口打开</a>
+      <a id="pdfDownload" class="btn-ghost">下载</a>
+      <button id="pdfClose" class="btn-ghost pdf-close">
+        <svg viewBox="0 0 24 24" width="15" height="15"><path d="m6 6 12 12M18 6 6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+        关闭
+      </button>
+    </div>
+  </div>
+  <iframe id="pdfFrame" title="PDF 阅读器"></iframe>
+</div>
+
+<div id="aiModal" class="pdf-modal ai-modal" hidden>
+  <div class="ai-headwrap" id="aiHeadwrap">
+  <div class="pdf-head ai-head">
+    <div class="ai-head-title">
+      <span class="ai-spark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="16" height="16"><path d="M12 3l1.9 5.4L19 10l-5.1 1.6L12 17l-1.9-5.4L5 10l5.1-1.6z" fill="currentColor"/><path d="M18.5 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z" fill="currentColor" opacity=".7"/></svg>
+      </span>
+      <div class="ai-head-titles">
+        <div class="pdf-title" id="aiTitle"></div>
+        <div class="ai-badges" id="aiBadges"></div>
+      </div>
+    </div>
+    <div class="ai-tools" role="group" aria-label="阅读偏好">
+      <button id="aiFontDown" class="tool-btn" title="缩小字号">A−</button>
+      <span class="tool-val" id="aiFontVal">标准</span>
+      <button id="aiFontUp" class="tool-btn" title="放大字号">A＋</button>
+      <span class="tool-sep"></span>
+      <button id="aiWidth" class="tool-btn" title="切换行宽">宽栏</button>
+      <button id="aiTheme" class="tool-btn" title="切换纸面 / 夜间主题">纸面</button>
+      <span class="tool-sep"></span>
+      <button id="aiHeadHide" class="tool-btn tool-ico" title="收起顶栏，全屏阅读（快捷键 H）" aria-label="收起顶栏" aria-expanded="true">
+        <svg viewBox="0 0 24 24" width="14" height="14"><path d="m5 14.5 7-7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+    </div>
+    <div class="pdf-actions">
+      <button id="aiPdfBtn" class="btn-ghost">PDF 原文</button>
+      <button id="aiRegen" class="btn-ghost" title="删除缓存并重新调用 AI 重排全文（会消耗 token）">重新生成</button>
+      <button id="aiDownload" class="btn-ghost">下载 HTML</button>
+      <button id="aiSettings" class="btn-ghost">设置</button>
+      <button id="aiClose" class="btn-ghost pdf-close">
+        <svg viewBox="0 0 24 24" width="15" height="15"><path d="m6 6 12 12M18 6 6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+        关闭
+      </button>
+    </div>
+  </div>
+  </div>
+  <div class="ai-readbar"><div id="aiReadFill"></div></div>
+  <div class="ai-progress" id="aiProgress" hidden>
+    <div class="ai-steps">
+      <span class="ai-step" id="aiStep1"><i>1</i>提取全文</span>
+      <span class="ai-step" id="aiStep2"><i>2</i>AI 重排 <b id="aiChunkInfo"></b></span>
+      <span class="ai-step" id="aiStep3"><i>3</i>排版完成</span>
+    </div>
+    <div class="ai-track"><div id="aiBar"></div></div>
+    <div class="ai-progress-note" id="aiNote"></div>
+  </div>
+  <div class="ai-scroll" id="aiScroll">
+    <div class="ai-paper" id="aiPaper"></div>
+    <div class="ai-state" id="aiState" hidden></div>
+  </div>
+  <div class="ai-floatbar" id="aiFloatbar" inert>
+    <button id="aiHeadShow" class="fb-btn" title="展开顶栏（快捷键 H）">
+      <svg viewBox="0 0 24 24" width="13" height="13"><path d="m5 9.5 7 7 7-7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      顶栏
+    </button>
+    <span class="fb-sep"></span>
+    <button id="aiFloatClose" class="fb-btn fb-close" title="关闭阅读页（Esc）" aria-label="关闭阅读页">
+      <svg viewBox="0 0 24 24" width="13" height="13"><path d="m6 6 12 12M18 6 6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+    </button>
+  </div>
+</div>
+
+<div id="aiSetModal" class="modal-scrim" hidden>
+  <div class="modal-card ai-set-card">
+    <h3>AI 重排设置</h3>
+    <p>Token 仅保存在本机 library-app/ai-config.json；留空则回退读取环境变量 DEEPSEEK_API_KEY。</p>
+    <div class="ef-field"><label>API Token</label><input id="aiTokenInput" type="password" autocomplete="off" placeholder="sk-…"></div>
+    <div class="ef-field"><label>接口地址 Base URL</label><input id="aiBaseInput" autocomplete="off" placeholder="https://api.deepseek.com/v1"></div>
+    <div class="ef-field"><label>模型 Model</label><input id="aiModelInput" autocomplete="off" placeholder="deepseek-flash"></div>
+    <div class="ai-set-hint" id="aiSetHint"></div>
+    <div class="modal-actions">
+      <button id="aiSetCancel" class="btn-ghost">取消</button>
+      <button id="aiSetSave" class="btn-gold">保存</button>
+    </div>
+  </div>
+</div>
+
+<div id="viewModal" class="modal-scrim" hidden>
+  <div class="modal-card">
+    <h3>保存当前视图</h3>
+    <p>把当前的搜索、筛选与排序保存下来，之后在侧栏一键切换。</p>
+    <input id="viewNameInput" maxlength="40" placeholder="给视图起个名字，如「待读的 RMT 论文」">
+    <div class="modal-actions">
+      <button id="viewCancel" class="btn-ghost">取消</button>
+      <button id="viewSave" class="btn-gold">保存视图</button>
+    </div>
+  </div>
+</div>
+
+<div id="dropzone" class="dropzone" hidden>
+  <div class="dropzone-card">
+    <svg viewBox="0 0 24 24" width="44" height="44"><path d="M12 16V4m0 0 5 5m-5-5L7 9M4 20h16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <b>松开即导入 PDF</b>
+    <span>文件将保存到 Fintech-Library 文件夹并出现在书库中</span>
+  </div>
+</div>
+
+<div id="toasts" class="toasts" aria-live="polite"></div>
+<input type="file" id="fileInput" accept=".pdf,application/pdf" multiple hidden>
+
+<script src="vendor/katex/katex.min.js"></script>
+<script src="vendor/katex/auto-render.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

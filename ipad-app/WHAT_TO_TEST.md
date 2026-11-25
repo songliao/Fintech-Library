@@ -1,6 +1,6 @@
 # Fintech Library iPad — What to Test（v1.0.0 首发版）
 
-适用构建：TestFlight **1.0.0 (1795624899)**，对应 `main` 提交 4349c4c（图标 + Xcode 26 SDK 修复批次），2026-11-26 由 GitHub Actions 自动上传。
+适用构建：TestFlight **1.0.0 (1795624899)**，对应 `v1.0.0` 标签（图标 + Xcode 26 SDK 修复批次），2026-11-26 由 GitHub Actions 自动上传。
 若要送外部组（公测），直接复制下方「TestFlight 粘贴版」到 ASC 的 What to Test（上限 4,000 字符）。
 
 ---

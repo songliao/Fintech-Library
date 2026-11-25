@@ -22,3 +22,7 @@ ipad-app/.shots/
 ipad-app/build/
 *.ipa
 *.xcresult
+# web 端文献数据与脚本产物同样不入库（本地保留）
+library-app/library-data.json
+scripts/meta.json
+scripts/err.log

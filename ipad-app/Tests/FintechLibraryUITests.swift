@@ -107,6 +107,9 @@ final class FintechLibraryUITests: XCTestCase {
         let jumpField = app.textFields["页码"]
         jumpField.tap()
         jumpField.typeText("2")
+        // numberPad 键盘会盖住底栏的「跳转」，先点 PDF 内容区收起键盘
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
+        sleep(1)
         app.buttons["跳转"].tap()
         XCTAssertTrue(app.staticTexts["第 2 / 6 页"].waitForExistence(timeout: 5))
         app.buttons["关闭 PDF 阅读"].tap()

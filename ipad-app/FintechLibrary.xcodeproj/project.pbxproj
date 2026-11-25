@@ -7,7 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		1A0000000000000000000021 /* Seed in Resources */ = {isa = PBXBuildFile; fileRef = 1A0000000000000000000020 /* Seed */; };
+		1A0000000000000000000021 /* katex in Resources */ = {isa = PBXBuildFile; fileRef = 1A0000000000000000000020 /* katex */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -23,7 +23,7 @@
 /* Begin PBXFileReference section */
 		1A0000000000000000000005 /* FintechLibrary.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = FintechLibrary.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		1A0000000000000000000006 /* FintechLibraryUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = FintechLibraryUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
-		1A0000000000000000000020 /* Seed */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Seed; sourceTree = "<group>"; };
+		1A0000000000000000000020 /* katex */ = {isa = PBXFileReference; lastKnownFileType = folder; path = "Seed/katex"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -54,7 +54,7 @@
 			children = (
 				1A0000000000000000000008 /* Sources */,
 				1A0000000000000000000009 /* Tests */,
-				1A0000000000000000000020 /* Seed */,
+				1A0000000000000000000020 /* katex */,
 				1A0000000000000000000007 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -154,7 +154,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				1A0000000000000000000021 /* Seed in Resources */,
+				1A0000000000000000000021 /* katex in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

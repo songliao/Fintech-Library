@@ -53,8 +53,17 @@ final class LibraryStore {
             try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
         }
         guard !fm.fileExists(atPath: libraryURL.path) else { return }
-        guard let seed = Bundle.main.resourceURL?.appendingPathComponent("Seed", isDirectory: true),
-              fm.fileExists(atPath: seed.path) else { return }
+        // 文献永不打包：bundle 只带 katex 字体；DEBUG 下可用 FLIB_SEED_DIR 从磁盘目录 seed
+        var seed: URL?
+        #if DEBUG
+        if let dir = ProcessInfo.processInfo.environment["FLIB_SEED_DIR"] {
+            seed = URL(fileURLWithPath: dir, isDirectory: true)
+        }
+        #endif
+        if seed == nil {
+            seed = Bundle.main.resourceURL?.appendingPathComponent("Seed", isDirectory: true)
+        }
+        guard let seed, fm.fileExists(atPath: seed.appendingPathComponent("seed.json").path) else { return }
         try? fm.copyItem(at: seed.appendingPathComponent("seed.json"), to: libraryURL)
         for sub in ["pdfs", "cache", "figs"] {
             let src = seed.appendingPathComponent(sub, isDirectory: true)

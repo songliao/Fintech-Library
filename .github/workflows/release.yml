@@ -1,0 +1,111 @@
+name: 发布 iOS（TestFlight）
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      marketing_version:
+        description: '版本号（留空则用工程里的 MARKETING_VERSION）'
+        required: false
+        default: ''
+      upload:
+        description: '构建后上传 TestFlight'
+        type: boolean
+        default: true
+
+concurrency:
+  group: release-ios
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      KEY_ID: ${{ secrets.APPSTORE_KEY_ID }}
+      ISSUER_ID: ${{ secrets.APPSTORE_ISSUER_ID }}
+      TEAM_ID: ${{ secrets.APPSTORE_TEAM_ID }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # App Store Connect API 密钥：签名自动更新与 altool 上传共用
+      - name: 安装 App Store Connect API 密钥
+        run: |
+          mkdir -p ~/private_keys
+          echo "$APPSTORE_P8" | base64 --decode > ~/private_keys/AuthKey_${KEY_ID}.p8
+          chmod 600 ~/private_keys/AuthKey_${KEY_ID}.p8
+          ls -l ~/private_keys
+        env:
+          APPSTORE_P8: ${{ secrets.APPSTORE_P8 }}
+
+      # 版本号：tag v1.2.3 → CFBundleShortVersionString=1.2.3；
+      # 构建号用时间戳，保证 TestFlight 单调递增
+      - name: 计算版本号
+        id: ver
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            MARKETING="${GITHUB_REF_NAME#v}"
+          elif [ -n "$DISPATCH_VERSION" ]; then
+            MARKETING="$DISPATCH_VERSION"
+          else
+            MARKETING=$(sed -n 's/.*MARKETING_VERSION = \([0-9.]*\);.*/\1/p' \
+              ipad-app/FintechLibrary.xcodeproj/project.pbxproj | head -1)
+          fi
+          BUILD="$(date +%s)"
+          echo "marketing=$MARKETING" >> "$GITHUB_OUTPUT"
+          echo "build=$BUILD" >> "$GITHUB_OUTPUT"
+          echo "版本 $MARKETING ($BUILD)"
+        env:
+          DISPATCH_VERSION: ${{ inputs.marketing_version }}
+
+      - name: Archive（自动签名）
+        working-directory: ipad-app
+        env:
+          MARKETING: ${{ steps.ver.outputs.marketing }}
+          BUILD: ${{ steps.ver.outputs.build }}
+        run: |
+          xcodebuild \
+            -project FintechLibrary.xcodeproj \
+            -scheme FintechLibrary \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath build/FintechLibrary.xcarchive \
+            archive \
+            MARKETING_VERSION="$MARKETING" \
+            CURRENT_PROJECT_VERSION="$BUILD" \
+            DEVELOPMENT_TEAM="$TEAM_ID" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$HOME/private_keys/AuthKey_${KEY_ID}.p8" \
+            -authenticationKeyID "$KEY_ID" \
+            -authenticationKeyIssuerID "$ISSUER_ID"
+
+      - name: Export ipa
+        working-directory: ipad-app
+        run: |
+          xcodebuild \
+            -exportArchive \
+            -archivePath build/FintechLibrary.xcarchive \
+            -exportPath build \
+            -exportOptionsPlist ExportOptions.plist \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$HOME/private_keys/AuthKey_${KEY_ID}.p8" \
+            -authenticationKeyID "$KEY_ID" \
+            -authenticationKeyIssuerID "$ISSUER_ID"
+
+      - name: 上传 TestFlight
+        if: ${{ github.event_name == 'push' || inputs.upload }}
+        working-directory: ipad-app
+        run: |
+          xcrun altool --upload-app \
+            -f build/*.ipa \
+            --type ios \
+            --apiKey "$KEY_ID" \
+            --apiIssuer "$ISSUER_ID"
+
+      - name: 保存 ipa 构建产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: FintechLibrary-${{ steps.ver.outputs.marketing }}-${{ steps.ver.outputs.build }}
+          path: ipad-app/build/*.ipa
+          retention-days: 30

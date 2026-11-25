@@ -40,6 +40,12 @@ GitHub 仓库 → Settings → Secrets and variables → Actions → New reposit
 > 首次上传前必须完成这一步，否则 altool 会报
 > "No suitable application records were found"。
 
+> **密钥复用**：ASC API 密钥是账户级的，同一份 `.p8` / Key ID / Issuer ID /
+> 团队 ID（369YZ6L79Z）可直接配到其他仓库（如 Snowball-Pilot 的 iOS 发布
+> workflow，那边 secrets 名为 `ASC_P8` / `ASC_KEY_ID` / `ASC_ISSUER_ID` /
+> `ASC_TEAM_ID`），发布任意 App。若密钥泄露需在 ASC 停用，两个仓库会同时失效，
+> 届时换新密钥重配即可。
+
 ## 日常发布
 
 ```bash

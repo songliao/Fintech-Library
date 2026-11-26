@@ -34,6 +34,7 @@ struct LibraryView: View {
                     placement: .navigationBarDrawer(displayMode: .always),
                     prompt: "搜索标题、作者、标签、摘要"
                 )
+                .task { CloudSyncManager.shared.attach(store: store) }
                 .toolbar { toolbarContent }
         }
         .sheet(item: $detailTarget) { target in

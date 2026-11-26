@@ -16,9 +16,10 @@ struct Doc: Codable, Identifiable, Hashable {
     var favorite: Bool
     var notes: String
     var pages: Int
+    var modifiedAt: Double?
 
     enum CodingKeys: String, CodingKey {
-        case title, authors, year, type, venue, topics, tags, abstract, status, rating, favorite, notes, pages
+        case title, authors, year, type, venue, topics, tags, abstract, status, rating, favorite, notes, pages, modifiedAt
     }
 
     init(id: String, title: String, authors: [String], year: Int?, type: String, venue: String,
@@ -56,6 +57,7 @@ struct Doc: Codable, Identifiable, Hashable {
         favorite = try c.decodeIfPresent(Bool.self, forKey: .favorite) ?? false
         notes = try c.decodeIfPresent(String.self, forKey: .notes) ?? ""
         pages = try c.decodeIfPresent(Int.self, forKey: .pages) ?? 0
+        modifiedAt = try c.decodeIfPresent(Double.self, forKey: .modifiedAt)
     }
 
     func encode(to encoder: Encoder) throws {

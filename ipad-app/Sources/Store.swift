@@ -11,6 +11,7 @@ struct Toast: Identifiable {
     enum Kind { case info, danger, success }
 }
 
+@MainActor
 @Observable
 final class LibraryStore {
     var data = LibraryData(order: [], docs: [:])
@@ -181,8 +182,10 @@ final class LibraryStore {
     func update(_ id: String, _ mutate: (inout Doc) -> Void) {
         guard var doc = data.docs[id] else { return }
         mutate(&doc)
+        doc.modifiedAt = Date().timeIntervalSince1970
         data.docs[id] = doc
         persist()
+        CloudSyncManager.shared.noteDocsChanged([id])
     }
 
     func delete(_ ids: [String]) {
@@ -198,6 +201,7 @@ final class LibraryStore {
             selection.remove(id)
         }
         persist()
+        CloudSyncManager.shared.noteDocsDeleted(removed.map { $0.0 })
         let names = removed.count == 1 ? "「\(removed[0].1.title)」" : "\(removed.count) 篇文献"
         toast("已删除 \(names)", kind: .danger, undo: { [weak self] in self?.undoDelete() })
     }
@@ -211,6 +215,7 @@ final class LibraryStore {
             data.order.insert(id, at: min(idx, data.order.count))
         }
         persist()
+        CloudSyncManager.shared.noteDocsChanged(batch.map { $0.id })
         toast("已恢复删除的文献", kind: .success)
     }
 
@@ -230,6 +235,7 @@ final class LibraryStore {
         order.insert(contentsOf: moving, at: insertAt)
         data.order = order
         persist()
+        CloudSyncManager.shared.noteOrderChanged()
     }
 
     func bulkSet(status: String? = nil, favorite: Bool? = nil) {
@@ -256,6 +262,7 @@ final class LibraryStore {
         views.append(view)
         activeViewID = view.id
         persist()
+        CloudSyncManager.shared.noteViewChanged(view.id)
         toast("视图「\(view.name)」已保存", kind: .success)
     }
 
@@ -273,9 +280,11 @@ final class LibraryStore {
         views.removeAll { $0.id == v.id }
         if activeViewID == v.id { activeViewID = nil }
         persist()
+        CloudSyncManager.shared.noteViewDeleted(v.id)
         toast("已删除视图「\(v.name)」", kind: .danger, undo: { [weak self] in
             self?.views.append(v)
             self?.persist()
+            CloudSyncManager.shared.noteViewChanged(v.id)
             self?.toast("已恢复视图", kind: .success)
         })
     }
@@ -284,6 +293,7 @@ final class LibraryStore {
 
     func importPDFs(_ urls: [URL]) {
         var added = 0
+        var addedNames: [String] = []
         for url in urls {
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
@@ -308,10 +318,12 @@ final class LibraryStore {
             )
             data.docs[name] = doc
             data.order.insert(name, at: 0)
+            addedNames.append(name)
             added += 1
         }
         if added > 0 {
             persist()
+            CloudSyncManager.shared.noteDocsChanged(addedNames)
             toast("已导入 \(added) 篇文献", kind: .success)
         } else {
             toast("导入失败：无法读取 PDF", kind: .danger)
@@ -327,7 +339,9 @@ final class LibraryStore {
     func deleteCache(_ id: String) {
         try? FileManager.default.removeItem(at: cacheHTMLURL(id))
         try? FileManager.default.removeItem(at: cacheMetaURL(id))
+        try? FileManager.default.removeItem(at: figsURL(id))
         aiMeta.removeValue(forKey: id)
+        CloudSyncManager.shared.noteReflowDeleted(id)
     }
 
     func writeCache(_ id: String, html: String, meta: AICacheMeta) {
@@ -336,6 +350,7 @@ final class LibraryStore {
             try? raw.write(to: cacheMetaURL(id), options: .atomic)
         }
         aiMeta[id] = meta
+        CloudSyncManager.shared.noteReflowChanged(id)
     }
 
     // MARK: - Toast

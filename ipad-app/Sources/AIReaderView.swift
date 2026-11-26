@@ -3,7 +3,11 @@ import SwiftUI
 struct AIReaderView: View {
     @Environment(LibraryStore.self) private var store
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.horizontalSizeClass) private var hSize
     let id: String
+
+    /// iPhone 等窄屏：次要操作收进「更多」菜单
+    private var compact: Bool { hSize == .compact }
 
     @State private var prefs = ReaderPrefs.load()
     @State private var bodyHTML: String?
@@ -148,35 +152,63 @@ struct AIReaderView: View {
                     badges
                 }
                 Spacer()
-                Button {
-                    pdfTarget = PDFTarget(id: id)
-                } label: {
-                    Label("PDF 原文", systemImage: "doc.richtext")
+                if compact {
+                    Button {
+                        pdfTarget = PDFTarget(id: id)
+                    } label: {
+                        Label("PDF 原文", systemImage: "doc.richtext")
+                    }
+                    .buttonStyle(QuietButtonStyle())
+                    Menu {
+                        Button { showRegen = true } label: {
+                            Label("重新生成（消耗 token）", systemImage: "arrow.clockwise")
+                        }
+                        .disabled(generating)
+                        Button { exportShare() } label: {
+                            Label("分享 HTML", systemImage: "square.and.arrow.up")
+                        }
+                        .disabled(bodyHTML == nil || generating)
+                        Button { setHeadOff(true) } label: {
+                            Label("收起顶栏，全屏阅读", systemImage: "chevron.up")
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                            .font(.system(size: 18))
+                            .foregroundStyle(Ink.inkDim)
+                            .frame(width: 32, height: 32)
+                    }
+                    .accessibilityLabel("更多操作")
+                } else {
+                    Button {
+                        pdfTarget = PDFTarget(id: id)
+                    } label: {
+                        Label("PDF 原文", systemImage: "doc.richtext")
+                    }
+                    .buttonStyle(QuietButtonStyle())
+                    Button {
+                        showRegen = true
+                    } label: {
+                        Label("重新生成", systemImage: "arrow.clockwise")
+                    }
+                    .buttonStyle(QuietButtonStyle())
+                    .disabled(generating)
+                    Button {
+                        exportShare()
+                    } label: {
+                        Image(systemName: "square.and.arrow.up")
+                    }
+                    .buttonStyle(QuietButtonStyle())
+                    .disabled(bodyHTML == nil || generating)
+                    .accessibilityLabel("分享 HTML")
+                    Button {
+                        setHeadOff(true)
+                    } label: {
+                        Image(systemName: "chevron.up")
+                            .font(.system(size: 13, weight: .semibold))
+                    }
+                    .buttonStyle(QuietButtonStyle())
+                    .accessibilityLabel("收起顶栏，全屏阅读")
                 }
-                .buttonStyle(QuietButtonStyle())
-                Button {
-                    showRegen = true
-                } label: {
-                    Label("重新生成", systemImage: "arrow.clockwise")
-                }
-                .buttonStyle(QuietButtonStyle())
-                .disabled(generating)
-                Button {
-                    exportShare()
-                } label: {
-                    Image(systemName: "square.and.arrow.up")
-                }
-                .buttonStyle(QuietButtonStyle())
-                .disabled(bodyHTML == nil || generating)
-                .accessibilityLabel("分享 HTML")
-                Button {
-                    setHeadOff(true)
-                } label: {
-                    Image(systemName: "chevron.up")
-                        .font(.system(size: 13, weight: .semibold))
-                }
-                .buttonStyle(QuietButtonStyle())
-                .accessibilityLabel("收起顶栏，全屏阅读")
             }
             HStack(spacing: 8) {
                 toolButton("textformat.size.smaller", label: "缩小字号") {
@@ -190,9 +222,11 @@ struct AIReaderView: View {
                 toolToggle("宽栏", on: prefs.wide) { setPrefs { $0.wide.toggle() } }
                 toolToggle("纸面", on: prefs.paper) { setPrefs { $0.paper.toggle() } }
                 Spacer()
-                Text("快捷键 H 收起 / 展开顶栏")
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(Ink.faint)
+                if !compact {
+                    Text("快捷键 H 收起 / 展开顶栏")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(Ink.faint)
+                }
             }
         }
         .padding(.horizontal, 16)
@@ -212,10 +246,14 @@ struct AIReaderView: View {
 
     private var badges: some View {
         HStack(spacing: 6) {
-            badge(meta?.model ?? AIService.model, color: Ink.muted)
+            if !compact {
+                badge(meta?.model ?? AIService.model, color: Ink.muted)
+            }
             if let meta {
-                badge("\(meta.chunks) 段", color: Ink.muted)
-                badge(fmtDate(meta.createdDate), color: Ink.muted)
+                if !compact {
+                    badge("\(meta.chunks) 段", color: Ink.muted)
+                    badge(fmtDate(meta.createdDate), color: Ink.muted)
+                }
                 badge(meta.v >= 2 ? "KaTeX 公式" : "旧版排版", color: meta.v >= 2 ? Ink.cyan : Ink.amber)
                 if meta.truncated { badge("正文过长已截断", color: Ink.amber) }
             }

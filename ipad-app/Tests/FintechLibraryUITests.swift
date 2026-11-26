@@ -13,6 +13,9 @@ final class FintechLibraryUITests: XCTestCase {
         app.launch()
     }
 
+    /// iPhone 等窄屏（NavigationSplitView 侧栏默认收起、部分操作在菜单里）
+    private var isCompact: Bool { app.frame.width < 600 }
+
     private func shot(_ name: String) {
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = name
@@ -21,7 +24,11 @@ final class FintechLibraryUITests: XCTestCase {
     }
 
     func testBrowseSearchAndDetail() throws {
-        XCTAssertTrue(app.staticTexts["Fintech Library"].waitForExistence(timeout: 10))
+        if isCompact {
+            XCTAssertTrue(app.navigationBars["文献书房"].waitForExistence(timeout: 10))
+        } else {
+            XCTAssertTrue(app.staticTexts["Fintech Library"].waitForExistence(timeout: 10))
+        }
         shot("01-grid")
         let search = app.searchFields.firstMatch
         XCTAssertTrue(search.waitForExistence(timeout: 5))
@@ -32,11 +39,13 @@ final class FintechLibraryUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH '1 篇文献'")).firstMatch.waitForExistence(timeout: 5))
         search.buttons["Clear text"].tap()
         sleep(1)
-        app.buttons["论文"].firstMatch.tap()
-        sleep(1)
-        shot("03-type-chip")
-        app.buttons["全部类型"].firstMatch.tap()
-        sleep(1)
+        if !isCompact {
+            app.buttons["论文"].firstMatch.tap()
+            sleep(1)
+            shot("03-type-chip")
+            app.buttons["全部类型"].firstMatch.tap()
+            sleep(1)
+        }
         app.staticTexts["A Tool Kit for Factor-Mimicking Portfolios"].tap()
         XCTAssertTrue(app.staticTexts["文献详情"].waitForExistence(timeout: 5))
         shot("04-detail")
@@ -45,6 +54,11 @@ final class FintechLibraryUITests: XCTestCase {
     }
 
     func testCachedReaderCollapseAndPDF() throws {
+        if isCompact {
+            XCTAssertTrue(app.navigationBars["文献书房"].waitForExistence(timeout: 10))
+        } else {
+            XCTAssertTrue(app.staticTexts["Fintech Library"].waitForExistence(timeout: 10))
+        }
         let search = app.searchFields.firstMatch
         XCTAssertTrue(search.waitForExistence(timeout: 10))
         search.tap()
@@ -84,7 +98,12 @@ final class FintechLibraryUITests: XCTestCase {
         shot("05e-fig-link-pdf")
         app.buttons["关闭 PDF 阅读"].tap()
         sleep(1)
-        app.buttons["收起顶栏，全屏阅读"].tap()
+        if isCompact {
+            app.buttons["更多操作"].firstMatch.tap()
+            app.buttons["收起顶栏，全屏阅读"].tap()
+        } else {
+            app.buttons["收起顶栏，全屏阅读"].tap()
+        }
         sleep(1)
         shot("06-ai-collapsed")
         XCTAssertTrue(app.buttons["展开顶栏"].waitForExistence(timeout: 5))
@@ -108,13 +127,22 @@ final class FintechLibraryUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["第 5 / 6 页"].waitForExistence(timeout: 5))
         sleep(1)
         shot("08c-pdf-thumb5")
-        let jumpField = app.textFields["页码"]
-        jumpField.tap()
-        jumpField.typeText("2")
-        // numberPad 键盘会盖住底栏的「跳转」，先点 PDF 内容区收起键盘
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
-        sleep(1)
-        app.buttons["跳转"].tap()
+        if isCompact {
+            app.buttons["更多翻页操作"].tap()
+            app.buttons["跳转到指定页…"].tap()
+            let field = app.alerts.textFields.firstMatch
+            XCTAssertTrue(field.waitForExistence(timeout: 5))
+            field.typeText("2")
+            app.alerts.buttons["跳转"].tap()
+        } else {
+            let jumpField = app.textFields["页码"]
+            jumpField.tap()
+            jumpField.typeText("2")
+            // numberPad 键盘会盖住底栏的「跳转」，先点 PDF 内容区收起键盘
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
+            sleep(1)
+            app.buttons["跳转"].tap()
+        }
         XCTAssertTrue(app.staticTexts["第 2 / 6 页"].waitForExistence(timeout: 5))
         app.buttons["关闭 PDF 阅读"].tap()
         sleep(1)
@@ -138,6 +166,10 @@ final class FintechLibraryUITests: XCTestCase {
         sleep(1)
         app.buttons["完成"].tap()
         sleep(1)
+        if isCompact {
+            app.buttons["侧栏"].tap()
+            sleep(1)
+        }
         app.buttons["保存当前视图"].tap()
         let field = app.alerts.textFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5))
@@ -146,5 +178,9 @@ final class FintechLibraryUITests: XCTestCase {
         sleep(1)
         XCTAssertTrue(app.staticTexts["测试视图"].waitForExistence(timeout: 5))
         shot("11-saved-view")
+        if isCompact {
+            app.buttons["完成"].tap()
+            sleep(1)
+        }
     }
 }

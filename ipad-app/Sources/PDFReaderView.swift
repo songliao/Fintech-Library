@@ -74,6 +74,7 @@ struct PDFKitView: UIViewRepresentable {
 struct PDFReaderView: View {
     @Environment(LibraryStore.self) private var store
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.horizontalSizeClass) private var hSize
     let target: PDFTarget
 
     @State private var page = 1
@@ -84,6 +85,9 @@ struct PDFReaderView: View {
     @State private var showShare = false
     @State private var aiTarget: AITarget?
     @State private var jump = ""
+    @State private var showJumpAlert = false
+
+    private var compact: Bool { hSize == .compact }
 
     init(target: PDFTarget) {
         self.target = target
@@ -118,6 +122,13 @@ struct PDFReaderView: View {
                 await Task.yield()
             }
         }
+        .alert("跳转到指定页", isPresented: $showJumpAlert) {
+            TextField("页码（1-\(max(total, 1))）", text: $jump)
+            Button("跳转") { jumpSubmit() }
+            Button("取消", role: .cancel) { jump = "" }
+        } message: {
+            Text("输入页码后跳转，当前共 \(max(total, 1)) 页")
+        }
         .fullScreenCover(item: $aiTarget) { t in AIReaderView(id: t.id) }
         .sheet(isPresented: $showShare) { ShareSheet(items: [store.pdfURL(target.id)]) }
     }
@@ -146,36 +157,59 @@ struct PDFReaderView: View {
                     .foregroundStyle(Ink.muted)
             }
             Spacer()
-            Button {
-                showThumbs.toggle()
-            } label: {
-                Image(systemName: "rectangle.split.3x1")
-                    .font(.system(size: 14))
-                    .foregroundStyle(showThumbs ? Ink.gold : Ink.muted)
-                    .frame(width: 32, height: 32)
-                    .background(Ink.bg3, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Ink.line, lineWidth: 1))
+            if compact {
+                Button {
+                    aiTarget = AITarget(id: target.id)
+                } label: {
+                    Label(store.aiMeta[target.id] != nil ? "读重排版" : "AI 阅读", systemImage: "sparkles")
+                }
+                .buttonStyle(CyanButtonStyle())
+                Menu {
+                    Button { showThumbs.toggle() } label: {
+                        Label(showThumbs ? "隐藏缩略图" : "显示缩略图", systemImage: "rectangle.split.3x1")
+                    }
+                    Button { showShare = true } label: {
+                        Label("分享 PDF", systemImage: "square.and.arrow.up")
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                        .font(.system(size: 18))
+                        .foregroundStyle(Ink.inkDim)
+                        .frame(width: 32, height: 32)
+                }
+                .accessibilityLabel("更多操作")
+            } else {
+                Button {
+                    showThumbs.toggle()
+                } label: {
+                    Image(systemName: "rectangle.split.3x1")
+                        .font(.system(size: 14))
+                        .foregroundStyle(showThumbs ? Ink.gold : Ink.muted)
+                        .frame(width: 32, height: 32)
+                        .background(Ink.bg3, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Ink.line, lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("缩略图栏")
+                Button {
+                    showShare = true
+                } label: {
+                    Image(systemName: "square.and.arrow.up")
+                        .font(.system(size: 14))
+                        .foregroundStyle(Ink.muted)
+                        .frame(width: 32, height: 32)
+                        .background(Ink.bg3, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Ink.line, lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("分享 PDF")
+                Button {
+                    aiTarget = AITarget(id: target.id)
+                } label: {
+                    Label(store.aiMeta[target.id] != nil ? "读重排版" : "AI 阅读", systemImage: "sparkles")
+                }
+                .buttonStyle(CyanButtonStyle())
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("缩略图栏")
-            Button {
-                showShare = true
-            } label: {
-                Image(systemName: "square.and.arrow.up")
-                    .font(.system(size: 14))
-                    .foregroundStyle(Ink.muted)
-                    .frame(width: 32, height: 32)
-                    .background(Ink.bg3, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Ink.line, lineWidth: 1))
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("分享 PDF")
-            Button {
-                aiTarget = AITarget(id: target.id)
-            } label: {
-                Label(store.aiMeta[target.id] != nil ? "读重排版" : "AI 阅读", systemImage: "sparkles")
-            }
-            .buttonStyle(CyanButtonStyle())
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
@@ -257,7 +291,7 @@ struct PDFReaderView: View {
             .buttonStyle(QuietButtonStyle())
             .disabled(page >= total)
             .accessibilityLabel("下一页")
-            if total > 1 {
+            if total > 1 && !compact {
                 Slider(
                     value: Binding(
                         get: { Double(min(page, total)) },
@@ -267,22 +301,43 @@ struct PDFReaderView: View {
                     step: 1
                 )
                 .tint(Ink.gold)
-            } else {
+            } else if !compact {
                 Spacer()
             }
-            TextField("页码", text: $jump)
-                .keyboardType(.numberPad)
-                .textFieldStyle(.plain)
-                .font(.system(size: 13).monospacedDigit())
-                .foregroundStyle(Ink.ink)
-                .frame(width: 56)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 7)
-                .background(Ink.bg3, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Ink.line, lineWidth: 1))
-                .onSubmit { jumpSubmit() }
-            Button("跳转") { jumpSubmit() }
-                .buttonStyle(QuietButtonStyle())
+            if !compact {
+                TextField("页码", text: $jump)
+                    .keyboardType(.numberPad)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 13).monospacedDigit())
+                    .foregroundStyle(Ink.ink)
+                    .frame(width: 56)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 7)
+                    .background(Ink.bg3, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Ink.line, lineWidth: 1))
+                    .onSubmit { jumpSubmit() }
+                Button("跳转") { jumpSubmit() }
+                    .buttonStyle(QuietButtonStyle())
+            } else {
+                Spacer()
+                Menu {
+                    Button { showJumpAlert = true } label: {
+                        Label("跳转到指定页…", systemImage: "arrow.right.circle")
+                    }
+                    Button { showThumbs.toggle() } label: {
+                        Label(showThumbs ? "隐藏缩略图" : "显示缩略图", systemImage: "rectangle.split.3x1")
+                    }
+                    Button { showShare = true } label: {
+                        Label("分享 PDF", systemImage: "square.and.arrow.up")
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                        .font(.system(size: 18))
+                        .foregroundStyle(Ink.inkDim)
+                        .frame(width: 32, height: 32)
+                }
+                .accessibilityLabel("更多翻页操作")
+            }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 9)

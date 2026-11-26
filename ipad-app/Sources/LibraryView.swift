@@ -6,6 +6,7 @@ struct EditTarget: Identifiable, Hashable { var id: String }
 
 struct LibraryView: View {
     @Environment(LibraryStore.self) private var store
+    @Environment(\.horizontalSizeClass) private var hSize
     @State private var detailTarget: DetailTarget?
     @State private var editTarget: EditTarget?
     @State private var pdfTarget: PDFTarget?
@@ -15,27 +16,19 @@ struct LibraryView: View {
     @State private var showSaveView = false
     @State private var viewName = ""
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
+    @State private var showSidebarSheet = false
+
+    /// iPhone 等窄屏：列表优先，侧栏收进抽屉
+    private var compactLayout: Bool { hSize == .compact }
 
     var body: some View {
         @Bindable var store = store
-        NavigationSplitView(columnVisibility: $columnVisibility) {
-            SidebarView(onSaveView: {
-                viewName = ""
-                showSaveView = true
-            })
-            .navigationSplitViewColumnWidth(min: 250, ideal: 280, max: 330)
-        } detail: {
-            content
-                .background(Ink.bg0)
-                .navigationTitle("文献书房")
-                .navigationBarTitleDisplayMode(.inline)
-                .searchable(
-                    text: $store.query,
-                    placement: .navigationBarDrawer(displayMode: .always),
-                    prompt: "搜索标题、作者、标签、摘要"
-                )
-                .task { CloudSyncManager.shared.attach(store: store) }
-                .toolbar { toolbarContent }
+        Group {
+            if compactLayout {
+                compactRoot
+            } else {
+                splitRoot
+            }
         }
         .sheet(item: $detailTarget) { target in
             DetailView(
@@ -73,6 +66,69 @@ struct LibraryView: View {
             ToastStack(toasts: store.toasts)
                 .animation(.spring(duration: 0.35), value: store.toasts.map(\.id))
         }
+    }
+
+    /// iPad：分栏
+    private var splitRoot: some View {
+        NavigationSplitView(columnVisibility: $columnVisibility) {
+            SidebarView(onSaveView: {
+                viewName = ""
+                showSaveView = true
+            })
+            .navigationSplitViewColumnWidth(min: 250, ideal: 280, max: 330)
+        } detail: {
+            detailContent
+        }
+    }
+
+    /// iPhone：单列 + 侧栏抽屉
+    private var compactRoot: some View {
+        NavigationStack {
+            detailContent
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button {
+                            showSidebarSheet = true
+                        } label: {
+                            Image(systemName: "sidebar.left")
+                        }
+                        .accessibilityLabel("侧栏")
+                    }
+                    toolbarContent
+                }
+        }
+        .sheet(isPresented: $showSidebarSheet) {
+            NavigationStack {
+                SidebarView(onSaveView: {
+                    viewName = ""
+                    showSaveView = true
+                    showSidebarSheet = false
+                })
+                .navigationTitle("文献书房")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("完成") { showSidebarSheet = false }
+                    }
+                }
+            }
+            .presentationDetents([.medium, .large])
+        }
+    }
+
+    private var detailContent: some View {
+        @Bindable var store = store
+        return content
+            .background(Ink.bg0)
+            .navigationTitle("文献书房")
+            .navigationBarTitleDisplayMode(.inline)
+            .searchable(
+                text: $store.query,
+                placement: .navigationBarDrawer(displayMode: .always),
+                prompt: "搜索标题、作者、标签、摘要"
+            )
+            .task { CloudSyncManager.shared.attach(store: store) }
+            .toolbar { toolbarContent }
     }
 
     private func openPDF(_ id: String, page: Int = 1) {

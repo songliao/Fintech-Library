@@ -2,7 +2,6 @@ import SwiftUI
 
 struct SidebarView: View {
     @Environment(LibraryStore.self) private var store
-    var onSaveView: () -> Void
 
     var body: some View {
         ScrollView {
@@ -10,7 +9,6 @@ struct SidebarView: View {
                 brand
                 statusSection
                 topicSection
-                viewsSection
                 statsSection
                 footer
             }
@@ -49,12 +47,12 @@ struct SidebarView: View {
     private var statusSection: some View {
         VStack(alignment: .leading, spacing: 6) {
             sectionTitle("阅读状态")
-            navRow(key: "all", label: "全部文献", icon: "square.grid.2x2", color: Ink.muted, count: store.count(status: "all"), active: store.status == "all" && store.activeViewID == nil) {
-                store.status = "all"; store.activeViewID = nil
+            navRow(key: "all", label: "全部文献", icon: "square.grid.2x2", color: Ink.muted, count: store.count(status: "all"), active: store.status == "all") {
+                store.status = "all"
             }
             ForEach(ReadStatus.allCases) { s in
-                navRow(key: s.rawValue, label: s.label, icon: icon(s), color: s.color, count: store.count(status: s.rawValue), active: store.status == s.rawValue && store.activeViewID == nil) {
-                    store.status = s.rawValue; store.activeViewID = nil
+                navRow(key: s.rawValue, label: s.label, icon: icon(s), color: s.color, count: store.count(status: s.rawValue), active: store.status == s.rawValue) {
+                    store.status = s.rawValue
                 }
             }
         }
@@ -74,7 +72,6 @@ struct SidebarView: View {
             ForEach(TopicMeta.all, id: \.key) { t in
                 Button {
                     store.topic = store.topic == t.key ? "all" : t.key
-                    store.activeViewID = nil
                 } label: {
                     HStack(spacing: 9) {
                         Circle().fill(t.color).frame(width: 8, height: 8)
@@ -97,61 +94,6 @@ struct SidebarView: View {
                 }
                 .buttonStyle(.plain)
             }
-        }
-    }
-
-    private var viewsSection: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            sectionTitle("保存的视图")
-            if store.views.isEmpty {
-                Text("筛选到满意的状态后，可保存为快捷视图。")
-                    .font(.system(size: 12))
-                    .foregroundStyle(Ink.faint)
-                    .padding(.horizontal, 10)
-            }
-            ForEach(store.views) { v in
-                HStack(spacing: 8) {
-                    Button {
-                        store.applyView(v)
-                    } label: {
-                        HStack(spacing: 9) {
-                            Image(systemName: "bookmark.fill")
-                                .font(.system(size: 12))
-                                .foregroundStyle(store.activeViewID == v.id ? Ink.gold : Ink.faint)
-                            Text(v.name)
-                                .font(.system(size: 13, weight: .medium))
-                                .foregroundStyle(store.activeViewID == v.id ? Ink.gold : Ink.inkDim)
-                                .lineLimit(1)
-                            Spacer()
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    Button {
-                        store.deleteView(v)
-                    } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(Ink.faint)
-                            .frame(width: 20, height: 20)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("删除视图 \(v.name)")
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 7)
-                .background(store.activeViewID == v.id ? Ink.goldSoft : Color.clear, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-            }
-            Button(action: onSaveView) {
-                Label("保存当前视图", systemImage: "plus")
-                    .font(.system(size: 12.5, weight: .medium))
-                    .foregroundStyle(Ink.cyan)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 8)
-                    .background(Ink.cyan.opacity(0.07), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Ink.cyan.opacity(0.25), lineWidth: 1))
-            }
-            .buttonStyle(.plain)
-            .padding(.top, 2)
         }
     }
 
@@ -211,7 +153,7 @@ struct SidebarView: View {
             Text("共 \(store.data.order.reduce(0) { $0 + (store.data.docs[$1]?.pages ?? 0) }) 页 · \(fmtBytes(store.totalBytes))")
                 .font(.system(size: 11.5).monospacedDigit())
                 .foregroundStyle(Ink.faint)
-            Text("数据保存在本机 · AI 仅连接 DeepSeek 官方接口")
+            Text("iCloud Drive 同步 · AI 连接官方接口")
                 .font(.system(size: 10.5))
                 .foregroundStyle(Ink.faint)
         }

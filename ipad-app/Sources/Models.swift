@@ -177,21 +177,6 @@ enum SortKey: String, CaseIterable, Identifiable {
     }
 }
 
-struct ViewState: Codable, Hashable {
-    var query: String = ""
-    var topic: String = "all"
-    var status: String = "all"
-    var type: String = "all"
-    var sort: String = SortKey.manual.rawValue
-    var layout: String = "grid"
-}
-
-struct SavedView: Codable, Identifiable, Hashable {
-    var id: String
-    var name: String
-    var state: ViewState
-}
-
 struct AICacheMeta: Codable {
     var v: Int
     var model: String

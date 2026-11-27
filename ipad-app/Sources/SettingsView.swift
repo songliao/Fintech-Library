@@ -3,6 +3,8 @@ import SwiftUI
 struct SettingsView: View {
     @Environment(LibraryStore.self) private var store
     @Environment(\.dismiss) private var dismiss
+    var showsDone = true
+    @AppStorage("appTheme") private var themeRaw = ThemeMode.system.rawValue
 
     // AI 服务商
     @State private var provider: AIProvider = AIService.provider
@@ -15,6 +17,7 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
+                appearanceSection
                 providerSection
                 storageSection
                 aboutSection
@@ -24,12 +27,29 @@ struct SettingsView: View {
             .navigationTitle("设置")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("完成") { dismiss() }
+                if showsDone {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("完成") { dismiss() }
+                    }
                 }
             }
         }
         .presentationDetents([.medium, .large])
+    }
+
+    // MARK: - 外观
+
+    private var appearanceSection: some View {
+        Section {
+            Picker("外观", selection: $themeRaw) {
+                ForEach(ThemeMode.allCases) { mode in
+                    Text(mode.label).tag(mode.rawValue)
+                }
+            }
+            .pickerStyle(.segmented)
+        } header: {
+            Text("外观")
+        }
     }
 
     // MARK: - AI 服务商

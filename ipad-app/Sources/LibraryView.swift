@@ -6,30 +6,15 @@ struct EditTarget: Identifiable, Hashable { var id: String }
 
 struct LibraryView: View {
     @Environment(LibraryStore.self) private var store
-    @Environment(\.horizontalSizeClass) private var hSize
     @State private var detailTarget: DetailTarget?
     @State private var editTarget: EditTarget?
     @State private var pdfTarget: PDFTarget?
     @State private var aiTarget: AITarget?
-    @State private var showSettings = false
     @State private var showImporter = false
-    @State private var showSaveView = false
-    @State private var viewName = ""
-    @State private var columnVisibility: NavigationSplitViewVisibility = .all
-    @State private var showSidebarSheet = false
-
-    /// iPhone 等窄屏：列表优先，侧栏收进抽屉
-    private var compactLayout: Bool { hSize == .compact }
 
     var body: some View {
         @Bindable var store = store
-        Group {
-            if compactLayout {
-                compactRoot
-            } else {
-                splitRoot
-            }
-        }
+        tabRoot
         .sheet(item: $detailTarget) { target in
             DetailView(
                 id: target.id,
@@ -41,7 +26,6 @@ struct LibraryView: View {
         .sheet(item: $editTarget) { target in
             EditDocView(id: target.id)
         }
-        .sheet(isPresented: $showSettings) { SettingsView() }
         .fullScreenCover(item: $pdfTarget) { target in
             PDFReaderView(target: target)
         }
@@ -55,79 +39,52 @@ struct LibraryView: View {
         ) { result in
             if case .success(let urls) = result { store.importPDFs(urls) }
         }
-        .alert("保存当前视图", isPresented: $showSaveView) {
-            TextField("视图名称", text: $viewName)
-            Button("保存") { store.saveView(name: viewName) }
-            Button("取消", role: .cancel) {}
-        } message: {
-            Text("把当前的搜索、筛选与排序保存为侧栏快捷视图。")
-        }
-        .overlay(alignment: .bottom) {
+    }
+
+    /// Toast 挂在各自 Tab 的栈内，落在液态玻璃 Tab 上方
+    private func withToasts(_ v: some View) -> some View {
+        v.overlay(alignment: .bottom) {
             ToastStack(toasts: store.toasts)
                 .animation(.spring(duration: 0.35), value: store.toasts.map(\.id))
         }
     }
 
-    /// iPad：分栏
-    private var splitRoot: some View {
-        NavigationSplitView(columnVisibility: $columnVisibility) {
-            SidebarView(onSaveView: {
-                viewName = ""
-                showSaveView = true
-            })
-            .navigationSplitViewColumnWidth(min: 250, ideal: 280, max: 330)
-        } detail: {
-            detailContent
-        }
-    }
-
-    /// iPhone：单列 + 侧栏抽屉
-    private var compactRoot: some View {
-        NavigationStack {
-            detailContent
-                .toolbar {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button {
-                            showSidebarSheet = true
-                        } label: {
-                            Image(systemName: "sidebar.left")
-                        }
-                        .accessibilityLabel("侧栏")
-                    }
-                    toolbarContent
-                }
-        }
-        .sheet(isPresented: $showSidebarSheet) {
-            NavigationStack {
-                SidebarView(onSaveView: {
-                    viewName = ""
-                    showSaveView = true
-                    showSidebarSheet = false
-                })
-                .navigationTitle("学术骇客")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button("完成") { showSidebarSheet = false }
-                    }
-                }
-            }
-            .presentationDetents([.medium, .large])
-        }
-    }
-
-    private var detailContent: some View {
+    /// 液态玻璃 Tab（iOS 26 原生材质）：书库 / 浏览 / 设置
+    private var tabRoot: some View {
         @Bindable var store = store
-        return content
-            .background(Ink.bg0)
-            .navigationTitle("学术骇客")
-            .navigationBarTitleDisplayMode(.inline)
-            .searchable(
-                text: $store.query,
-                placement: .navigationBarDrawer(displayMode: .always),
-                prompt: "搜索标题、作者、标签、摘要"
+        let tabs = TabView {
+            withToasts(
+                NavigationStack {
+                    content
+                        .background(Ink.bg0)
+                        .navigationTitle("学术骇客")
+                        .navigationBarTitleDisplayMode(.inline)
+                        .searchable(
+                            text: $store.query,
+                            placement: .navigationBarDrawer(displayMode: .always),
+                            prompt: "搜索标题、作者、标签、摘要"
+                        )
+                        .toolbar { toolbarContent }
+                }
             )
-            .toolbar { toolbarContent }
+            .tabItem { Label("书库", systemImage: "books.vertical.fill") }
+
+            withToasts(
+                NavigationStack {
+                    SidebarView()
+                        .background(Ink.bg0)
+                        .navigationTitle("浏览")
+                        .navigationBarTitleDisplayMode(.inline)
+                }
+            )
+            .tabItem { Label("浏览", systemImage: "slider.horizontal.3") }
+
+            NavigationStack {
+                SettingsView(showsDone: false)
+            }
+            .tabItem { Label("设置", systemImage: "gearshape") }
+        }
+        return tabs
     }
 
     private func openPDF(_ id: String, page: Int = 1) {
@@ -154,7 +111,7 @@ struct LibraryView: View {
             Menu {
                 Picker("排序", selection: Binding(
                     get: { store.sort },
-                    set: { store.sort = $0; store.activeViewID = nil }
+                    set: { store.sort = $0 }
                 )) {
                     ForEach(SortKey.allCases) { key in
                         Text(key.label).tag(key)
@@ -167,8 +124,7 @@ struct LibraryView: View {
 
             Button {
                 store.layout = store.layout == "grid" ? "list" : "grid"
-                store.activeViewID = nil
-            } label: {
+                            } label: {
                 Image(systemName: store.layout == "grid" ? "list.bullet" : "square.grid.2x2")
             }
             .accessibilityLabel(store.layout == "grid" ? "切换列表视图" : "切换卡片视图")
@@ -187,13 +143,6 @@ struct LibraryView: View {
                 Image(systemName: "plus")
             }
             .accessibilityLabel("导入 PDF")
-
-            Button {
-                showSettings = true
-            } label: {
-                Image(systemName: "gearshape")
-            }
-            .accessibilityLabel("设置")
         }
     }
 
@@ -218,11 +167,10 @@ struct LibraryView: View {
         VStack(alignment: .leading, spacing: 8) {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
-                    chip(label: "全部类型", active: store.type == "all") { store.type = "all"; store.activeViewID = nil }
+                    chip(label: "全部类型", active: store.type == "all") { store.type = "all" }
                     ForEach(DocType.allCases) { t in
                         chip(label: t.label, active: store.type == t.rawValue) {
-                            store.type = t.rawValue; store.activeViewID = nil
-                        }
+                            store.type = t.rawValue;                         }
                     }
                     if store.hasActiveFilter {
                         Button {

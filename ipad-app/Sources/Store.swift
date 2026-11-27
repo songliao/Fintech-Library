@@ -15,8 +15,6 @@ struct Toast: Identifiable {
 @Observable
 final class LibraryStore {
     var data = LibraryData(order: [], docs: [:])
-    var views: [SavedView] = []
-    var activeViewID: String?
 
     var query = ""
     var topic = "all"
@@ -43,7 +41,6 @@ final class LibraryStore {
     var cacheDir: URL { root.appendingPathComponent("cache", isDirectory: true) }
     var figsDir: URL { root.appendingPathComponent("figs", isDirectory: true) }
     var libraryURL: URL { root.appendingPathComponent("library.json") }
-    var viewsURL: URL { root.appendingPathComponent("views.json") }
 
     init() {
         let resolved = Self.resolveRoot()
@@ -57,6 +54,14 @@ final class LibraryStore {
     /// iCloud Drive 的 Library 目录（容器 Documents 下，Files App 可见）
     private static func resolveRoot() -> (url: URL, iCloud: Bool) {
         let fm = FileManager.default
+        // -resetStore（仅 UI 测试使用）：清空本机与 iCloud 容器中的资料库，保证种子状态可复现
+        if ProcessInfo.processInfo.arguments.contains("-resetStore") {
+            let docs = fm.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            try? fm.removeItem(at: docs.appendingPathComponent("Library", isDirectory: true))
+            if let container = fm.url(forUbiquityContainerIdentifier: nil) {
+                try? fm.removeItem(at: container.appendingPathComponent("Documents/Library", isDirectory: true))
+            }
+        }
         let docs = fm.urls(for: .documentDirectory, in: .userDomainMask)[0]
         let local = docs.appendingPathComponent("Library", isDirectory: true)
         try? fm.createDirectory(at: local, withIntermediateDirectories: true)
@@ -95,7 +100,7 @@ final class LibraryStore {
                 copyMissing(local.appendingPathComponent(sub, isDirectory: true), iCloud.appendingPathComponent(sub, isDirectory: true))
                 copyMissing(iCloud.appendingPathComponent(sub, isDirectory: true), local.appendingPathComponent(sub, isDirectory: true))
             }
-            for f in ["library.json", "views.json"] {
+            for f in ["library.json"] {
                 let a = local.appendingPathComponent(f)
                 let b = iCloud.appendingPathComponent(f)
                 if !fm.fileExists(atPath: a.path) { try? fm.copyItem(at: b, to: a); continue }
@@ -111,7 +116,7 @@ final class LibraryStore {
             for sub in ["pdfs", "cache", "figs"] {
                 copyMissing(local.appendingPathComponent(sub, isDirectory: true), iCloud.appendingPathComponent(sub, isDirectory: true))
             }
-            for f in ["library.json", "views.json"] {
+            for f in ["library.json"] {
                 if fm.fileExists(atPath: local.appendingPathComponent(f).path) {
                     try? fm.copyItem(at: local.appendingPathComponent(f), to: iCloud.appendingPathComponent(f))
                 }
@@ -124,7 +129,7 @@ final class LibraryStore {
             for sub in ["pdfs", "cache", "figs"] {
                 copyMissing(iCloud.appendingPathComponent(sub, isDirectory: true), local.appendingPathComponent(sub, isDirectory: true))
             }
-            for f in ["library.json", "views.json"] {
+            for f in ["library.json"] {
                 if fm.fileExists(atPath: iCloud.appendingPathComponent(f).path) {
                     try? fm.copyItem(at: iCloud.appendingPathComponent(f), to: local.appendingPathComponent(f))
                 }
@@ -186,10 +191,6 @@ final class LibraryStore {
                 data.docs[key]?.id = key
             }
         }
-        if let raw = try? Data(contentsOf: viewsURL),
-           let decoded = try? JSONDecoder().decode([SavedView].self, from: raw) {
-            views = decoded
-        }
         refreshAllMeta()
     }
 
@@ -214,7 +215,6 @@ final class LibraryStore {
             let enc = JSONEncoder()
             enc.outputFormatting = [.prettyPrinted, .sortedKeys]
             if let raw = try? enc.encode(self.data) { try? raw.write(to: self.libraryURL, options: .atomic) }
-            if let raw = try? enc.encode(self.views) { try? raw.write(to: self.viewsURL, options: .atomic) }
         }
     }
 
@@ -269,7 +269,7 @@ final class LibraryStore {
     }
 
     func clearFilters() {
-        query = ""; status = "all"; topic = "all"; type = "all"; activeViewID = nil
+        query = ""; status = "all"; topic = "all"; type = "all"
     }
 
     func count(status: String) -> Int {
@@ -349,42 +349,9 @@ final class LibraryStore {
         toast("已更新 \(n) 篇文献", kind: .success)
     }
 
-    // MARK: - 视图
-
-    func saveView(name: String) {
-        let view = SavedView(
-            id: UUID().uuidString,
-            name: name.isEmpty ? "未命名视图" : name,
-            state: ViewState(query: query, topic: topic, status: status, type: type, sort: sort.rawValue, layout: layout)
-        )
-        views.append(view)
-        activeViewID = view.id
-        persist()
-        toast("视图「\(view.name)」已保存", kind: .success)
-    }
-
-    func applyView(_ v: SavedView) {
-        query = v.state.query
-        topic = v.state.topic
-        status = v.state.status
-        type = v.state.type
-        sort = SortKey(rawValue: v.state.sort) ?? .manual
-        layout = v.state.layout
-        activeViewID = v.id
-    }
-
-    func deleteView(_ v: SavedView) {
-        views.removeAll { $0.id == v.id }
-        if activeViewID == v.id { activeViewID = nil }
-        persist()
-        toast("已删除视图「\(v.name)」", kind: .danger, undo: { [weak self] in
-            self?.views.append(v)
-            self?.persist()
-            self?.toast("已恢复视图", kind: .success)
-        })
-    }
-
     // MARK: - 导入
+
+
 
     func importPDFs(_ urls: [URL]) {
         var added = 0

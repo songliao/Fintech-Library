@@ -8,11 +8,34 @@ final class FintechLibraryUITests: XCTestCase {
         app = XCUIApplication()
         // 文献不入 bundle：测试时从本机磁盘目录 seed（仅 DEBUG 生效）
         app.launchEnvironment["FLIB_SEED_DIR"] = "/Users/liaosong/Fintech-Library/ipad-app/Seed"
+        // 每次运行重置资料库（清空本机 + iCloud 容器后按种子重建），保证可复现
+        app.launchArguments.append("-resetStore")
         app.launch()
     }
 
     /// iPhone 等窄屏（NavigationSplitView 侧栏默认收起、部分操作在菜单里）
     private var isCompact: Bool { app.frame.width < 600 }
+
+    /// 滚动直到元素可点（LazyVGrid 惰性实例化，屏外元素不在可达层级中）
+    @discardableResult
+    private func scrollTo(_ element: XCUIElement, maxSwipes: Int = 12) -> Bool {
+        for _ in 0..<maxSwipes where !(element.exists && element.isHittable) {
+            app.swipeUp()
+        }
+        return element.exists
+    }
+
+    /// 切换 Tab：iPadOS 26 玻璃 tab bar 不一定暴露为 TabBar 类型，buttons 兜底
+    private func tapTab(_ label: String) {
+        let bar = app.tabBars.firstMatch
+        if bar.waitForExistence(timeout: 2), bar.buttons[label].exists {
+            bar.buttons[label].tap()
+            return
+        }
+        let b = app.buttons[label].firstMatch
+        XCTAssertTrue(b.waitForExistence(timeout: 5), "Tab \(label) 未找到")
+        b.tap()
+    }
 
     private func shot(_ name: String) {
         let attachment = XCTAttachment(screenshot: app.screenshot())
@@ -22,11 +45,7 @@ final class FintechLibraryUITests: XCTestCase {
     }
 
     func testBrowseSearchAndDetail() throws {
-        if isCompact {
-            XCTAssertTrue(app.navigationBars["学术骇客"].waitForExistence(timeout: 10))
-        } else {
-            XCTAssertTrue(app.staticTexts["Scholar Hacker"].waitForExistence(timeout: 10))
-        }
+        XCTAssertTrue(app.navigationBars["学术骇客"].waitForExistence(timeout: 10))
         shot("01-grid")
         let search = app.searchFields.firstMatch
         XCTAssertTrue(search.waitForExistence(timeout: 5))
@@ -44,7 +63,9 @@ final class FintechLibraryUITests: XCTestCase {
             app.buttons["全部类型"].firstMatch.tap()
             sleep(1)
         }
-        app.staticTexts["A Tool Kit for Factor-Mimicking Portfolios"].tap()
+        let toolkitCard = app.staticTexts["A Tool Kit for Factor-Mimicking Portfolios"]
+        XCTAssertTrue(scrollTo(toolkitCard), "目标文献卡片应滚动可达")
+        toolkitCard.tap()
         XCTAssertTrue(app.staticTexts["文献详情"].waitForExistence(timeout: 5))
         shot("04-detail")
         app.buttons["关闭"].tap()
@@ -52,11 +73,7 @@ final class FintechLibraryUITests: XCTestCase {
     }
 
     func testCachedReaderCollapseAndPDF() throws {
-        if isCompact {
-            XCTAssertTrue(app.navigationBars["学术骇客"].waitForExistence(timeout: 10))
-        } else {
-            XCTAssertTrue(app.staticTexts["Scholar Hacker"].waitForExistence(timeout: 10))
-        }
+        XCTAssertTrue(app.navigationBars["学术骇客"].waitForExistence(timeout: 10))
         let search = app.searchFields.firstMatch
         XCTAssertTrue(search.waitForExistence(timeout: 10))
         search.tap()
@@ -149,10 +166,12 @@ final class FintechLibraryUITests: XCTestCase {
     }
 
     func testBulkDeleteUndoAndSavedView() throws {
-        XCTAssertTrue(app.staticTexts["Scholar Hacker"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.navigationBars["学术骇客"].waitForExistence(timeout: 10))
         app.buttons["批量选择"].tap()
         sleep(1)
-        app.staticTexts["A Tool Kit for Factor-Mimicking Portfolios"].tap()
+        let bulkCard = app.staticTexts["A Tool Kit for Factor-Mimicking Portfolios"]
+        XCTAssertTrue(scrollTo(bulkCard), "目标文献卡片应滚动可达")
+        bulkCard.tap()
         sleep(1)
         shot("09-select")
         app.buttons["删除"].tap()
@@ -164,21 +183,12 @@ final class FintechLibraryUITests: XCTestCase {
         sleep(1)
         app.buttons["完成"].tap()
         sleep(1)
-        if isCompact {
-            app.buttons["侧栏"].tap()
-            sleep(1)
-        }
-        app.buttons["保存当前视图"].tap()
-        let field = app.alerts.textFields.firstMatch
-        XCTAssertTrue(field.waitForExistence(timeout: 5))
-        field.typeText("测试视图")
-        app.alerts.buttons["保存"].tap()
+        // 浏览 Tab：筛选面板可用（原保存视图功能已移除）
         sleep(1)
-        XCTAssertTrue(app.staticTexts["测试视图"].waitForExistence(timeout: 5))
-        shot("11-saved-view")
-        if isCompact {
-            app.buttons["完成"].tap()
-            sleep(1)
-        }
+        tapTab("浏览")
+        XCTAssertTrue(app.staticTexts["阅读状态"].waitForExistence(timeout: 5))
+        shot("11-browse-tab")
+        tapTab("书库")
+        sleep(1)
     }
 }

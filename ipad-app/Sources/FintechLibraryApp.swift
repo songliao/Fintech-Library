@@ -4,9 +4,9 @@ import UIKit
 @main
 struct FintechLibraryApp: App {
     @State private var store = LibraryStore()
+    @AppStorage("appTheme") private var themeRaw = ThemeMode.system.rawValue
 
     init() {
-        UIScrollView.appearance().indicatorStyle = .white
         UITextView.appearance().tintColor = UIColor(Ink.gold)
         UITextField.appearance().tintColor = UIColor(Ink.gold)
     }
@@ -15,8 +15,8 @@ struct FintechLibraryApp: App {
         WindowGroup {
             LibraryView()
                 .environment(store)
-                .preferredColorScheme(.dark)
                 .tint(Ink.gold)
+                .preferredColorScheme(ThemeMode(rawValue: themeRaw)?.colorScheme)
         }
     }
 }

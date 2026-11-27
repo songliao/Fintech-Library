@@ -96,6 +96,8 @@ final class CloudSyncManager: CKSyncEngineDelegate {
     private(set) var phase: SyncPhase = .off
     private(set) var lastSync: Date?
     private(set) var lastError: String?
+    /// 最近同步事件（新在前，最多 30 条），设置页可见，便于远端排障
+    private(set) var syncLog: [String] = []
 
     private weak var store: LibraryStore?
     private var engine: CKSyncEngine?
@@ -119,6 +121,13 @@ final class CloudSyncManager: CKSyncEngineDelegate {
            let decoded = try? JSONDecoder().decode(SyncPending.self, from: raw) {
             pending = decoded
         }
+    }
+
+    private func log(_ msg: String) {
+        let fmt = DateFormatter()
+        fmt.dateFormat = "HH:mm:ss"
+        syncLog.insert("[\(fmt.string(from: Date()))] \(msg)", at: 0)
+        if syncLog.count > 30 { syncLog.removeLast(syncLog.count - 30) }
     }
 
     // MARK: 启动
@@ -178,12 +187,23 @@ final class CloudSyncManager: CKSyncEngineDelegate {
         }
         scheduleAll()
         Task { [weak self] in
-            try? await self?.engine?.fetchChanges()
-            try? await self?.engine?.sendChanges()
-            await MainActor.run { [weak self] in
-                if self?.phase == .working {
-                    self?.phase = .idle
-                    self?.lastSync = Date()
+            do {
+                try await self?.engine?.fetchChanges()
+                try await self?.engine?.sendChanges()
+                // 首次全量上传：不能依赖 fetchedDatabaseChanges 事件（远端为空时可能不触发）
+                await MainActor.run { [weak self] in self?.initialPushIfNeeded() }
+                try await self?.engine?.sendChanges()
+                await MainActor.run { [weak self] in
+                    if self?.phase == .working {
+                        self?.phase = .idle
+                        self?.lastSync = Date()
+                    }
+                }
+            } catch {
+                await MainActor.run { [weak self] in
+                    self?.phase = .error
+                    self?.lastError = error.localizedDescription
+                    self?.log("同步失败：\(error.localizedDescription)")
                 }
             }
         }
@@ -199,6 +219,7 @@ final class CloudSyncManager: CKSyncEngineDelegate {
         pending.didInitialPush = true
         savePendingToDisk()
         scheduleAll()
+        log("首次全量上传已入队：\(store.data.order.count) 篇文献、\(store.aiMeta.count) 篇缓存")
     }
 
     private func scheduleAll() {
@@ -225,6 +246,15 @@ final class CloudSyncManager: CKSyncEngineDelegate {
     func noteViewChanged(_ id: String) { enqueue(.saveView(id)) }
     func noteViewDeleted(_ id: String) { enqueue(.deleteView(id)) }
     func noteOrderChanged() { enqueue(.saveOrder) }
+
+    /// 恢复工具：忽略 didInitialPush，把整个资料库重新入队上传
+    func reuploadEverything() {
+        guard let store, engine != nil else { return }
+        pending.didInitialPush = false
+        initialPushIfNeeded()
+        syncNow()
+        log("手动触发全量重新上传")
+    }
 
     func syncNow() {
         guard let engine else {
@@ -266,11 +296,20 @@ final class CloudSyncManager: CKSyncEngineDelegate {
                 try? raw.write(to: stateURL, options: .atomic)
             }
         case .fetchedRecordZoneChanges(let e):
+            let saved = e.modifications.count, deleted = e.deletions.count
+            if saved + deleted > 0 { log("从 iCloud 拉取：更新 \(saved) 条，删除 \(deleted) 条") }
             applyFetched(e)
         case .fetchedDatabaseChanges:
             initialPushIfNeeded()
             if phase == .working { phase = .idle; lastSync = Date() }
         case .sentRecordZoneChanges(let e):
+            if !e.savedRecords.isEmpty || !e.deletedRecordIDs.isEmpty {
+                log("已上传：\(e.savedRecords.count) 条记录（删除 \(e.deletedRecordIDs.count) 条）")
+            }
+            for failed in e.failedRecordSaves {
+                log("上传失败：\(failed.record.recordType) —— \(failed.error.localizedDescription)")
+                lastError = "部分记录上传失败：\(failed.error.localizedDescription)"
+            }
             handleSent(e)
         case .accountChange(let e):
             switch e.changeType {

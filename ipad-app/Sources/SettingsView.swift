@@ -7,6 +7,7 @@ struct SettingsView: View {
     @State private var model = UserDefaults.standard.string(forKey: "deepseekModel") ?? "deepseek-flash"
     @State private var reveal = false
     @State private var saved = false
+    @State private var showReuploadConfirm = false
     private var sync: CloudSyncManager { CloudSyncManager.shared }
 
     var body: some View {
@@ -26,6 +27,15 @@ struct SettingsView: View {
                     Button("完成") { dismiss() }
                 }
             }
+        }
+        .confirmationDialog("重新上传全部到 iCloud？", isPresented: $showReuploadConfirm, titleVisibility: .visible) {
+            Button("重新上传全部", role: .destructive) {
+                sync.reuploadEverything()
+                store.toast("已开始全量重新上传", kind: .success)
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("把本机整个资料库（文献、PDF、重排缓存、视图）重新入队上传到 iCloud。适用于换机后云端内容缺失的恢复，云端重复内容会自动合并。")
         }
         .presentationDetents([.medium, .large])
     }
@@ -55,6 +65,29 @@ struct SettingsView: View {
             }
             Button("立即同步") { sync.syncNow() }
                 .disabled(sync.phase == .working)
+            if sync.phase == .error, let err = sync.lastError {
+                Text(err)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Ink.amber)
+            }
+            Button(role: .destructive) {
+                showReuploadConfirm = true
+            } label: {
+                Label("重新上传全部到 iCloud", systemImage: "square.and.arrow.up.on.square")
+            }
+            if !sync.syncLog.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("同步事件")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(Ink.faint)
+                    ForEach(Array(sync.syncLog.enumerated().reversed()), id: \.offset) { _, line in
+                        Text(line)
+                            .font(.system(size: 10.5).monospaced())
+                            .foregroundStyle(Ink.muted)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
         } header: {
             Text("iCloud 同步")
         } footer: {

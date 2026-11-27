@@ -7,7 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		1A0000000000000000000021 /* katex in Resources */ = {isa = PBXBuildFile; fileRef = 1A0000000000000000000020 /* katex */; };
+		1A0000000000000000000021 /* Seed/katex in Resources */ = {isa = PBXBuildFile; fileRef = 1A0000000000000000000020 /* Seed/katex */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -23,7 +23,7 @@
 /* Begin PBXFileReference section */
 		1A0000000000000000000005 /* FintechLibrary.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = FintechLibrary.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		1A0000000000000000000006 /* FintechLibraryUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = FintechLibraryUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
-		1A0000000000000000000020 /* katex */ = {isa = PBXFileReference; lastKnownFileType = folder; path = "Seed/katex"; sourceTree = "<group>"; };
+		1A0000000000000000000020 /* Seed/katex */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Seed/katex; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -54,7 +54,7 @@
 			children = (
 				1A0000000000000000000008 /* Sources */,
 				1A0000000000000000000009 /* Tests */,
-				1A0000000000000000000020 /* katex */,
+				1A0000000000000000000020 /* Seed/katex */,
 				1A0000000000000000000007 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -154,7 +154,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				1A0000000000000000000021 /* katex in Resources */,
+				1A0000000000000000000021 /* Seed/katex in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -276,11 +276,12 @@
 		1A0000000000000000000014 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_OBJC_WEAK = YES;
+				CODE_SIGN_ENTITLEMENTS = FintechLibrary.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				CODE_SIGN_ENTITLEMENTS = FintechLibrary.entitlements;
+				DEVELOPMENT_TEAM = 369YZ6L79Z;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "Fintech Library";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -303,11 +304,12 @@
 		1A0000000000000000000015 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_OBJC_WEAK = YES;
+				CODE_SIGN_ENTITLEMENTS = FintechLibrary.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				CODE_SIGN_ENTITLEMENTS = FintechLibrary.entitlements;
+				DEVELOPMENT_TEAM = 369YZ6L79Z;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "Fintech Library";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;

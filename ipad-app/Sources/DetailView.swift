@@ -81,7 +81,7 @@ struct DetailView: View {
                 ForEach(doc.topics, id: \.self) { t in
                     HStack(spacing: 5) {
                         Circle().fill(TopicMeta.color(t)).frame(width: 6, height: 6)
-                        Text(TopicMeta.name(t))
+                        Text(t)
                             .font(.system(size: 11, weight: .medium))
                             .foregroundStyle(Ink.muted)
                     }

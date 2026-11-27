@@ -311,7 +311,7 @@ extension AIService {
         "{\"type\":\"…\",\"topics\":[\"…\"],\"keywords\":[\"…\"],\"abstractZh\":\"…\"}",
         "字段要求：",
         "1) type：文献体例，只能取以下之一 —— paper（学术论文）、book（书籍/专著/教材章节）、lecture（讲义/课程笔记）、slides（幻灯片/演示）、web（网页文章/博客）、poster（海报）、article（行业文章/评论）。依据文本风格判断：公式与参考文献密集为论文；连续教程式叙述、章末习题为书籍/讲义；大量项目符号与提纲为幻灯片；口语化营销叙述为网页/行业文章。",
-        "2) topics：1～3 个研究主题（中文，简洁，如\"因子模拟组合\"、\"随机矩阵\"）。",
+        "2) topics：必填。从文本中提炼 1～3 个研究主题（中文，简洁具体，反映核心研究对象或方法，如\"因子模拟组合\"、\"随机矩阵\"、\"波动率预测\"），不要套用泛化词，不要留空数组。",
         "3) keywords：3～6 个关键词（保留原文语言，专业术语保持英文原样）。",
         "4) abstractZh：120～250 字的中文内容摘要，概括研究对象、方法与核心结论，不要套话。",
     ].joined(separator: "\n")
@@ -427,8 +427,12 @@ extension AIService {
         let newType = validTypes.contains(rawType) ? rawType : doc.type
         let topicList = obj["topics"] as? [String] ?? []
         let keywordList = obj["keywords"] as? [String] ?? []
-        let topics = Array(topicList.prefix(4))
+        var topics = Array(topicList.prefix(4)).filter { !$0.isEmpty }
         let keywords = Array(keywordList.prefix(6))
+        // 回退：模型偶发漏报主题时，用前两个关键词充当主题
+        if topics.isEmpty {
+            topics = Array(keywords.prefix(2))
+        }
         let abstractZh = (obj["abstractZh"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
 
         store.update(id) { d in

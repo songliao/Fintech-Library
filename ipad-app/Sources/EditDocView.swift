@@ -11,6 +11,7 @@ struct EditDocView: View {
     @State private var type = "paper"
     @State private var venue = ""
     @State private var topics = Set<String>()
+    @State private var newTopic = ""
     @State private var abstract = ""
 
     var body: some View {
@@ -27,20 +28,34 @@ struct EditDocView: View {
                     }
                     TextField("来源 / 会议 / 期刊", text: $venue)
                 }
-                Section("研究主题") {
-                    ForEach(TopicMeta.all, id: \.key) { t in
-                        Toggle(isOn: Binding(
-                            get: { topics.contains(t.key) },
-                            set: { on in
-                                if on { topics.insert(t.key) } else { topics.remove(t.key) }
+                Section {
+                    ForEach(Array(topics).sorted(), id: \.self) { t in
+                        HStack(spacing: 8) {
+                            Circle().fill(TopicMeta.color(t)).frame(width: 8, height: 8)
+                            Text(t)
+                                .font(.system(size: 14))
+                            Spacer()
+                            Button {
+                                topics.remove(t)
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .font(.system(size: 15))
+                                    .foregroundStyle(Ink.faint)
                             }
-                        )) {
-                            HStack(spacing: 8) {
-                                Circle().fill(t.color).frame(width: 8, height: 8)
-                                Text(t.name)
-                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("移除主题 \(t)")
                         }
                     }
+                    HStack {
+                        TextField("添加研究主题", text: $newTopic)
+                            .onSubmit(addTopic)
+                        Button("添加", action: addTopic)
+                            .disabled(newTopic.trimmingCharacters(in: .whitespaces).isEmpty)
+                    }
+                } header: {
+                    Text("研究主题")
+                } footer: {
+                    Text("AI 编目会自动生成主题；也可手动添加或移除。")
                 }
                 Section("摘要") {
                     TextEditor(text: $abstract)
@@ -63,7 +78,7 @@ struct EditDocView: View {
                             doc.year = Int(year.trimmingCharacters(in: .whitespaces))
                             doc.type = type
                             doc.venue = venue
-                            doc.topics = TopicMeta.all.map(\.key).filter { topics.contains($0) }
+                            doc.topics = Array(topics)
                             doc.abstract = abstract
                         }
                         store.toast("已保存修改", kind: .success)
@@ -84,5 +99,13 @@ struct EditDocView: View {
             }
         }
         .presentationDetents([.large])
+    }
+
+    private func addTopic() {
+        let t = newTopic.trimmingCharacters(in: .whitespaces)
+        if !t.isEmpty && !topics.contains(t) {
+            topics.insert(t)
+        }
+        newTopic = ""
     }
 }

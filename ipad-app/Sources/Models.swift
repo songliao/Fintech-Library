@@ -138,18 +138,13 @@ enum ReadStatus: String, CaseIterable, Identifiable {
     }
 }
 
+/// 研究主题/标签的颜色分配：任意主题键都能得到一个稳定且彼此错开的颜色
 enum TopicMeta {
-    static let all: [(key: String, name: String, color: Color)] = [
-        ("fmp", "因子模拟组合", Ink.gold),
-        ("rmt", "随机矩阵与协方差清洗", Ink.cyan),
-        ("risk", "风险平价与分散化", Ink.magenta),
-        ("theory", "因子定价理论", Ink.violet),
-    ]
-    static func name(_ key: String) -> String {
-        all.first(where: { $0.key == key })?.name ?? key
-    }
+    static let palette: [Color] = [Ink.gold, Ink.cyan, Ink.magenta, Ink.violet, Ink.green, Ink.blue, Ink.amber, Ink.red]
+
     static func color(_ key: String) -> Color {
-        all.first(where: { $0.key == key })?.color ?? Ink.gold
+        let scalarSum = key.unicodeScalars.reduce(0) { $0 + Int($1.value) }
+        return palette[scalarSum % palette.count]
     }
 }
 

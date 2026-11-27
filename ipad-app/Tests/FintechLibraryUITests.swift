@@ -47,14 +47,17 @@ final class FintechLibraryUITests: XCTestCase {
     func testBrowseSearchAndDetail() throws {
         XCTAssertTrue(app.navigationBars["学术骇客"].waitForExistence(timeout: 10))
         shot("01-grid")
+        tapTab("搜索")
         let search = app.searchFields.firstMatch
-        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        XCTAssertTrue(search.waitForExistence(timeout: 8))
         search.tap()
         search.typeText("correlation")
         sleep(1)
         shot("02-search")
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH '1 篇文献'")).firstMatch.waitForExistence(timeout: 5))
         search.buttons["Clear text"].tap()
+        sleep(1)
+        tapTab("书库")
         sleep(1)
         if !isCompact {
             app.buttons["论文"].firstMatch.tap()
@@ -74,6 +77,7 @@ final class FintechLibraryUITests: XCTestCase {
 
     func testCachedReaderCollapseAndPDF() throws {
         XCTAssertTrue(app.navigationBars["学术骇客"].waitForExistence(timeout: 10))
+        tapTab("搜索")
         let search = app.searchFields.firstMatch
         XCTAssertTrue(search.waitForExistence(timeout: 10))
         search.tap()
@@ -186,7 +190,9 @@ final class FintechLibraryUITests: XCTestCase {
         // 浏览 Tab：筛选面板可用（原保存视图功能已移除）
         sleep(1)
         tapTab("浏览")
-        XCTAssertTrue(app.staticTexts["阅读状态"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["体例"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["研究主题"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["标签"].waitForExistence(timeout: 5))
         shot("11-browse-tab")
         tapTab("书库")
         sleep(1)

@@ -8,7 +8,9 @@ struct SidebarView: View {
             VStack(alignment: .leading, spacing: 22) {
                 brand
                 statusSection
+                typeSection
                 topicSection
+                tagSection
                 statsSection
                 footer
             }
@@ -66,35 +68,73 @@ struct SidebarView: View {
         }
     }
 
+    private var typeSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            sectionTitle("体例")
+            ForEach(DocType.allCases) { t in
+                navRow(key: t.rawValue, label: t.label, icon: t.icon, color: Ink.gold,
+                       count: store.count(type: t.rawValue), active: store.type == t.rawValue) {
+                    store.type = store.type == t.rawValue ? "all" : t.rawValue
+                }
+            }
+        }
+    }
+
     private var topicSection: some View {
         VStack(alignment: .leading, spacing: 6) {
             sectionTitle("研究主题")
-            ForEach(TopicMeta.all, id: \.key) { t in
-                Button {
-                    store.topic = store.topic == t.key ? "all" : t.key
-                } label: {
-                    HStack(spacing: 9) {
-                        Circle().fill(t.color).frame(width: 8, height: 8)
-                        Text(t.name)
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(store.topic == t.key ? Ink.ink : Ink.inkDim)
-                            .lineLimit(1)
-                        Spacer()
-                        Text("\(store.count(topic: t.key))")
-                            .font(.system(size: 11.5, weight: .medium).monospacedDigit())
-                            .foregroundStyle(Ink.faint)
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 8)
-                    .background(store.topic == t.key ? t.color.opacity(0.1) : Color.clear, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 9, style: .continuous)
-                            .strokeBorder(store.topic == t.key ? t.color.opacity(0.35) : Color.clear, lineWidth: 1)
-                    )
-                }
-                .buttonStyle(.plain)
+            if store.allTopics.isEmpty {
+                emptyHint("导入文献并由 AI 识别后，主题会自动出现在这里。")
+            }
+            ForEach(store.allTopics, id: \.key) { t in
+                filterRow(label: t.key, color: TopicMeta.color(t.key), count: t.count,
+                          active: store.topic == t.key, isOn: { store.topic = store.topic == t.key ? "all" : t.key })
             }
         }
+    }
+
+    private var tagSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            sectionTitle("标签")
+            if store.allTags.isEmpty {
+                emptyHint("文献的关键词标签会自动聚合在这里。")
+            }
+            ForEach(store.allTags, id: \.key) { t in
+                filterRow(label: t.key, color: TopicMeta.color(t.key), count: t.count,
+                          active: store.tag == t.key, isOn: { store.tag = store.tag == t.key ? "all" : t.key })
+            }
+        }
+    }
+
+    private func emptyHint(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 12))
+            .foregroundStyle(Ink.faint)
+            .padding(.horizontal, 10)
+    }
+
+    private func filterRow(label: String, color: Color, count: Int, active: Bool, isOn: @escaping () -> Void) -> some View {
+        Button(action: isOn) {
+            HStack(spacing: 9) {
+                Circle().fill(color).frame(width: 8, height: 8)
+                Text(label)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(active ? Ink.ink : Ink.inkDim)
+                    .lineLimit(1)
+                Spacer()
+                Text("\(count)")
+                    .font(.system(size: 11.5, weight: .medium).monospacedDigit())
+                    .foregroundStyle(Ink.faint)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(active ? color.opacity(0.1) : Color.clear, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .strokeBorder(active ? color.opacity(0.35) : Color.clear, lineWidth: 1)
+            )
+        }
+        .buttonStyle(.plain)
     }
 
     private var statsSection: some View {

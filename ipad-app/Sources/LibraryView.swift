@@ -49,42 +49,73 @@ struct LibraryView: View {
         }
     }
 
-    /// 液态玻璃 Tab（iOS 26 原生材质）：书库 / 浏览 / 设置
+    /// 液态玻璃 Tab（iOS 26 原生材质）：书库 / 浏览 / 搜索 / 设置
+    @ViewBuilder
     private var tabRoot: some View {
-        @Bindable var store = store
-        let tabs = TabView {
-            withToasts(
-                NavigationStack {
-                    content
-                        .background(Ink.bg0)
-                        .navigationTitle("学术骇客")
-                        .navigationBarTitleDisplayMode(.inline)
-                        .searchable(
-                            text: $store.query,
-                            placement: .navigationBarDrawer(displayMode: .always),
-                            prompt: "搜索标题、作者、标签、摘要"
-                        )
-                        .toolbar { toolbarContent }
-                }
-            )
-            .tabItem { Label("书库", systemImage: "books.vertical.fill") }
-
-            withToasts(
-                NavigationStack {
-                    SidebarView()
-                        .background(Ink.bg0)
-                        .navigationTitle("浏览")
-                        .navigationBarTitleDisplayMode(.inline)
-                }
-            )
-            .tabItem { Label("浏览", systemImage: "slider.horizontal.3") }
-
-            NavigationStack {
-                SettingsView(showsDone: false)
+        if #available(iOS 18.0, *) {
+            TabView {
+                Tab("书库", systemImage: "books.vertical.fill") { libraryTab }
+                Tab("浏览", systemImage: "slider.horizontal.3") { filtersTab }
+                Tab("设置", systemImage: "gearshape") { settingsTab }
+                Tab("搜索", systemImage: "magnifyingglass", role: .search) { searchTab }
             }
-            .tabItem { Label("设置", systemImage: "gearshape") }
+        } else {
+            TabView {
+                libraryTab.tabItem { Label("书库", systemImage: "books.vertical.fill") }
+                filtersTab.tabItem { Label("浏览", systemImage: "slider.horizontal.3") }
+                settingsTab.tabItem { Label("设置", systemImage: "gearshape") }
+                searchTab.tabItem { Label("搜索", systemImage: "magnifyingglass") }
+            }
         }
-        return tabs
+    }
+
+    private var libraryTab: some View {
+        withToasts(
+            NavigationStack {
+                content
+                    .background(Ink.bg0)
+                    .navigationTitle("学术骇客")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar { toolbarContent }
+            }
+        )
+    }
+
+    private var filtersTab: some View {
+        withToasts(
+            NavigationStack {
+                SidebarView()
+                    .background(Ink.bg0)
+                    .navigationTitle("浏览")
+                    .navigationBarTitleDisplayMode(.inline)
+            }
+        )
+    }
+
+    private var settingsTab: some View {
+        NavigationStack {
+            SettingsView(showsDone: false)
+        }
+    }
+
+    private var searchTab: some View {
+        withToasts(
+            NavigationStack {
+                content
+                    .background(Ink.bg0)
+                    .navigationTitle("搜索")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .searchable(
+                        text: searchBinding,
+                        placement: .navigationBarDrawer(displayMode: .always),
+                        prompt: "搜索标题、作者、标签、摘要"
+                    )
+            }
+        )
+    }
+
+    private var searchBinding: Binding<String> {
+        Binding(get: { store.query }, set: { store.query = $0 })
     }
 
     private func openPDF(_ id: String, page: Int = 1) {

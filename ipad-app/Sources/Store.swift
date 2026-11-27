@@ -20,6 +20,7 @@ final class LibraryStore {
     var topic = "all"
     var status = "all"
     var type = "all"
+    var tag = "all"
     var sort: SortKey = .manual
     var layout = "grid"
 
@@ -241,6 +242,7 @@ final class LibraryStore {
         if status != "all" { ids = ids.filter { data.docs[$0]?.status == status } }
         if topic != "all" { ids = ids.filter { data.docs[$0]?.topics.contains(topic) == true } }
         if type != "all" { ids = ids.filter { data.docs[$0]?.type == type } }
+        if tag != "all" { ids = ids.filter { data.docs[$0]?.tags.contains(tag) == true } }
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
         if !q.isEmpty {
             ids = ids.filter { id in
@@ -265,11 +267,11 @@ final class LibraryStore {
     }
 
     var hasActiveFilter: Bool {
-        !query.isEmpty || status != "all" || topic != "all" || type != "all"
+        !query.isEmpty || status != "all" || topic != "all" || type != "all" || tag != "all"
     }
 
     func clearFilters() {
-        query = ""; status = "all"; topic = "all"; type = "all"
+        query = ""; status = "all"; topic = "all"; type = "all"; tag = "all"
     }
 
     func count(status: String) -> Int {
@@ -277,6 +279,33 @@ final class LibraryStore {
     }
     func count(topic: String) -> Int {
         data.order.filter { data.docs[$0]?.topics.contains(topic) == true }.count
+    }
+    func count(type: String) -> Int {
+        data.order.filter { data.docs[$0]?.type == type }.count
+    }
+    func count(tag: String) -> Int {
+        data.order.filter { data.docs[$0]?.tags.contains(tag) == true }.count
+    }
+
+    /// 研究主题动态聚合（按出现次数降序）——随文献增删自动变化
+    var allTopics: [(key: String, count: Int)] {
+        aggregate(\.topics)
+    }
+
+    /// 标签动态聚合
+    var allTags: [(key: String, count: Int)] {
+        aggregate(\.tags)
+    }
+
+    private func aggregate(_ keyPath: KeyPath<Doc, [String]>) -> [(key: String, count: Int)] {
+        var counts: [String: Int] = [:]
+        for id in data.order {
+            for item in data.docs[id]?[keyPath: keyPath] ?? [] {
+                counts[item, default: 0] += 1
+            }
+        }
+        return counts.map { ($0.key, $0.value) }
+            .sorted { $0.count == $1.count ? $0.key < $1.key : $0.count > $1.count }
     }
 
     // MARK: - 变更

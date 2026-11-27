@@ -21,6 +21,7 @@ struct AIReaderView: View {
     @State private var shareURL: URL?
     @State private var pdfTarget: PDFTarget?
     @State private var task: Task<Void, Never>?
+    @State private var generationStart: Date?
     @State private var headHeight: CGFloat = 110
 
     private var doc: Doc? { store.data.docs[id] }
@@ -100,6 +101,7 @@ struct AIReaderView: View {
             return
         }
         generating = true
+        generationStart = Date()
         job = AIJob()
         task?.cancel()
         task = Task { @MainActor in
@@ -344,6 +346,7 @@ struct AIReaderView: View {
     // MARK: - 进度 / 错误 / 阅读进度条
 
     private var progressCard: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
         VStack(spacing: 16) {
             ProgressView()
                 .controlSize(.large)
@@ -351,6 +354,19 @@ struct AIReaderView: View {
             Text("AI 重排中")
                 .font(Serif.font(17, weight: .semibold))
                 .foregroundStyle(Ink.ink)
+            if let start = generationStart {
+                let secs = Int(context.date.timeIntervalSince(start))
+                Text("已用时 \(secs / 60) 分 \(secs % 60) 秒")
+                    .font(.system(size: 11.5).monospacedDigit())
+                    .foregroundStyle(Ink.muted)
+            }
+            if let detail = job.detail {
+                Text(detail)
+                    .font(.system(size: 12).monospaced())
+                    .foregroundStyle(Ink.cyan)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
             VStack(alignment: .leading, spacing: 9) {
                 stepRow(1, "提取 PDF 文本", done: job.phase != .extract, detail: job.chars > 0 ? "\(job.chars) 字符" : nil)
                 stepRow(2, "分段重排", done: job.chunkTotal > 0 && job.chunkDone >= job.chunkTotal, detail: job.chunkTotal > 0 ? "\(job.chunkDone) / \(job.chunkTotal) 段" : nil)
@@ -367,6 +383,7 @@ struct AIReaderView: View {
                 dismiss()
             }
             .buttonStyle(QuietButtonStyle())
+        }
         }
         .padding(28)
         .background(Ink.bg2.opacity(0.97), in: RoundedRectangle(cornerRadius: 16, style: .continuous))

@@ -25,6 +25,7 @@ final class AIJob {
     var chunkDone = 0
     var chunkTotal = 0
     var chars = 0
+    var detail: String?
     var error: String?
 }
 
@@ -89,7 +90,9 @@ enum AIService {
                     group.addTask {
                         while let i = await queue.take() {
                             try Task.checkCancellation()
-                            let out = try await callChunk(token: token, text: chunks[i])
+                            let out = try await callChunk(token: token, text: chunks[i]) { msg in
+                                Task { @MainActor in job.detail = msg }
+                            }
                             await results.set(i, out)
                             await MainActor.run { job.chunkDone += 1 }
                         }
@@ -149,7 +152,7 @@ enum AIService {
         return chunks.isEmpty ? [text] : chunks
     }
 
-    static func callChunk(token: String, text: String) async throws -> String {
+    static func callChunk(token: String, text: String, onEvent: (@Sendable (String) -> Void)? = nil) async throws -> String {
         let body: [String: Any] = [
             "model": model,
             "messages": [
@@ -184,6 +187,8 @@ enum AIService {
                     throw e
                 }
                 var out = ""
+                var reasoning = 0
+                var lastReport = -1
                 for try await line in bytes.lines {
                     try Task.checkCancellation()
                     guard line.hasPrefix("data: ") else { continue }
@@ -191,9 +196,23 @@ enum AIService {
                     if payload == "[DONE]" { break }
                     guard let obj = try? JSONSerialization.jsonObject(with: Data(payload.utf8)) as? [String: Any],
                           let choices = obj["choices"] as? [[String: Any]],
-                          let delta = choices.first?["delta"] as? [String: Any],
-                          let piece = delta["content"] as? String else { continue }
-                    out += piece
+                          let delta = choices.first?["delta"] as? [String: Any] else { continue }
+                    if let think = delta["reasoning_content"] as? String {
+                        reasoning += think.count
+                        if reasoning - lastReport >= 300 {
+                            lastReport = reasoning
+                            onEvent?("模型思考中 \(reasoning) 字…")
+                        }
+                        continue
+                    }
+                    if let piece = delta["content"] as? String {
+                        if out.isEmpty { onEvent?("已开始输出正文") }
+                        out += piece
+                        if out.count - lastReport >= 500 {
+                            lastReport = reasoning + out.count
+                            onEvent?("已生成 \(out.count) 字…")
+                        }
+                    }
                 }
                 if out.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { throw AIError.empty }
                 return out

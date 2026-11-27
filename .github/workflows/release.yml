@@ -101,15 +101,21 @@ jobs:
           echo "capability 注册 HTTP $CODE: $(head -c 300 /tmp/capresp.json 2>/dev/null)"
           case "$CODE" in 200|201|409) echo "iCloud 能力已注册";; *) exit 1;; esac
 
-      # 云签名每次运行可能新建 Apple Distribution 证书，达到上限后无法再签。
-      # 保留过期日期最新的一张，吊销其余冗余证书（幂等）。
-      - name: 清理冗余分发证书
+      # 云签名每次运行会新建证书，累积到上限后无法再签。
+      # 保留：本地在用的证书（按序列号）+ 各类型最新一张；吊销其余冗余。幂等。
+      - name: 清理冗余签名证书
+        env:
+          KEY_ID: ${{ secrets.APPSTORE_KEY_ID }}
+          ISSUER_ID: ${{ secrets.APPSTORE_ISSUER_ID }}
+          LOCAL_CERT_SERIALS: "143629445550185421260363626201254562701,13377544572642045607592168294503335265"
         run: |
-          set -e
-          KEY_PATH="$HOME/private_keys/AuthKey_${KEY_ID}.p8"
-          JWT=$(python3 - "$KEY_PATH" "$KEY_ID" "$ISSUER_ID" <<'PY'
-          import base64, json, subprocess, sys, time
-          key_path, key_id, issuer = sys.argv[1], sys.argv[2], sys.argv[3]
+          python3 - <<'PY'
+          import base64, json, os, subprocess, sys, time, urllib.request, urllib.error
+
+          key_id = os.environ["KEY_ID"]; issuer = os.environ["ISSUER_ID"]
+          local_serials = set(os.environ.get("LOCAL_CERT_SERIALS", "").split(","))
+          key_path = os.path.expanduser(f"~/private_keys/AuthKey_{key_id}.p8")
+          HOST = "https://api.appstoreconnect.apple.com"
           def b64u(b): return base64.urlsafe_b64encode(b).rstrip(b"=").decode()
           header = b64u(json.dumps({"alg":"ES256","kid":key_id,"typ":"JWT"},separators=(",",":")).encode())
           payload = b64u(json.dumps({"iss":issuer,"exp":int(time.time())+1200,"aud":"appstoreconnect-v1"},separators=(",",":")).encode())
@@ -123,20 +129,61 @@ jobs:
                   i += 1
           r = parts[-2].lstrip(b"\x00").rjust(32, b"\x00")
           sg = parts[-1].lstrip(b"\x00").rjust(32, b"\x00")
-          print(f"{header}.{payload}.{b64u(r + sg)}")
+          jwt = f"{header}.{payload}.{b64u(r + sg)}"
+
+          def api(method, path, body=None):
+              data = json.dumps(body).encode() if body else None
+              req = urllib.request.Request(HOST + path, data=data, method=method,
+                  headers={"Authorization": f"Bearer {jwt}", "Content-Type": "application/json"})
+              try:
+                  with urllib.request.urlopen(req) as resp:
+                      return resp.status, json.load(resp)
+              except urllib.error.HTTPError as e:
+                  return e.code, e.read().decode()[:400]
+
+          certs = []
+          page = None
+          while True:
+              q = "/v1/certificates?limit=200" + (f"&cursor={page}" if page else "")
+              code, d = api("GET", q)
+              assert code == 200, f"证书列表查询失败: {code} {d}"
+              certs += d.get("data", [])
+              page = d.get("links", {}).get("next")
+              page = page.split("cursor=")[-1] if page and "cursor=" in page else None
+              if not page: break
+
+          def kind(name):
+              for pfx in ("Apple Distribution", "Apple Development", "Developer ID Application", "Developer ID Installer"):
+                  if name.startswith(pfx): return pfx
+              return name.split(":")[0].strip() or "other"
+
+          groups = {}
+          for c in certs:
+              a = c["attributes"]
+              groups.setdefault(kind(a.get("displayName", "")), []).append(c)
+
+          keep_ids, revoke_ids = set(), []
+          for k, group in groups.items():
+              group.sort(key=lambda c: c["attributes"].get("expirationDate", ""), reverse=True)
+              for j, c in enumerate(group):
+                  serial = c["attributes"].get("serialNumber", "")
+                  name = c["attributes"].get("displayName", "")
+                  if serial in local_serials:
+                      keep_ids.add(c["id"]); print(f"保留(本地在用): {name}")
+                  elif j == 0:
+                      keep_ids.add(c["id"]); print(f"保留(最新): {name}")
+                  else:
+                      revoke_ids.append(c)
+
+          if not revoke_ids:
+              print("无冗余证书，跳过吊销"); sys.exit(0)
+          for c in revoke_ids:
+              code, resp = api("DELETE", f"/v1/certificates/{c['id']}")
+              print(("吊销 " if code in (200, 204, 404) else "吊销失败 ") + c["attributes"].get("displayName", c["id"]), code)
+              if code not in (200, 204, 404):
+                  print(resp); sys.exit(1)
+          print("清理完成")
           PY
-          )
-          AUTH="Authorization: Bearer $JWT"
-          CERTS=$(curl -s --max-time 20 -H "$AUTH" 'https://api.appstoreconnect.apple.com/v1/certificates?filter%5BcertificateType%5D=APPLE_DISTRIBUTION&limit=200')
-          echo "$CERTS" | jq -r '.data[] | "\(.id)\t\(.attributes.expirationDate)\t\(.attributes.displayName // "")"' > /tmp/certs.tsv || true
-          COUNT=$(wc -l < /tmp/certs.tsv | tr -d ' ')
-          echo "Apple Distribution 证书数: $COUNT"
-          if [ "$COUNT" -le 1 ]; then echo "无需清理"; exit 0; fi
-          # 保留过期日期最新的一张，吊销其余
-          tail -n +2 /tmp/certs.tsv | sort -t$'\t' -k2,2r | tail -n +2 | cut -f1 | while read -r CID; do
-            CODE=$(curl -s -X DELETE -H "$AUTH" -w "%{http_code}" -o /dev/null "https://api.appstoreconnect.apple.com/v1/certificates/$CID" || echo 000)
-            echo "吊销证书 $CID: HTTP $CODE"
-          done
 
       # 版本号：tag v1.2.3 → CFBundleShortVersionString=1.2.3；
       # 构建号用时间戳，保证 TestFlight 单调递增

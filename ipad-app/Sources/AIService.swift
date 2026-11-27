@@ -29,6 +29,14 @@ final class AIJob {
     var error: String?
 }
 
+/// 线程安全的超时标记
+final class WatchdogFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var marked = false
+    func mark() { lock.lock(); marked = true; lock.unlock() }
+    func isMarked() -> Bool { lock.lock(); defer { lock.unlock() }; return marked }
+}
+
 private actor ChunkQueue {
     private var next = 0
     private let total: Int
@@ -173,12 +181,32 @@ enum AIService {
                 req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
                 req.timeoutInterval = 240
                 req.httpBody = try JSONSerialization.data(withJSONObject: body)
-                let (bytes, response) = try await URLSession.shared.bytes(for: req)
+                onEvent?("连接 api.deepseek.com…")
+                // 连接看门狗：20 秒未收到响应头即判定网络不通（区别于用户取消）
+                let timedOut = WatchdogFlag()
+                let streamTask = Task { try await URLSession.shared.bytes(for: req) }
+                let watchdog = Task {
+                    try? await Task.sleep(nanoseconds: 20_000_000_000)
+                    timedOut.mark()
+                    streamTask.cancel()
+                }
+                let stream: URLSession.AsyncBytes
+                let response: URLResponse
+                do {
+                    (stream, response) = try await streamTask.value
+                } catch is CancellationError {
+                    watchdog.cancel()
+                    if timedOut.isMarked() {
+                        throw AIError.http("无法连接 api.deepseek.com（20 秒无响应）。若设备开启了代理/VPN，请关闭或更换节点后重试")
+                    }
+                    throw CancellationError()
+                }
+                watchdog.cancel()
                 let status = (response as? HTTPURLResponse)?.statusCode ?? 0
                 if status != 200 {
                     var msg = "HTTP \(status)"
                     var raw = ""
-                    for try await line in bytes.lines { raw += line }
+                    for try await line in stream.lines { raw += line }
                     if let obj = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any],
                        let err = obj["error"] as? [String: Any],
                        let m = err["message"] as? String { msg = m }
@@ -189,7 +217,7 @@ enum AIService {
                 var out = ""
                 var reasoning = 0
                 var lastReport = -1
-                for try await line in bytes.lines {
+                for try await line in stream.lines {
                     try Task.checkCancellation()
                     guard line.hasPrefix("data: ") else { continue }
                     let payload = String(line.dropFirst(6))

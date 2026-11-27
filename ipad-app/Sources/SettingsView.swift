@@ -139,15 +139,18 @@ struct SettingsView: View {
                 Text(Keychain.getToken() == nil ? "未配置" : "已存入本机钥匙串")
                     .foregroundStyle(Keychain.getToken() == nil ? Ink.amber : Ink.green)
             }
-            Button("保存到钥匙串") {
-                Keychain.setToken(token.trimmingCharacters(in: .whitespaces))
-                saved = true
-                store.toast("Token 已保存到本机钥匙串", kind: .success)
+            Button("保存 Token") {
+                if let err = Keychain.setToken(token.trimmingCharacters(in: .whitespaces)) {
+                    store.toast(err, kind: .danger)
+                } else {
+                    saved = true
+                    store.toast("Token 已保存", kind: .success)
+                }
             }
             .fontWeight(.semibold)
             if Keychain.getToken() != nil {
                 Button("清除 token", role: .destructive) {
-                    Keychain.setToken("")
+                    _ = Keychain.setToken("")
                     token = ""
                     store.toast("已清除本机 token", kind: .danger)
                 }

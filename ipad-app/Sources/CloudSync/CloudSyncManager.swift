@@ -264,11 +264,28 @@ final class CloudSyncManager: CKSyncEngineDelegate {
         phase = .working
         scheduleAll()
         Task { [weak self] in
-            try? await engine.fetchChanges()
-            try? await engine.sendChanges()
-            await MainActor.run { [weak self] in
-                if self?.phase == .working { self?.phase = .idle }
-                self?.lastSync = Date()
+            do {
+                try await engine.fetchChanges()
+                try await engine.sendChanges()
+                await MainActor.run { [weak self] in
+                    if self?.phase == .working { self?.phase = .idle }
+                    self?.lastSync = Date()
+                }
+            } catch {
+                let ns = error as NSError
+                let isBusy = (ns.domain == CKErrorDomain && ns.code == 15)
+                await MainActor.run { [weak self] in
+                    // zoneBusy(15) 为服务端暂时性忙碌：挂起项保留，引擎会自动重试
+                    if isBusy {
+                        self?.phase = .idle
+                        self?.lastError = "iCloud 服务端暂时忙碌，已保留改动并自动重试"
+                        self?.log("服务端忙（zoneBusy），待重试")
+                    } else {
+                        self?.phase = .error
+                        self?.lastError = error.localizedDescription
+                        self?.log("同步失败：\(error.localizedDescription)")
+                    }
+                }
             }
         }
     }

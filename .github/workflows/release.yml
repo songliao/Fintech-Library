@@ -43,6 +43,65 @@ jobs:
         env:
           APPSTORE_P8: ${{ secrets.APPSTORE_P8 }}
 
+      # App ID 需启用 iCloud 能力，自动签名生成的 Profile 才会包含
+      # icloud-container-identifiers（缺了会报 profile 与 entitlements 不匹配）。
+      # 此步幂等：已有 ICLOUD 能力则跳过。
+      - name: 确保 App ID 已启用 iCloud 能力
+        run: |
+          python3 - <<'PY'
+          import base64, json, os, subprocess, sys, time, urllib.request, urllib.error
+
+          key_id = os.environ["KEY_ID"]; issuer = os.environ["ISSUER_ID"]
+          key_path = os.path.expanduser(f"~/private_keys/AuthKey_{key_id}.p8")
+          def b64u(b): return base64.urlsafe_b64encode(b).rstrip(b"=").decode()
+          header = b64u(json.dumps({"alg":"ES256","kid":key_id,"typ":"JWT"},separators=(",",":")).encode())
+          payload = b64u(json.dumps({"iss":issuer,"exp":int(time.time())+1200,"aud":"appstoreconnect-v1"},separators=(",",":")).encode())
+          si = f"{header}.{payload}".encode()
+          der = subprocess.run(["openssl","dgst","-sha256","-sign",key_path], input=si, capture_output=True).stdout
+          parts, i = [], 2
+          while i < len(der) - 1:
+              if der[i] == 0x02:
+                  ln = der[i+1]; parts.append(der[i+2:i+2+ln]); i += 2 + ln
+              else:
+                  i += 1
+          r = parts[-2].lstrip(b"\x00").rjust(32, b"\x00")
+          sg = parts[-1].lstrip(b"\x00").rjust(32, b"\x00")
+          jwt = f"{header}.{payload}.{b64u(r + sg)}"
+
+          def api(method, path, body=None):
+              data = json.dumps(body).encode() if body else None
+              req = urllib.request.Request("https://api.appstoreconnect.com" + path, data=data, method=method,
+                  headers={"Authorization": f"Bearer {jwt}", "Content-Type": "application/json"})
+              try:
+                  with urllib.request.urlopen(req) as resp:
+                      return resp.status, json.load(resp)
+              except urllib.error.HTTPError as e:
+                  return e.code, e.read().decode()[:400]
+
+          code, d = api("GET", "/v1/bundleIds?filter%5Bidentifier%5D=com.liaosong.fintechlibrary")
+          assert code == 200 and d.get("data"), f"bundle id 查询失败: {code} {d}"
+          bid = d["data"][0]["id"]
+          code, caps = api("GET", f"/v1/bundleIds/{bid}/capabilities")
+          assert code == 200, f"能力查询失败: {code} {caps}"
+          names = [c["attributes"]["capabilityType"] for c in caps.get("data", [])]
+          if "ICLOUD" in names:
+              print("iCloud 能力已启用，跳过"); sys.exit(0)
+          body = {"data": {"type": "bundleIdCapabilities", "attributes": {"capabilityType": "ICLOUD"},
+                  "relationships": {"bundleId": {"data": {"id": bid, "type": "bundleIds"}}}}}
+          code, resp = api("POST", "/v1/bundleIdCapabilities", body)
+          if code in (200, 201, 409):
+              print("iCloud 能力已注册")
+          else:
+              # 某些账户需要 ICLOUD_VERSION 设置，补一次
+              body["data"]["attributes"]["settings"] = [{"key": "ICLOUD_VERSION", "options": [{"value": "XCODE6"}]}]
+              code2, resp2 = api("POST", "/v1/bundleIdCapabilities", body)
+              print("带设置重试:", code2, resp2 if code2 >= 300 else "OK")
+              sys.exit(0 if code2 in (200, 201, 409) else 1)
+          PY
+        env:
+          KEY_ID: ${{ secrets.APPSTORE_KEY_ID }}
+          ISSUER_ID: ${{ secrets.APPSTORE_ISSUER_ID }}
+
       # 版本号：tag v1.2.3 → CFBundleShortVersionString=1.2.3；
       # 构建号用时间戳，保证 TestFlight 单调递增
       - name: 计算版本号

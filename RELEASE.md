@@ -67,9 +67,9 @@ git tag v1.0.0 && git push origin v1.0.0
    `~/private_keys/AuthKey_<KEY_ID>.p8` 读取。
 4. **产物备份**：签名好的 `.ipa` 存为 workflow artifact（保留 30 天）。
 
-> **SDK 时限**：runner 用 `macos-26`（Xcode 26.5 / iOS 26.5 SDK，满足 ASC
-> 现行要求）。2027 年 4 月起 ASC 要求 iOS 27 SDK（Xcode 27+），届时把
-> workflow 的 `runs-on` 换成 `macos-27` 或用 setup-xcode 选 Xcode 27。
+> **SDK 版本**：workflow 会自动扫描 runner 上所有已装 Xcode 并选用最新版
+> （Xcode 27+ / iOS 27 SDK），满足 2027 年 4 月起的 ASC 要求；本机同理由
+> `DEVELOPER_DIR` 决定。
 
 上传成功后，TestFlight 处理约需 5–30 分钟，处理完即可在
 TestFlight App 中安装（内测人员需先在 ASC 添加）。

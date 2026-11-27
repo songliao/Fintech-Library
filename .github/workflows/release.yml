@@ -30,6 +30,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: 选择最新 Xcode（2027-04 起 ASC 要求 iOS 27 SDK / Xcode 27+）
+        run: |
+          BEST=""; BESTV=0
+          for x in /Applications/Xcode*.app; do
+            v=$("$x/Contents/Developer/usr/bin/xcodebuild" -version 2>/dev/null | /usr/bin/sed -n 's/^Xcode \([0-9]*\).*/\1/p')
+            if [ -n "$v" ] && [ "$v" -ge "$BESTV" ]; then BESTV=$v; BEST=$x; fi
+          done
+          echo "选中: $BEST (Xcode $BESTV)"
+          echo "DEVELOPER_DIR=$BEST" >> "$GITHUB_ENV"
+
       - name: 检查构建环境
         run: xcodebuild -version
 

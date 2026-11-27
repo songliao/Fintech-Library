@@ -23,9 +23,9 @@ final class FintechLibraryUITests: XCTestCase {
 
     func testBrowseSearchAndDetail() throws {
         if isCompact {
-            XCTAssertTrue(app.navigationBars["文献书房"].waitForExistence(timeout: 10))
+            XCTAssertTrue(app.navigationBars["学术骇客"].waitForExistence(timeout: 10))
         } else {
-            XCTAssertTrue(app.staticTexts["Fintech Library"].waitForExistence(timeout: 10))
+            XCTAssertTrue(app.staticTexts["Scholar Hacker"].waitForExistence(timeout: 10))
         }
         shot("01-grid")
         let search = app.searchFields.firstMatch
@@ -53,9 +53,9 @@ final class FintechLibraryUITests: XCTestCase {
 
     func testCachedReaderCollapseAndPDF() throws {
         if isCompact {
-            XCTAssertTrue(app.navigationBars["文献书房"].waitForExistence(timeout: 10))
+            XCTAssertTrue(app.navigationBars["学术骇客"].waitForExistence(timeout: 10))
         } else {
-            XCTAssertTrue(app.staticTexts["Fintech Library"].waitForExistence(timeout: 10))
+            XCTAssertTrue(app.staticTexts["Scholar Hacker"].waitForExistence(timeout: 10))
         }
         let search = app.searchFields.firstMatch
         XCTAssertTrue(search.waitForExistence(timeout: 10))
@@ -149,7 +149,7 @@ final class FintechLibraryUITests: XCTestCase {
     }
 
     func testBulkDeleteUndoAndSavedView() throws {
-        XCTAssertTrue(app.staticTexts["Fintech Library"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Scholar Hacker"].waitForExistence(timeout: 10))
         app.buttons["批量选择"].tap()
         sleep(1)
         app.staticTexts["A Tool Kit for Factor-Mimicking Portfolios"].tap()

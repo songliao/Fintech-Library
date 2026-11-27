@@ -104,7 +104,7 @@ struct LibraryView: View {
                     showSaveView = true
                     showSidebarSheet = false
                 })
-                .navigationTitle("文献书房")
+                .navigationTitle("学术骇客")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
@@ -120,7 +120,7 @@ struct LibraryView: View {
         @Bindable var store = store
         return content
             .background(Ink.bg0)
-            .navigationTitle("文献书房")
+            .navigationTitle("学术骇客")
             .navigationBarTitleDisplayMode(.inline)
             .searchable(
                 text: $store.query,

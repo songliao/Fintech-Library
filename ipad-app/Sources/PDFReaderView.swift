@@ -84,6 +84,7 @@ struct PDFReaderView: View {
     @State private var thumbs: [Int: UIImage] = [:]
     @State private var showShare = false
     @State private var aiTarget: AITarget?
+    @State private var pageTranslateTarget: PageTranslateTarget?
     @State private var jump = ""
     @State private var showJumpAlert = false
 
@@ -130,7 +131,15 @@ struct PDFReaderView: View {
             Text("输入页码后跳转，当前共 \(max(total, 1)) 页")
         }
         .fullScreenCover(item: $aiTarget) { t in AIReaderView(id: t.id) }
+        .fullScreenCover(item: $pageTranslateTarget) { t in
+            PageTranslateView(target: t)
+        }
         .sheet(isPresented: $showShare) { ShareSheet(items: [store.pdfURL(target.id)]) }
+    }
+
+    /// 翻译本页入口（iPad 直接按钮 / 窄屏菜单项共用）
+    private func openPageTranslate() {
+        pageTranslateTarget = PageTranslateTarget(docId: target.id, page: page)
     }
 
     private var head: some View {
@@ -159,6 +168,12 @@ struct PDFReaderView: View {
             Spacer()
             if compact {
                 Button {
+                    openPageTranslate()
+                } label: {
+                    Label("翻译本页", systemImage: "character.book.closed")
+                }
+                .buttonStyle(QuietButtonStyle())
+                Button {
                     aiTarget = AITarget(id: target.id)
                 } label: {
                     Label(store.aiMeta[target.id] != nil ? "读重排版" : "AI 阅读", systemImage: "sparkles")
@@ -170,6 +185,9 @@ struct PDFReaderView: View {
                     }
                     Button { showShare = true } label: {
                         Label("分享 PDF", systemImage: "square.and.arrow.up")
+                    }
+                    Button { openPageTranslate() } label: {
+                        Label("翻译本页（左右对照）", systemImage: "character.book.closed")
                     }
                 } label: {
                     Image(systemName: "ellipsis.circle")
@@ -329,6 +347,9 @@ struct PDFReaderView: View {
                     }
                     Button { showShare = true } label: {
                         Label("分享 PDF", systemImage: "square.and.arrow.up")
+                    }
+                    Button { openPageTranslate() } label: {
+                        Label("翻译本页（左右对照）", systemImage: "character.book.closed")
                     }
                 } label: {
                     Image(systemName: "ellipsis.circle")

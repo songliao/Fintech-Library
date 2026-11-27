@@ -289,3 +289,200 @@ enum AIService {
         return out.sorted()
     }
 }
+
+// MARK: - AI 元数据识别（导入后自动 / 详情页手动）
+
+enum MetadataError: LocalizedError {
+    case badJSON(String)
+    var errorDescription: String? {
+        switch self {
+        case .badJSON(let m): return "AI 返回的识别结果无法解析：\(m)"
+        }
+    }
+}
+
+extension AIService {
+    static let analyzePrompt = [
+        "你是学术文献管理库的分类编目专家。阅读给出的文献开头文本，输出严格的 JSON 对象（不要任何解释、不要 markdown 围栏）：",
+        "{\"type\":\"…\",\"topics\":[\"…\"],\"keywords\":[\"…\"],\"abstractZh\":\"…\"}",
+        "字段要求：",
+        "1) type：文献体例，只能取以下之一 —— paper（学术论文）、book（书籍/专著/教材章节）、lecture（讲义/课程笔记）、slides（幻灯片/演示）、web（网页文章/博客）、poster（海报）、article（行业文章/评论）。依据文本风格判断：公式与参考文献密集为论文；连续教程式叙述、章末习题为书籍/讲义；大量项目符号与提纲为幻灯片；口语化营销叙述为网页/行业文章。",
+        "2) topics：1～3 个研究主题（中文，简洁，如\"因子模拟组合\"、\"随机矩阵\"）。",
+        "3) keywords：3～6 个关键词（保留原文语言，专业术语保持英文原样）。",
+        "4) abstractZh：120～250 字的中文内容摘要，概括研究对象、方法与核心结论，不要套话。",
+    ].joined(separator: "\n")
+
+    /// 非流式调用，返回 assistant 文本
+    static func jsonCall(token: String, system: String, user: String, maxTokens: Int) async throws -> String {
+        let body: [String: Any] = [
+            "model": model,
+            "messages": [
+                ["role": "system", "content": system],
+                ["role": "user", "content": user],
+            ],
+            "temperature": 0.2,
+            "max_tokens": maxTokens,
+            "response_format": ["type": "json_object"],
+        ]
+        var lastErr: Error = AIError.empty
+        for attempt in 0..<2 {
+            do {
+                var req = URLRequest(url: URL(string: baseURL + "/chat/completions")!)
+                req.httpMethod = "POST"
+                req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+                req.timeoutInterval = 240
+                req.httpBody = try JSONSerialization.data(withJSONObject: body)
+                let (data, response) = try await URLSession.shared.data(for: req)
+                let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+                guard status == 200 else {
+                    var msg = "HTTP \(status)"
+                    if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                       let err = obj["error"] as? [String: Any], let m = err["message"] as? String { msg = m }
+                    let e = AIError.http(msg)
+                    if (status == 429 || status >= 500) && attempt == 0 { lastErr = e; continue }
+                    throw e
+                }
+                guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let choices = obj["choices"] as? [[String: Any]],
+                      let message = choices.first?["message"] as? [String: Any],
+                      let content = message["content"] as? String,
+                      !content.isEmpty else { throw AIError.empty }
+                return content
+            } catch let e as AIError {
+                if attempt == 0, case .http = e { lastErr = e; continue }
+                throw e
+            } catch {
+                if attempt == 0 { lastErr = error; continue }
+                throw error
+            }
+        }
+        throw lastErr
+    }
+
+    static func stripJSONFence(_ text: String) -> String {
+        var t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if t.hasPrefix("```") {
+            t = String(t.dropFirst(3))
+            if let nl = t.firstIndex(of: "\n") { t = String(t[t.index(after: nl)...]) }
+            if let range = t.range(of: "```", options: .backwards) { t = String(t[..<range.lowerBound]) }
+        }
+        return t.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// 识别体例/主题/关键词/中文摘要 并写回 Doc
+    @MainActor
+    static func analyzeMetadata(id: String, store: LibraryStore) async throws {
+        guard let token = Keychain.getToken() else { throw AIError.noToken }
+        guard let doc = store.data.docs[id] else { throw AIError.noPDF }
+        guard let pdf = PDFDocument(url: store.pdfURL(id)) else { throw AIError.noPDF }
+        var sample = ""
+        for i in 0..<min(8, pdf.pageCount) {
+            sample += "[[PAGE \(i + 1)]]\n" + (pdf.page(at: i)?.string ?? "") + "\n"
+        }
+        if sample.count > 12000 { sample = String(sample.prefix(12000)) }
+
+        let raw = try await jsonCall(token: token, system: analyzePrompt, user: sample, maxTokens: 2000)
+        let cleaned = stripJSONFence(raw)
+        guard let obj = try? JSONSerialization.jsonObject(with: Data(cleaned.utf8)) as? [String: Any] else {
+            throw MetadataError.badJSON(String(cleaned.prefix(120)))
+        }
+        let rawType = obj["type"] as? String ?? ""
+        let validTypes = DocType.allCases.map(\.rawValue)
+        let newType = validTypes.contains(rawType) ? rawType : doc.type
+        let topicList = obj["topics"] as? [String] ?? []
+        let keywordList = obj["keywords"] as? [String] ?? []
+        let topics = Array(topicList.prefix(4))
+        let keywords = Array(keywordList.prefix(6))
+        let abstractZh = (obj["abstractZh"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+
+        store.update(id) { d in
+            d.type = newType
+            if !topics.isEmpty { d.topics = Array(topics) }
+            if !keywords.isEmpty { d.tags = Array(keywords) }
+            if !abstractZh.isEmpty { d.abstractZh = abstractZh }
+            d.modifiedAt = Date().timeIntervalSince1970
+        }
+    }
+
+    /// 串行批量识别（导入后自动触发）
+    @MainActor
+    static func analyzeBatch(ids: [String], store: LibraryStore) async {
+        for id in ids {
+            store.aiAnalyzing.insert(id)
+        }
+        var failed = 0
+        for id in ids {
+            defer { store.aiAnalyzing.remove(id) }
+            do {
+                try await analyzeMetadata(id: id, store: store)
+            } catch is CancellationError {
+                return
+            } catch {
+                failed += 1
+                if failed == 1 { store.toast("AI 识别失败：\(error.localizedDescription)", kind: .danger) }
+            }
+        }
+        if failed == 0 {
+            store.toast("AI 识别完成：\(ids.count) 篇已自动分类并生成中文摘要", kind: .success)
+        } else {
+            store.toast("AI 识别完成，\(failed)/\(ids.count) 篇失败（可在详情页手动重试）", kind: .danger)
+        }
+    }
+}
+
+// MARK: - 按页对照翻译（书籍模式）
+
+extension AIService {
+    static let translatePrompt = [
+        "你是专业的学术文献翻译引擎。把给出的学术论文/书籍单页文本逐段翻译为简体中文。",
+        "输出严格的 JSON 对象：{\"segments\":[{\"orig\":\"原文段落\",\"trans\":\"中文翻译\"},…]}",
+        "要求：",
+        "1) 按原文自然段落切分，orig 与 trans 一一对应；不要合并、不要拆分、不要省略任何段落（包括标题行、图注、表格说明、脚注）。",
+        "2) 数学公式（$…$、\\(…\\)、LaTeX 命令）原样保留，绝不翻译。",
+        "3) 特定专业术语与专有名词保留英文原样；首次出现时可写作 \"中文（English）\" 形式。",
+        "4) 代码、参考文献条目、URL 原样保留。",
+        "5) 章节标题也要翻译并单独成段。",
+        "6) 译文忠实原文，不摘要、不增译。",
+    ].joined(separator: "\n")
+
+    struct PageSegment: Codable {
+        var orig: String
+        var trans: String
+    }
+
+    struct PageTranslation: Codable {
+        var segments: [PageSegment]
+        var model: String
+        var createdAt: Double
+    }
+
+    /// 单页对照翻译（含缓存读写）
+    @MainActor
+    static func translatePage(id: String, page: Int, store: LibraryStore, onEvent: (@MainActor (String) -> Void)? = nil) async throws -> PageTranslation {
+        if let cached = loadPageTranslation(id: id, page: page, store: store) {
+            return cached
+        }
+        guard let token = Keychain.getToken() else { throw AIError.noToken }
+        guard let pdf = PDFDocument(url: store.pdfURL(id)), let pdfPage = pdf.page(at: page - 1),
+              let text = pdfPage.string, !text.trimmingCharacters(in: .whitespaces).isEmpty else {
+            throw AIError.noPDF
+        }
+        let docTitle = store.data.docs[id]?.title ?? id
+        onEvent?("连接 DeepSeek，翻译第 \(page) 页（\(text.count) 字符）…")
+        let raw = try await jsonCall(token: token, system: translatePrompt, user: "文献标题：\(docTitle)\n\n以下为第 \(page) 页文本：\n\n\(text)", maxTokens: 12000)
+        let cleaned = stripJSONFence(raw)
+        guard let obj = try? JSONSerialization.jsonObject(with: Data(cleaned.utf8)) as? [String: Any],
+              let segs = obj["segments"] as? [[String: Any]] else {
+            throw MetadataError.badJSON(String(cleaned.prefix(120)))
+        }
+        let segments = segs.compactMap { d -> PageSegment? in
+            guard let o = d["orig"] as? String, let t = d["trans"] as? String else { return nil }
+            return PageSegment(orig: o, trans: t)
+        }
+        guard !segments.isEmpty else { throw AIError.empty }
+        let translation = PageTranslation(segments: segments, model: model, createdAt: Date().timeIntervalSince1970)
+        savePageTranslation(translation, id: id, page: page, store: store)
+        return translation
+    }
+}

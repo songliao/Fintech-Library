@@ -17,9 +17,11 @@ struct Doc: Codable, Identifiable, Hashable {
     var notes: String
     var pages: Int
     var modifiedAt: Double?
+    /// AI 生成的中文摘要
+    var abstractZh: String?
 
     enum CodingKeys: String, CodingKey {
-        case title, authors, year, type, venue, topics, tags, abstract, status, rating, favorite, notes, pages, modifiedAt
+        case title, authors, year, type, venue, topics, tags, abstract, status, rating, favorite, notes, pages, modifiedAt, abstractZh
     }
 
     init(id: String, title: String, authors: [String], year: Int?, type: String, venue: String,
@@ -58,6 +60,7 @@ struct Doc: Codable, Identifiable, Hashable {
         notes = try c.decodeIfPresent(String.self, forKey: .notes) ?? ""
         pages = try c.decodeIfPresent(Int.self, forKey: .pages) ?? 0
         modifiedAt = try c.decodeIfPresent(Double.self, forKey: .modifiedAt)
+        abstractZh = try c.decodeIfPresent(String.self, forKey: .abstractZh)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -70,6 +73,7 @@ struct Doc: Codable, Identifiable, Hashable {
         try c.encode(topics, forKey: .topics)
         try c.encode(tags, forKey: .tags)
         try c.encode(abstract, forKey: .abstract)
+        try c.encodeIfPresent(abstractZh, forKey: .abstractZh)
         try c.encode(status, forKey: .status)
         try c.encode(rating, forKey: .rating)
         try c.encode(favorite, forKey: .favorite)
@@ -89,14 +93,28 @@ struct LibraryData: Codable {
 }
 
 enum DocType: String, CaseIterable, Identifiable {
-    case paper, slides, poster, article
+    case paper, book, lecture, slides, web, poster, article
     var id: String { rawValue }
     var label: String {
         switch self {
         case .paper: return "论文"
-        case .slides: return "讲义"
+        case .book: return "书籍"
+        case .lecture: return "讲义"
+        case .slides: return "幻灯片"
+        case .web: return "网页"
         case .poster: return "海报"
         case .article: return "行业文章"
+        }
+    }
+    var icon: String {
+        switch self {
+        case .paper: return "doc.text"
+        case .book: return "book"
+        case .lecture: return "text.book.closed"
+        case .slides: return "rectangle.on.rectangle"
+        case .web: return "safari"
+        case .poster: return "photo.on.rectangle"
+        case .article: return "newspaper"
         }
     }
 }

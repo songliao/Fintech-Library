@@ -108,6 +108,24 @@ struct DetailView: View {
                 Label(store.aiMeta[id] != nil ? "读重排版" : "AI 重排", systemImage: "sparkles")
             }
             .buttonStyle(CyanButtonStyle())
+            Menu {
+                Button {
+                    Task { @MainActor in
+                        await AIService.analyzeBatch(ids: [id], store: store)
+                    }
+                } label: {
+                    Label(store.aiAnalyzing.contains(id) ? "识别中…" : "AI 识别（体例/主题/关键词/中文摘要）", systemImage: "doc.text.magnifyingglass")
+                }
+                .disabled(store.aiAnalyzing.contains(id))
+                Button {
+                    onAI(id)
+                } label: {
+                    Label(store.aiMeta[id] != nil ? "重新生成重排版" : "AI 重排全文", systemImage: "sparkles")
+                }
+            } label: {
+                Label("AI", systemImage: "sparkles")
+            }
+            .buttonStyle(QuietButtonStyle())
             Button {
                 onEdit(id)
             } label: {
@@ -287,7 +305,18 @@ struct DetailView: View {
 
     private func abstractSection(_ doc: Doc) -> some View {
         VStack(alignment: .leading, spacing: 9) {
-            sectionTitle("摘要")
+            sectionTitle(doc.abstractZh == nil ? "摘要" : "中文摘要（AI）")
+            if let zh = doc.abstractZh, !zh.isEmpty {
+                Text(zh)
+                    .font(.system(size: 13.5))
+                    .lineSpacing(5)
+                    .foregroundStyle(Ink.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Ink.goldSoft, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Ink.gold.opacity(0.3), lineWidth: 1))
+            }
             if doc.abstract.isEmpty {
                 Text("暂无摘要，可在编辑中补充。")
                     .font(.system(size: 13))

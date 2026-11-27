@@ -29,10 +29,10 @@ struct SidebarView: View {
                 .background(Ink.goldSoft, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Ink.gold.opacity(0.3), lineWidth: 1))
             VStack(alignment: .leading, spacing: 2) {
-                Text("Fintech Library")
+                Text("Scholar Hacker")
                     .font(Serif.font(17, weight: .bold))
                     .foregroundStyle(Ink.ink)
-                Text("文献书房 · 本地优先")
+                Text("学术骇客 · 本地优先")
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(Ink.muted)
             }

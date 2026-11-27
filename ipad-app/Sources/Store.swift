@@ -27,6 +27,8 @@ final class LibraryStore {
 
     var selecting = false
     var selection = Set<String>()
+    /// AI 元数据识别进行中的文献
+    var aiAnalyzing: Set<String> = []
     var toasts: [Toast] = []
     var aiMeta: [String: AICacheMeta] = [:]
 
@@ -220,6 +222,11 @@ final class LibraryStore {
     func cacheHTMLURL(_ id: String) -> URL { cacheDir.appendingPathComponent(id + ".html") }
     func cacheMetaURL(_ id: String) -> URL { cacheDir.appendingPathComponent(id + ".json") }
     func figsURL(_ id: String) -> URL { figsDir.appendingPathComponent(id, isDirectory: true) }
+    func pageTranslationURL(_ id: String, page: Int) -> URL {
+        cacheDir.appendingPathComponent("pages", isDirectory: true)
+            .appendingPathComponent(id, isDirectory: true)
+            .appendingPathComponent("p\(page).json")
+    }
 
     func fileSize(_ id: String) -> Int64 {
         (try? FileManager.default.attributesOfItem(atPath: pdfURL(id).path)[.size] as? Int64) ?? 0
@@ -412,6 +419,10 @@ final class LibraryStore {
         if added > 0 {
             persist()
             toast("已导入 \(added) 篇文献", kind: .success)
+            // AI 立即编目：体例分类 / 研究主题 / 关键词 / 中文摘要
+            Task { @MainActor in
+                await AIService.analyzeBatch(ids: addedNames, store: self)
+            }
         } else {
             toast("导入失败：无法读取 PDF", kind: .danger)
         }

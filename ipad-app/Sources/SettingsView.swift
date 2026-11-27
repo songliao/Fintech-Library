@@ -55,7 +55,7 @@ struct SettingsView: View {
             Text("存储")
         } footer: {
             Text(store.isICloudRoot
-                ? "整个资料库（文献、PDF、重排缓存）存放于 iCloud Drive 的「Fintech Library」文件夹，登录同一 Apple ID 的设备间自动同步；也可在「文件」App 中直接查看。"
+                ? "整个资料库（文献、PDF、重排缓存）存放于 iCloud Drive 的「Fintech Library」文件夹（App 已更名学术骇客，文件夹名不变），登录同一 Apple ID 的设备间自动同步；也可在「文件」App 中直接查看。"
                 : "iCloud Drive 当前不可用，资料库暂存本机；下次在 iCloud 可用时启动，会自动并入 iCloud。")
         }
     }
@@ -147,7 +147,7 @@ struct SettingsView: View {
             HStack {
                 Text("版本")
                 Spacer()
-                Text("1.3 · iPad / iPhone · iCloud Drive")
+                Text("Scholar Hacker 1.3 · 学术骇客")
                     .foregroundStyle(Ink.muted)
             }
         } header: {

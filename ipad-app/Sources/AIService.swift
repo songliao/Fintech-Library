@@ -10,7 +10,7 @@ enum AIError: LocalizedError {
     case empty
     var errorDescription: String? {
         switch self {
-        case .noToken: return "尚未配置 DeepSeek token。请到设置中填入本机 token 后重试。"
+        case .noToken: return "尚未配置 API Key。请到设置中选择服务商并填入后重试。"
         case .noPDF: return "无法读取 PDF 原文。"
         case .http(let m): return "DeepSeek 接口错误：\(m)"
         case .empty: return "模型未返回内容，请重试。"
@@ -68,10 +68,12 @@ enum AIService {
         "10) 原文语言保持不变（英文论文输出英文内容）。",
     ].joined(separator: "\n")
 
-    static let baseURL = "https://api.deepseek.com"
+    static var provider: AIProvider { .current }
     static var model: String {
-        UserDefaults.standard.string(forKey: "deepseekModel") ?? "deepseek-flash"
+        let p = provider
+        return UserDefaults.standard.string(forKey: "aiModel.\(p.rawValue)") ?? p.defaultModel
     }
+    static var currentToken: String? { Keychain.token(for: provider.rawValue) }
 
     @MainActor
     static func reflow(id: String, store: LibraryStore, job: AIJob) async {
@@ -79,7 +81,7 @@ enum AIService {
         job.error = nil
         job.chunkDone = 0
         do {
-            guard let token = Keychain.getToken() else { throw AIError.noToken }
+            guard let token = AIService.currentToken else { throw AIError.noToken }
             guard let pdf = PDFDocument(url: store.pdfURL(id)) else { throw AIError.noPDF }
             var pagesText = ""
             for i in 0..<pdf.pageCount {
@@ -161,7 +163,7 @@ enum AIService {
     }
 
     static func callChunk(token: String, text: String, onEvent: (@Sendable (String) -> Void)? = nil) async throws -> String {
-        let body: [String: Any] = [
+        var body: [String: Any] = [
             "model": model,
             "messages": [
                 ["role": "system", "content": systemPrompt],
@@ -169,19 +171,21 @@ enum AIService {
             ],
             "temperature": 0.2,
             "max_tokens": 16000,
-            "thinking": ["type": "disabled"],
             "stream": true,
         ]
+        if provider == .deepseek {
+            body["thinking"] = ["type": "disabled"]
+        }
         var lastErr: Error = AIError.empty
         for attempt in 0..<2 {
             do {
-                var req = URLRequest(url: URL(string: baseURL + "/chat/completions")!)
+                var req = URLRequest(url: URL(string: provider.apiBaseURL + "/chat/completions")!)
                 req.httpMethod = "POST"
                 req.setValue("application/json", forHTTPHeaderField: "Content-Type")
                 req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
                 req.timeoutInterval = 240
                 req.httpBody = try JSONSerialization.data(withJSONObject: body)
-                onEvent?("连接 api.deepseek.com…")
+                onEvent?("连接 \(provider.displayName)…")
                 // 连接看门狗：20 秒未收到响应头即判定网络不通（区别于用户取消）
                 let timedOut = WatchdogFlag()
                 let streamTask = Task { try await URLSession.shared.bytes(for: req) }
@@ -197,7 +201,7 @@ enum AIService {
                 } catch is CancellationError {
                     watchdog.cancel()
                     if timedOut.isMarked() {
-                        throw AIError.http("无法连接 api.deepseek.com（20 秒无响应）。若设备开启了代理/VPN，请关闭或更换节点后重试")
+                        throw AIError.http("无法连接 \(provider.apiBaseURL)（20 秒无响应）。若设备开启了代理/VPN，请关闭或更换节点后重试")
                     }
                     throw CancellationError()
                 }
@@ -314,7 +318,7 @@ extension AIService {
 
     /// 非流式调用，返回 assistant 文本
     static func jsonCall(token: String, system: String, user: String, maxTokens: Int) async throws -> String {
-        let body: [String: Any] = [
+        var body: [String: Any] = [
             "model": model,
             "messages": [
                 ["role": "system", "content": system],
@@ -322,12 +326,14 @@ extension AIService {
             ],
             "temperature": 0.2,
             "max_tokens": maxTokens,
-            "response_format": ["type": "json_object"],
         ]
+        if provider == .deepseek {
+            body["response_format"] = ["type": "json_object"]
+        }
         var lastErr: Error = AIError.empty
         for attempt in 0..<2 {
             do {
-                var req = URLRequest(url: URL(string: baseURL + "/chat/completions")!)
+                var req = URLRequest(url: URL(string: provider.apiBaseURL + "/chat/completions")!)
                 req.httpMethod = "POST"
                 req.setValue("application/json", forHTTPHeaderField: "Content-Type")
                 req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
@@ -360,6 +366,35 @@ extension AIService {
         throw lastErr
     }
 
+    /// 联通测试：最小 chat 调用，返回模型回复文本
+    static func testConnection(provider: AIProvider, model: String, token: String) async throws -> String {
+        let body: [String: Any] = [
+            "model": model,
+            "messages": [["role": "user", "content": "请只回复两个字符：OK"]],
+            "max_tokens": 16,
+            "stream": false,
+        ]
+        var req = URLRequest(url: URL(string: provider.apiBaseURL + "/chat/completions")!)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        req.timeoutInterval = 30
+        req.httpBody = try JSONSerialization.data(withJSONObject: body)
+        let (data, response) = try await URLSession.shared.data(for: req)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard status == 200 else {
+            var msg = "HTTP \(status)"
+            if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let err = obj["error"] as? [String: Any], let m = err["message"] as? String { msg = m }
+            throw AIError.http(msg)
+        }
+        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let choices = obj["choices"] as? [[String: Any]],
+              let message = choices.first?["message"] as? [String: Any],
+              let content = message["content"] as? String else { throw AIError.empty }
+        return content.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     static func stripJSONFence(_ text: String) -> String {
         var t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if t.hasPrefix("```") {
@@ -373,7 +408,7 @@ extension AIService {
     /// 识别体例/主题/关键词/中文摘要 并写回 Doc
     @MainActor
     static func analyzeMetadata(id: String, store: LibraryStore) async throws {
-        guard let token = Keychain.getToken() else { throw AIError.noToken }
+        guard let token = AIService.currentToken else { throw AIError.noToken }
         guard let doc = store.data.docs[id] else { throw AIError.noPDF }
         guard let pdf = PDFDocument(url: store.pdfURL(id)) else { throw AIError.noPDF }
         var sample = ""
@@ -463,7 +498,7 @@ extension AIService {
         if let cached = loadPageTranslation(id: id, page: page, store: store) {
             return cached
         }
-        guard let token = Keychain.getToken() else { throw AIError.noToken }
+        guard let token = AIService.currentToken else { throw AIError.noToken }
         guard let pdf = PDFDocument(url: store.pdfURL(id)), let pdfPage = pdf.page(at: page - 1),
               let text = pdfPage.string, !text.trimmingCharacters(in: .whitespaces).isEmpty else {
             throw AIError.noPDF

@@ -3,18 +3,41 @@ import Security
 
 enum Keychain {
     private static let service = "com.liaosong.fintechlibrary.deepseek"
-    private static let account = "api-token"
+
+    /// 各服务商独立的钥匙串账户名（deepseek 沿用旧账户，老用户的 token 无需迁移）
+    static func account(for provider: String) -> String {
+        provider == AIProvider.zhipu.rawValue ? "api-token-zhipu" : "api-token"
+    }
 
     /// 最近一次写入失败的原因（nil = 成功）
     static var lastWriteError: String?
 
+    static func token(for provider: String) -> String? {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account(for: provider),
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne,
+        ]
+        var out: CFTypeRef?
+        if SecItemCopyMatching(query as CFDictionary, &out) == errSecSuccess,
+           let data = out as? Data,
+           let token = String(data: data, encoding: .utf8),
+           !token.isEmpty {
+            return token
+        }
+        // 钥匙串缺失时读 UserDefaults 兜底（写入失败时的降级路径）
+        return UserDefaults.standard.string(forKey: "aiTokenFallback.\(provider)")
+    }
+
     /// 保存 token；keychain 失败时降级 UserDefaults（明确标记），返回错误描述（nil = 成功）
     @discardableResult
-    static func setToken(_ token: String) -> String? {
+    static func setToken(_ token: String, for provider: String) -> String? {
         let base: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
+            kSecAttrAccount as String: account(for: provider),
         ]
         SecItemDelete(base as CFDictionary)
         var keychainOK = true
@@ -28,28 +51,8 @@ enum Keychain {
                 lastWriteError = "钥匙串写入失败（错误码 \(status)），已降级保存到本机偏好设置"
             }
         }
-        // 双写 UserDefaults 兜底（token 本就只存用户自己设备上）
-        UserDefaults.standard.set(keychainOK ? nil : token, forKey: "deepseekTokenFallback")
+        UserDefaults.standard.set(keychainOK ? nil : token, forKey: "aiTokenFallback.\(provider)")
         if token.isEmpty { lastWriteError = nil }
         return keychainOK ? nil : lastWriteError
-    }
-
-    static func getToken() -> String? {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne,
-        ]
-        var out: CFTypeRef?
-        if SecItemCopyMatching(query as CFDictionary, &out) == errSecSuccess,
-           let data = out as? Data,
-           let token = String(data: data, encoding: .utf8),
-           !token.isEmpty {
-            return token
-        }
-        // 钥匙串缺失时读兜底
-        return UserDefaults.standard.string(forKey: "deepseekTokenFallback")
     }
 }

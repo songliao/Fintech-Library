@@ -95,8 +95,8 @@ struct AIReaderView: View {
     }
 
     private func startGeneration() {
-        guard Keychain.getToken() != nil else {
-            job.error = AIError.noToken.errorDescription
+        guard AIService.currentToken != nil else {
+            job.error = "尚未配置 \(AIService.provider.displayName) API Key。请到设置中填入后重试。"
             job.phase = .failed
             return
         }
@@ -424,8 +424,8 @@ struct AIReaderView: View {
             HStack(spacing: 10) {
                 Button("重试") { startGeneration() }
                     .buttonStyle(GoldButtonStyle())
-                if Keychain.getToken() == nil {
-                    Button("设置 Token") { showSettings = true }
+                if AIService.currentToken == nil {
+                    Button("去设置 API Key") { showSettings = true }
                         .buttonStyle(CyanButtonStyle())
                 }
                 Button("关闭") { dismiss() }

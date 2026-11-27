@@ -34,6 +34,9 @@ final class LibraryStore {
     private var saveTask: Task<Void, Never>?
 
     let root: URL
+    /// iCloud Drive 可用时以 iCloud 文件夹为工作目录（多端共享）；否则回退本机
+    private(set) var isICloudRoot = false
+
     var pdfsDir: URL { root.appendingPathComponent("pdfs", isDirectory: true) }
     var cacheDir: URL { root.appendingPathComponent("cache", isDirectory: true) }
     var figsDir: URL { root.appendingPathComponent("figs", isDirectory: true) }
@@ -41,10 +44,102 @@ final class LibraryStore {
     var viewsURL: URL { root.appendingPathComponent("views.json") }
 
     init() {
-        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        root = docs.appendingPathComponent("Library", isDirectory: true)
+        let resolved = Self.resolveRoot()
+        root = resolved.url
+        isICloudRoot = resolved.iCloud
         bootstrap()
         load()
+        prefetchAll()
+    }
+
+    /// iCloud Drive 的 Library 目录（容器 Documents 下，Files App 可见）
+    private static func resolveRoot() -> (url: URL, iCloud: Bool) {
+        let fm = FileManager.default
+        let docs = fm.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let local = docs.appendingPathComponent("Library", isDirectory: true)
+        try? fm.createDirectory(at: local, withIntermediateDirectories: true)
+        guard fm.ubiquityIdentityToken != nil,
+              let container = fm.url(forUbiquityContainerIdentifier: nil) else {
+            return (local, false)
+        }
+        let iCloud = container.appendingPathComponent("Documents/Library", isDirectory: true)
+        try? fm.createDirectory(at: iCloud, withIntermediateDirectories: true)
+        for sub in ["pdfs", "cache", "figs"] {
+            try? fm.createDirectory(at: iCloud.appendingPathComponent(sub, isDirectory: true), withIntermediateDirectories: true)
+            try? fm.createDirectory(at: local.appendingPathComponent(sub, isDirectory: true), withIntermediateDirectories: true)
+        }
+
+        let iCloudLib = iCloud.appendingPathComponent("library.json").path
+        let localLib = local.appendingPathComponent("library.json").path
+        let iCloudHas = fm.fileExists(atPath: iCloudLib)
+        let localHas = fm.fileExists(atPath: localLib)
+
+        func modDate(_ path: String) -> Date {
+            (try? fm.attributesOfItem(atPath: path)[.modificationDate] as? Date) ?? nil ?? .distantPast
+        }
+        func copyMissing(_ from: URL, _ to: URL) {
+            guard let items = try? fm.contentsOfDirectory(at: from, includingPropertiesForKeys: nil) else { return }
+            for item in items {
+                let target = to.appendingPathComponent(item.lastPathComponent)
+                if !fm.fileExists(atPath: target.path) {
+                    try? fm.copyItem(at: item, to: target)
+                }
+            }
+        }
+
+        if iCloudHas && localHas {
+            // 双向补齐离线期间的改动；json 取较新者并同步回两端
+            for sub in ["pdfs", "cache", "figs"] {
+                copyMissing(local.appendingPathComponent(sub, isDirectory: true), iCloud.appendingPathComponent(sub, isDirectory: true))
+                copyMissing(iCloud.appendingPathComponent(sub, isDirectory: true), local.appendingPathComponent(sub, isDirectory: true))
+            }
+            for f in ["library.json", "views.json"] {
+                let a = local.appendingPathComponent(f)
+                let b = iCloud.appendingPathComponent(f)
+                if !fm.fileExists(atPath: a.path) { try? fm.copyItem(at: b, to: a); continue }
+                if !fm.fileExists(atPath: b.path) { try? fm.copyItem(at: a, to: b); continue }
+                if modDate(a.path) > modDate(b.path) {
+                    try? fm.removeItem(at: b); try? fm.copyItem(at: a, to: b)
+                } else if modDate(b.path) > modDate(a.path) {
+                    try? fm.removeItem(at: a); try? fm.copyItem(at: b, to: a)
+                }
+            }
+        } else if localHas && !iCloudHas {
+            // 首次迁移：本机已有资料库 → 上移 iCloud
+            for sub in ["pdfs", "cache", "figs"] {
+                copyMissing(local.appendingPathComponent(sub, isDirectory: true), iCloud.appendingPathComponent(sub, isDirectory: true))
+            }
+            for f in ["library.json", "views.json"] {
+                if fm.fileExists(atPath: local.appendingPathComponent(f).path) {
+                    try? fm.copyItem(at: local.appendingPathComponent(f), to: iCloud.appendingPathComponent(f))
+                }
+            }
+            // 旧 CloudKit 同步的残留物一并清除
+            try? fm.removeItem(at: local.appendingPathComponent("sync-pending.json"))
+            try? fm.removeItem(at: local.appendingPathComponent("sync-state.bin"))
+        } else if iCloudHas {
+            // iCloud 有、本机空：镜像到本地作离线兜底
+            for sub in ["pdfs", "cache", "figs"] {
+                copyMissing(iCloud.appendingPathComponent(sub, isDirectory: true), local.appendingPathComponent(sub, isDirectory: true))
+            }
+            for f in ["library.json", "views.json"] {
+                if fm.fileExists(atPath: iCloud.appendingPathComponent(f).path) {
+                    try? fm.copyItem(at: iCloud.appendingPathComponent(f), to: local.appendingPathComponent(f))
+                }
+            }
+        }
+        return (iCloud, true)
+    }
+
+    private func prefetchAll() {
+        let fm = FileManager.default
+        for dir in [pdfsDir, cacheDir, figsDir] {
+            if let items = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) {
+                for item in items where !item.hasDirectoryPath {
+                    try? fm.startDownloadingUbiquitousItem(at: item)
+                }
+            }
+        }
     }
 
     private func bootstrap() {
@@ -185,7 +280,6 @@ final class LibraryStore {
         doc.modifiedAt = Date().timeIntervalSince1970
         data.docs[id] = doc
         persist()
-        CloudSyncManager.shared.noteDocsChanged([id])
     }
 
     func delete(_ ids: [String]) {
@@ -201,7 +295,6 @@ final class LibraryStore {
             selection.remove(id)
         }
         persist()
-        CloudSyncManager.shared.noteDocsDeleted(removed.map { $0.0 })
         let names = removed.count == 1 ? "「\(removed[0].1.title)」" : "\(removed.count) 篇文献"
         toast("已删除 \(names)", kind: .danger, undo: { [weak self] in self?.undoDelete() })
     }
@@ -215,7 +308,6 @@ final class LibraryStore {
             data.order.insert(id, at: min(idx, data.order.count))
         }
         persist()
-        CloudSyncManager.shared.noteDocsChanged(batch.map { $0.id })
         toast("已恢复删除的文献", kind: .success)
     }
 
@@ -235,7 +327,6 @@ final class LibraryStore {
         order.insert(contentsOf: moving, at: insertAt)
         data.order = order
         persist()
-        CloudSyncManager.shared.noteOrderChanged()
     }
 
     func bulkSet(status: String? = nil, favorite: Bool? = nil) {
@@ -262,7 +353,6 @@ final class LibraryStore {
         views.append(view)
         activeViewID = view.id
         persist()
-        CloudSyncManager.shared.noteViewChanged(view.id)
         toast("视图「\(view.name)」已保存", kind: .success)
     }
 
@@ -280,11 +370,9 @@ final class LibraryStore {
         views.removeAll { $0.id == v.id }
         if activeViewID == v.id { activeViewID = nil }
         persist()
-        CloudSyncManager.shared.noteViewDeleted(v.id)
         toast("已删除视图「\(v.name)」", kind: .danger, undo: { [weak self] in
             self?.views.append(v)
             self?.persist()
-            CloudSyncManager.shared.noteViewChanged(v.id)
             self?.toast("已恢复视图", kind: .success)
         })
     }
@@ -323,7 +411,6 @@ final class LibraryStore {
         }
         if added > 0 {
             persist()
-            CloudSyncManager.shared.noteDocsChanged(addedNames)
             toast("已导入 \(added) 篇文献", kind: .success)
         } else {
             toast("导入失败：无法读取 PDF", kind: .danger)
@@ -341,7 +428,6 @@ final class LibraryStore {
         try? FileManager.default.removeItem(at: cacheMetaURL(id))
         try? FileManager.default.removeItem(at: figsURL(id))
         aiMeta.removeValue(forKey: id)
-        CloudSyncManager.shared.noteReflowDeleted(id)
     }
 
     func writeCache(_ id: String, html: String, meta: AICacheMeta) {
@@ -350,7 +436,6 @@ final class LibraryStore {
             try? raw.write(to: cacheMetaURL(id), options: .atomic)
         }
         aiMeta[id] = meta
-        CloudSyncManager.shared.noteReflowChanged(id)
     }
 
     // MARK: - Toast

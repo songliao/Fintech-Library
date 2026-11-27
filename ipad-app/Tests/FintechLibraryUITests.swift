@@ -8,8 +8,6 @@ final class FintechLibraryUITests: XCTestCase {
         app = XCUIApplication()
         // 文献不入 bundle：测试时从本机磁盘目录 seed（仅 DEBUG 生效）
         app.launchEnvironment["FLIB_SEED_DIR"] = "/Users/liaosong/Fintech-Library/ipad-app/Seed"
-        // 测试构建无签名（无 CloudKit entitlement），CKContainer 会直接 trap，显式禁用同步
-        app.launchArguments.append("-uiTestMode")
         app.launch()
     }
 

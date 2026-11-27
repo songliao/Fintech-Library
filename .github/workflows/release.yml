@@ -74,29 +74,29 @@ jobs:
           PY
           )
           IP=$(python3 -c "import socket
-          try: print(socket.gethostbyname('api.appstoreconnect.com'))
+          try: print(socket.gethostbyname('api.appstoreconnect.apple.com'))
           except Exception: pass" || true)
           if [ -z "$IP" ]; then
             echo "系统 DNS 解析失败，走 Google DoH"
-            IP=$(curl -s --max-time 10 --resolve dns.google:443:8.8.8.8 'https://dns.google/resolve?name=api.appstoreconnect.com&type=A' | python3 -c "import json,sys
+            IP=$(curl -s --max-time 10 --resolve dns.google:443:8.8.8.8 'https://dns.google/resolve?name=api.appstoreconnect.apple.com&type=A' | python3 -c "import json,sys
           d=json.load(sys.stdin)
           print(next((a['data'] for a in d.get('Answer',[]) if a['type']==1),''))" || true)
           fi
           echo "API IP: ${IP:-使用系统解析}"
-          RESOLVE=""; [ -n "$IP" ] && RESOLVE="--resolve api.appstoreconnect.com:443:$IP"
+          RESOLVE=""; [ -n "$IP" ] && RESOLVE="--resolve api.appstoreconnect.apple.com:443:$IP"
           AUTH="Authorization: Bearer $JWT"
-          BID=$(curl -s --max-time 20 $RESOLVE -H "$AUTH" 'https://api.appstoreconnect.com/v1/bundleIds?filter%5Bidentifier%5D=com.liaosong.fintechlibrary' | jq -r '.data[0].id // empty')
+          BID=$(curl -s --max-time 20 $RESOLVE -H "$AUTH" 'https://api.appstoreconnect.apple.com/v1/bundleIds?filter%5Bidentifier%5D=com.liaosong.fintechlibrary' | jq -r '.data[0].id // empty')
           if [ -z "$BID" ]; then echo "::error::无法查询 Bundle ID（网络或 DNS）"; exit 1; fi
           echo "bundleId: $BID"
-          CAPS=$(curl -s --max-time 20 $RESOLVE -H "$AUTH" "https://api.appstoreconnect.com/v1/bundleIds/$BID/capabilities")
+          CAPS=$(curl -s --max-time 20 $RESOLVE -H "$AUTH" "https://api.appstoreconnect.apple.com/v1/bundleIds/$BID/capabilities")
           if echo "$CAPS" | jq -e '.data[]? | select(.attributes.capabilityType=="ICLOUD")' >/dev/null 2>&1; then
             echo "iCloud 能力已启用，跳过"; exit 0
           fi
           BODY='{"data":{"type":"bundleIdCapabilities","attributes":{"capabilityType":"ICLOUD"},"relationships":{"bundleId":{"data":{"id":"'$BID'","type":"bundleIds"}}}}}'
-          CODE=$(curl -s --max-time 20 $RESOLVE -X POST -H "$AUTH" -H "Content-Type: application/json" -d "$BODY" -w "%{http_code}" -o /tmp/capresp.json 'https://api.appstoreconnect.com/v1/bundleIdCapabilities' || echo 000)
+          CODE=$(curl -s --max-time 20 $RESOLVE -X POST -H "$AUTH" -H "Content-Type: application/json" -d "$BODY" -w "%{http_code}" -o /tmp/capresp.json 'https://api.appstoreconnect.apple.com/v1/bundleIdCapabilities' || echo 000)
           if [ "$CODE" != "200" ] && [ "$CODE" != "201" ] && [ "$CODE" != "409" ]; then
             BODY=$(echo "$BODY" | python3 -c "import json,sys;d=json.load(sys.stdin);d['data']['attributes']['settings']=[{'key':'ICLOUD_VERSION','options':[{'value':'XCODE6'}]}];print(json.dumps(d))")
-            CODE=$(curl -s --max-time 20 $RESOLVE -X POST -H "$AUTH" -H "Content-Type: application/json" -d "$BODY" -w "%{http_code}" -o /tmp/capresp.json 'https://api.appstoreconnect.com/v1/bundleIdCapabilities' || echo 000)
+            CODE=$(curl -s --max-time 20 $RESOLVE -X POST -H "$AUTH" -H "Content-Type: application/json" -d "$BODY" -w "%{http_code}" -o /tmp/capresp.json 'https://api.appstoreconnect.apple.com/v1/bundleIdCapabilities' || echo 000)
           fi
           echo "capability 注册 HTTP $CODE: $(head -c 300 /tmp/capresp.json 2>/dev/null)"
           case "$CODE" in 200|201|409) echo "iCloud 能力已注册";; *) exit 1;; esac

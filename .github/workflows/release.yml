@@ -45,14 +45,17 @@ jobs:
 
       # App ID 需启用 iCloud 能力，自动签名生成的 Profile 才会包含
       # icloud-container-identifiers（缺了会报 profile 与 entitlements 不匹配）。
-      # 此步幂等：已有 ICLOUD 能力则跳过。
+      # DNS 异常时自动走 DoH 解析并钉住 IP。幂等可重跑。
       - name: 确保 App ID 已启用 iCloud 能力
+        env:
+          KEY_ID: ${{ secrets.APPSTORE_KEY_ID }}
+          ISSUER_ID: ${{ secrets.APPSTORE_ISSUER_ID }}
         run: |
-          python3 - <<'PY'
-          import base64, json, os, subprocess, sys, time, urllib.request, urllib.error
-
-          key_id = os.environ["KEY_ID"]; issuer = os.environ["ISSUER_ID"]
-          key_path = os.path.expanduser(f"~/private_keys/AuthKey_{key_id}.p8")
+          set -e
+          KEY_PATH="$HOME/private_keys/AuthKey_${KEY_ID}.p8"
+          JWT=$(python3 - "$KEY_PATH" "$KEY_ID" "$ISSUER_ID" <<'PY'
+          import base64, json, subprocess, sys, time
+          key_path, key_id, issuer = sys.argv[1], sys.argv[2], sys.argv[3]
           def b64u(b): return base64.urlsafe_b64encode(b).rstrip(b"=").decode()
           header = b64u(json.dumps({"alg":"ES256","kid":key_id,"typ":"JWT"},separators=(",",":")).encode())
           payload = b64u(json.dumps({"iss":issuer,"exp":int(time.time())+1200,"aud":"appstoreconnect-v1"},separators=(",",":")).encode())
@@ -66,41 +69,36 @@ jobs:
                   i += 1
           r = parts[-2].lstrip(b"\x00").rjust(32, b"\x00")
           sg = parts[-1].lstrip(b"\x00").rjust(32, b"\x00")
-          jwt = f"{header}.{payload}.{b64u(r + sg)}"
-
-          def api(method, path, body=None):
-              data = json.dumps(body).encode() if body else None
-              req = urllib.request.Request("https://api.appstoreconnect.com" + path, data=data, method=method,
-                  headers={"Authorization": f"Bearer {jwt}", "Content-Type": "application/json"})
-              try:
-                  with urllib.request.urlopen(req) as resp:
-                      return resp.status, json.load(resp)
-              except urllib.error.HTTPError as e:
-                  return e.code, e.read().decode()[:400]
-
-          code, d = api("GET", "/v1/bundleIds?filter%5Bidentifier%5D=com.liaosong.fintechlibrary")
-          assert code == 200 and d.get("data"), f"bundle id 查询失败: {code} {d}"
-          bid = d["data"][0]["id"]
-          code, caps = api("GET", f"/v1/bundleIds/{bid}/capabilities")
-          assert code == 200, f"能力查询失败: {code} {caps}"
-          names = [c["attributes"]["capabilityType"] for c in caps.get("data", [])]
-          if "ICLOUD" in names:
-              print("iCloud 能力已启用，跳过"); sys.exit(0)
-          body = {"data": {"type": "bundleIdCapabilities", "attributes": {"capabilityType": "ICLOUD"},
-                  "relationships": {"bundleId": {"data": {"id": bid, "type": "bundleIds"}}}}}
-          code, resp = api("POST", "/v1/bundleIdCapabilities", body)
-          if code in (200, 201, 409):
-              print("iCloud 能力已注册")
-          else:
-              # 某些账户需要 ICLOUD_VERSION 设置，补一次
-              body["data"]["attributes"]["settings"] = [{"key": "ICLOUD_VERSION", "options": [{"value": "XCODE6"}]}]
-              code2, resp2 = api("POST", "/v1/bundleIdCapabilities", body)
-              print("带设置重试:", code2, resp2 if code2 >= 300 else "OK")
-              sys.exit(0 if code2 in (200, 201, 409) else 1)
+          print(f"{header}.{payload}.{b64u(r + sg)}")
           PY
-        env:
-          KEY_ID: ${{ secrets.APPSTORE_KEY_ID }}
-          ISSUER_ID: ${{ secrets.APPSTORE_ISSUER_ID }}
+          )
+          IP=$(python3 -c "import socket
+          try: print(socket.gethostbyname('api.appstoreconnect.com'))
+          except Exception: pass" || true)
+          if [ -z "$IP" ]; then
+            echo "系统 DNS 解析失败，走 Google DoH"
+            IP=$(curl -s --max-time 10 --resolve dns.google:443:8.8.8.8 'https://dns.google/resolve?name=api.appstoreconnect.com&type=A' | python3 -c "import json,sys
+          d=json.load(sys.stdin)
+          print(next((a['data'] for a in d.get('Answer',[]) if a['type']==1),''))" || true)
+          fi
+          echo "API IP: ${IP:-使用系统解析}"
+          RESOLVE=""; [ -n "$IP" ] && RESOLVE="--resolve api.appstoreconnect.com:443:$IP"
+          AUTH="Authorization: Bearer $JWT"
+          BID=$(curl -s --max-time 20 $RESOLVE -H "$AUTH" 'https://api.appstoreconnect.com/v1/bundleIds?filter%5Bidentifier%5D=com.liaosong.fintechlibrary' | jq -r '.data[0].id // empty')
+          if [ -z "$BID" ]; then echo "::error::无法查询 Bundle ID（网络或 DNS）"; exit 1; fi
+          echo "bundleId: $BID"
+          CAPS=$(curl -s --max-time 20 $RESOLVE -H "$AUTH" "https://api.appstoreconnect.com/v1/bundleIds/$BID/capabilities")
+          if echo "$CAPS" | jq -e '.data[]? | select(.attributes.capabilityType=="ICLOUD")' >/dev/null 2>&1; then
+            echo "iCloud 能力已启用，跳过"; exit 0
+          fi
+          BODY='{"data":{"type":"bundleIdCapabilities","attributes":{"capabilityType":"ICLOUD"},"relationships":{"bundleId":{"data":{"id":"'$BID'","type":"bundleIds"}}}}}'
+          CODE=$(curl -s --max-time 20 $RESOLVE -X POST -H "$AUTH" -H "Content-Type: application/json" -d "$BODY" -w "%{http_code}" -o /tmp/capresp.json 'https://api.appstoreconnect.com/v1/bundleIdCapabilities' || echo 000)
+          if [ "$CODE" != "200" ] && [ "$CODE" != "201" ] && [ "$CODE" != "409" ]; then
+            BODY=$(echo "$BODY" | python3 -c "import json,sys;d=json.load(sys.stdin);d['data']['attributes']['settings']=[{'key':'ICLOUD_VERSION','options':[{'value':'XCODE6'}]}];print(json.dumps(d))")
+            CODE=$(curl -s --max-time 20 $RESOLVE -X POST -H "$AUTH" -H "Content-Type: application/json" -d "$BODY" -w "%{http_code}" -o /tmp/capresp.json 'https://api.appstoreconnect.com/v1/bundleIdCapabilities' || echo 000)
+          fi
+          echo "capability 注册 HTTP $CODE: $(head -c 300 /tmp/capresp.json 2>/dev/null)"
+          case "$CODE" in 200|201|409) echo "iCloud 能力已注册";; *) exit 1;; esac
 
       # 版本号：tag v1.2.3 → CFBundleShortVersionString=1.2.3；
       # 构建号用时间戳，保证 TestFlight 单调递增

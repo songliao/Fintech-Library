@@ -719,7 +719,7 @@ const server = http.createServer(async (req, res) => {
       const cfg = resolveAiCfg();
       if (!cfg.token) return json(res, 400, { code: 'no-token', error: '尚未配置 DeepSeek API Token' });
       const { pages, text } = await extractText(aiFile);
-      if (!text || text.trim().length < 80) return json(res, 422, { error: '未能从 PDF 提取到足够文本，无法补全元数据' });
+      if (text.replace(/\[\[PAGE \d+\]\]/g, '').trim().length < 80) return json(res, 422, { error: '未能从 PDF 提取到足够文本，无法补全元数据' });
       const excerpt = text.length > 48000
         ? text.slice(0, 32000) + '\n\n[[ANALYSIS EXCERPT TRUNCATED]]\n\n' + text.slice(-16000)
         : text;
@@ -730,8 +730,8 @@ const server = http.createServer(async (req, res) => {
         AbortSignal.timeout(240000),
         { system: ANALYSIS_SYSTEM, maxTokens: 5000, json: true });
       const analyzed = normalizeAnalysis(parseAnalysisJson(raw));
-      if (!data.docs[aiId] || data.docs[aiId].deleted) return json(res, 404, { error: 'not found' });
-      const latest = { ...defaultDoc(aiId), ...data.docs[aiId] };
+      if (data.docs[aiId]?.deleted) return json(res, 404, { error: 'not found' });
+      const latest = { ...defaultDoc(aiId), ...(data.docs[aiId] || {}) };
       const patch = analysisPatch(latest, analyzed, defaultDoc(aiId).title);
       if (Object.keys(patch).length) {
         data.docs[aiId] = { ...latest, ...patch };

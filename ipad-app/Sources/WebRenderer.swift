@@ -369,7 +369,7 @@ enum ReaderContent {
     .katex .tag{border:1px solid rgba(215,165,72,.5);background:rgba(215,165,72,.08);padding:2px 9px;border-radius:999px;font-family:Menlo,Consolas,monospace;font-size:11px;color:#d7a548}
     .ai-figure{margin:1.4em 0;padding:14px 16px;border:1px solid rgba(111,185,198,.3);border-radius:12px;background:rgba(111,185,198,.06)}
     .fig-imgs{display:flex;flex-direction:column;gap:10px;margin-bottom:12px}
-    .fig-imgs img{max-width:100%;border-radius:8px;background:#fff;padding:6px;border:1px solid rgba(148,163,190,.25)}
+    .fig-imgs img{display:block;max-width:100%;height:auto;border-radius:8px;background:#fff;padding:6px;border:1px solid rgba(148,163,190,.25)}
     .ai-figure figcaption{font-family:-apple-system,"PingFang SC",sans-serif;font-weight:600;font-size:12.5px;color:#6fb9c6;margin-bottom:6px}
     .fig-desc{font-family:-apple-system,"PingFang SC",sans-serif;font-size:13px;line-height:1.8;color:#8b93a7;margin:0 0 8px}
     .fig-src{font-family:Menlo,Consolas,monospace;font-size:11.5px;color:#d7a548;border-bottom:1px dashed rgba(215,165,72,.5)}

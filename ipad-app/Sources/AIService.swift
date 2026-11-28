@@ -299,9 +299,11 @@ enum AIService {
 
 enum MetadataError: LocalizedError {
     case badJSON(String)
+    case noText
     var errorDescription: String? {
         switch self {
         case .badJSON(let m): return "AI 返回的识别结果无法解析：\(m)"
+        case .noText: return "未能从 PDF 提取到足够文本，无法补全元数据"
         }
     }
 }
@@ -424,9 +426,13 @@ extension AIService {
         guard let doc = store.data.docs[id] else { throw AIError.noPDF }
         guard let pdf = PDFDocument(url: store.pdfURL(id)) else { throw AIError.noPDF }
         var sample = ""
+        var extracted = ""
         for i in 0..<min(8, pdf.pageCount) {
-            sample += "[[PAGE \(i + 1)]]\n" + (pdf.page(at: i)?.string ?? "") + "\n"
+            let pageText = pdf.page(at: i)?.string ?? ""
+            extracted += pageText + "\n"
+            sample += "[[PAGE \(i + 1)]]\n" + pageText + "\n"
         }
+        guard extracted.trimmingCharacters(in: .whitespacesAndNewlines).count >= 80 else { throw MetadataError.noText }
         if sample.count > 12000 { sample = String(sample.prefix(12000)) }
 
         let raw = try await jsonCall(token: token, system: analyzePrompt, user: sample, maxTokens: 2000)
@@ -473,27 +479,34 @@ extension AIService {
             ? (sourceComponents?.user == nil && sourceComponents?.password == nil ? sourceComponents?.url?.absoluteString ?? "" : "")
             : ""
         let currentYear = Calendar.current.component(.year, from: Date())
-        let year = (obj["year"] as? Int ?? Int(publishedDate.prefix(4)) ?? doc.year)
+        let year = (obj["year"] as? Int ?? Int(publishedDate.prefix(4)))
             .flatMap { ($0 >= 1000 && $0 <= currentYear + 2) ? $0 : nil }
 
         store.update(id) { d in
-            if title.count > 2 { d.title = title }
-            if !authors.isEmpty { d.authors = authors }
-            if let year, year >= 1000, year <= 3000 { d.year = year }
-            if !doi.isEmpty { d.doi = doi }
-            if !publisher.isEmpty { d.publisher = publisher }
-            if !publishedDate.isEmpty { d.publishedDate = publishedDate }
-            if !venue.isEmpty { d.venue = venue }
-            if !sourceURL.isEmpty { d.sourceURL = sourceURL }
-            d.type = newType
-            if !topics.isEmpty { d.topics = Array(topics) }
+            let fallbackTitle = (d.id as NSString).deletingPathExtension
+            if title.count > 2 && (d.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || d.title == fallbackTitle) {
+                d.title = title
+            }
+            if d.authors.isEmpty && !authors.isEmpty { d.authors = authors }
+            if d.year == nil, let year, year >= 1000, year <= 3000 { d.year = year }
+            if (d.doi ?? "").isEmpty && !doi.isEmpty { d.doi = doi }
+            if (d.publisher ?? "").isEmpty && !publisher.isEmpty { d.publisher = publisher }
+            if (d.publishedDate ?? "").isEmpty && !publishedDate.isEmpty { d.publishedDate = publishedDate }
+            if d.venue.isEmpty && !venue.isEmpty { d.venue = venue }
+            if (d.sourceURL ?? "").isEmpty && !sourceURL.isEmpty { d.sourceURL = sourceURL }
+            if (d.type.isEmpty || d.type == "paper") && newType != d.type { d.type = newType }
+            for topic in topics where !d.topics.contains(topic) {
+                d.topics.append(topic)
+            }
+            d.topics = Array(d.topics.prefix(8))
             if !keywords.isEmpty {
                 for keyword in keywords where !d.tags.contains(keyword) {
                     d.tags.append(keyword)
                 }
             }
-            if !abstractZh.isEmpty { d.abstractZh = abstractZh }
-            d.modifiedAt = Date().timeIntervalSince1970
+            if (d.abstractZh ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !abstractZh.isEmpty {
+                d.abstractZh = abstractZh
+            }
         }
     }
 

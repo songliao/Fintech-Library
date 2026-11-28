@@ -20,8 +20,8 @@ concurrency:
 
 jobs:
   release:
-    # 需要 Xcode 26+（iOS 26 SDK）：ASC 拒绝旧 SDK 构建上传；macos-15 默认 Xcode 16 不满足
-    runs-on: macos-26
+    # 需要 Xcode 27+（iOS 27 SDK）：ASC 拒绝旧 SDK 构建上传
+    runs-on: xcode-27
     timeout-minutes: 45
     env:
       KEY_ID: ${{ secrets.APPSTORE_KEY_ID }}
@@ -37,6 +37,10 @@ jobs:
             v=$("$x/Contents/Developer/usr/bin/xcodebuild" -version 2>/dev/null | /usr/bin/sed -n 's/^Xcode \([0-9]*\).*/\1/p')
             if [ -n "$v" ] && [ "$v" -ge "$BESTV" ]; then BESTV=$v; BEST=$x; fi
           done
+          if [ -z "$BEST" ] || [ "$BESTV" -lt 27 ]; then
+            echo "::error::发布需要 Xcode 27 或更新版本，当前未找到可用环境"
+            exit 1
+          fi
           echo "选中: $BEST (Xcode $BESTV)"
           echo "DEVELOPER_DIR=$BEST" >> "$GITHUB_ENV"
 

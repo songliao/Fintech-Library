@@ -7,7 +7,7 @@ struct DetailView: View {
     let id: String
     var onPDF: (String, Int) -> Void
     var onAI: (String) -> Void
-    var onEdit: (String) -> Void
+    var onReflow: (String) -> Void
 
     @State private var newTag = ""
     @State private var showShare = false
@@ -106,35 +106,29 @@ struct DetailView: View {
             }
             .buttonStyle(GoldButtonStyle())
             Button {
-                onAI(id)
+                Task { @MainActor in
+                    await AIService.analyzeBatch(ids: [id], store: store)
+                }
             } label: {
-                Label(store.aiMeta[id] != nil ? "读重排版" : "AI 重排", systemImage: "sparkles")
+                Label(store.aiAnalyzing.contains(id) ? "AI 图书管理员识别中…" : "AI图书管理员",
+                      systemImage: "doc.text.magnifyingglass")
             }
             .buttonStyle(CyanButtonStyle())
-            Menu {
-                Button {
-                    Task { @MainActor in
-                        await AIService.analyzeBatch(ids: [id], store: store)
-                    }
-                } label: {
-                    Label(store.aiAnalyzing.contains(id) ? "识别中…" : "AI 识别（体裁/主题/关键词/中文摘要）", systemImage: "doc.text.magnifyingglass")
-                }
-                .disabled(store.aiAnalyzing.contains(id))
+            .disabled(store.aiAnalyzing.contains(id))
+            Button {
+                onReflow(id)
+            } label: {
+                Label("AI重排", systemImage: "sparkles")
+            }
+            .buttonStyle(QuietButtonStyle())
+            if store.aiMeta[id] != nil {
                 Button {
                     onAI(id)
                 } label: {
-                    Label(store.aiMeta[id] != nil ? "重新生成重排版" : "AI 重排全文", systemImage: "sparkles")
+                    Label("读重排版", systemImage: "book")
                 }
-            } label: {
-                Label("AI", systemImage: "sparkles")
+                .buttonStyle(QuietButtonStyle())
             }
-            .buttonStyle(QuietButtonStyle())
-            Button {
-                onEdit(id)
-            } label: {
-                Label("编辑", systemImage: "pencil")
-            }
-            .buttonStyle(QuietButtonStyle())
             Button {
                 showShare = true
             } label: {
@@ -191,31 +185,34 @@ struct DetailView: View {
                     Text("重排缓存 · \(meta.model)")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Ink.ink)
-                    Text("\(meta.chunks) 段 · \(fmtDate(meta.createdDate)) · KaTeX 公式 · 阅读零 token")
+                    Text("\(meta.chunks) 段 · \(fmtDate(meta.createdDate)) · KaTeX 公式 · 仅保留最新版本")
                         .font(.system(size: 11.5))
                         .foregroundStyle(Ink.muted)
                 } else {
                     Text("尚未重排")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Ink.ink)
-                    Text("AI 重排生成可阅读版本，公式与图版区分处理；仅重新生成消耗 token。")
+                    Text("使用上方「AI重排」生成可阅读版本；阅读已有缓存不消耗 token。")
                         .font(.system(size: 11.5))
                         .foregroundStyle(Ink.muted)
                 }
             }
             Spacer()
-            Button(store.aiMeta[id] != nil ? "读重排版" : "去重排") { onAI(id) }
-                .buttonStyle(CyanButtonStyle())
         }
         .padding(14)
         .cardSurface()
     }
 
     private func metaGrid(_ doc: Doc) -> some View {
+        let source = [doc.venue, doc.sourceURL ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
         let items: [(String, String)] = [
             ("年份", doc.year.map(String.init) ?? "—"),
+            ("出版日期", doc.publishedDate ?? "—"),
             ("页数", "\(doc.pages)"),
             ("体裁", DocType(rawValue: doc.type)?.label ?? doc.type),
+            ("DOI", doc.doi ?? "—"),
+            ("出版方", doc.publisher ?? "—"),
+            ("来源", source.isEmpty ? "—" : source),
             ("文件", fmtBytes(store.fileSize(id))),
         ]
         return LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: compact ? 2 : 4), spacing: 10) {
@@ -228,6 +225,8 @@ struct DetailView: View {
                     Text(v)
                         .font(.system(size: 14, weight: .medium))
                         .foregroundStyle(Ink.inkDim)
+                        .lineLimit(2)
+                        .textSelection(.enabled)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(12)
@@ -321,7 +320,7 @@ struct DetailView: View {
                     .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Ink.gold.opacity(0.3), lineWidth: 1))
             }
             if doc.abstract.isEmpty {
-                Text("暂无摘要，可在编辑中补充。")
+                Text("暂无摘要，可由 AI图书管理员自动生成。")
                     .font(.system(size: 13))
                     .foregroundStyle(Ink.faint)
             } else {

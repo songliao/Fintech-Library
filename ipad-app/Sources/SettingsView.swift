@@ -59,7 +59,7 @@ struct SettingsView: View {
         } header: {
             Text("外观")
         } footer: {
-            Text("书库、筛选卡片与阅读器会同步适配浅色纸面和深色墨夜主题。")
+            Text("书库、筛选卡片与阅读器会同步适配浅色与深色主题。")
         }
     }
 

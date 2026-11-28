@@ -32,17 +32,36 @@ jobs:
 
       - name: 选择最新 Xcode（2027-04 起 ASC 要求 iOS 27 SDK / Xcode 27+）
         run: |
-          BEST=""; BESTV=0
-          for x in /Applications/Xcode*.app; do
-            v=$("$x/Contents/Developer/usr/bin/xcodebuild" -version 2>/dev/null | /usr/bin/sed -n 's/^Xcode \([0-9]*\).*/\1/p')
-            if [ -n "$v" ] && [ "$v" -ge "$BESTV" ]; then BESTV=$v; BEST=$x; fi
-          done
-          if [ -z "$BEST" ] || [ "$BESTV" -lt 27 ]; then
-            echo "::error::发布需要 Xcode 27 或更新版本，当前未找到可用环境"
-            exit 1
-          fi
-          echo "选中: $BEST (Xcode $BESTV)"
-          echo "DEVELOPER_DIR=$BEST" >> "$GITHUB_ENV"
+          python3 - <<'PY'
+          import glob
+          import os
+          import re
+          import subprocess
+          import sys
+
+          candidates = []
+          for path in glob.glob('/Applications/Xcode*.app'):
+              binary = os.path.join(path, 'Contents/Developer/usr/bin/xcodebuild')
+              try:
+                  output = subprocess.check_output(
+                      [binary, '-version'], stderr=subprocess.DEVNULL, text=True
+                  )
+              except (OSError, subprocess.CalledProcessError):
+                  continue
+              match = re.search(r'^Xcode\s+(\d+)\.(\d+)(?:\.(\d+))?', output, re.MULTILINE)
+              if match:
+                  version = tuple(int(part or 0) for part in match.groups())
+                  candidates.append((version, path))
+
+          if not candidates or max(candidates)[0] < (27, 0, 0):
+              print('::error::发布需要 Xcode 27 或更新版本，当前未找到可用环境')
+              sys.exit(1)
+
+          version, path = max(candidates)
+          print(f"选中: {path} (Xcode {'.'.join(map(str, version))})")
+          with open(os.environ['GITHUB_ENV'], 'a') as env:
+              env.write(f'DEVELOPER_DIR={path}\n')
+          PY
 
       - name: 检查构建环境
         run: xcodebuild -version

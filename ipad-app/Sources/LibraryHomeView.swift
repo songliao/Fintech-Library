@@ -32,8 +32,19 @@ struct LibraryHomeView: View {
     }
 
     private var header: some View {
-        HStack(alignment: .top, spacing: 24) {
-            VStack(alignment: .leading, spacing: 9) {
+        HStack(alignment: .top, spacing: 12) {
+            Image("BrandLogo")
+                .resizable()
+                .scaledToFit()
+                .frame(width: compact ? 44 : 54, height: compact ? 44 : 54)
+                .clipShape(RoundedRectangle(cornerRadius: compact ? 12 : 15, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: compact ? 12 : 15, style: .continuous).strokeBorder(Ink.line, lineWidth: 1))
+                .accessibilityLabel("学术骇客")
+            VStack(alignment: .leading, spacing: 7) {
+                Text("学术骇客")
+                    .font(.title2.weight(.bold))
+                    .fontDesign(.serif)
+                    .foregroundStyle(Ink.ink)
                 Text("SCHOLAR HACKER")
                     .font(.caption.weight(.bold).smallCaps())
                     .tracking(2.2)
@@ -42,21 +53,10 @@ struct LibraryHomeView: View {
                     .font(.largeTitle.weight(.bold))
                     .fontDesign(.serif)
                     .foregroundStyle(Ink.ink)
-                Text("把值得反复阅读的研究，收进同一间书房。")
-                    .font(.subheadline)
-                    .foregroundStyle(Ink.muted)
             }
             Spacer(minLength: 16)
             if !compact {
-                VStack(alignment: .trailing, spacing: 12) {
-                    Image(systemName: "books.vertical.fill")
-                        .font(.system(size: 34, weight: .regular))
-                        .foregroundStyle(Ink.gold)
-                        .frame(width: 66, height: 66)
-                        .background(Ink.goldSoft, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Ink.gold.opacity(0.25), lineWidth: 1))
-                    stats
-                }
+                stats
             }
         }
     }

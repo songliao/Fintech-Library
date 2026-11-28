@@ -120,6 +120,7 @@ enum AIService {
             var figs: [String: [AICacheMeta.FigRef]] = [:]
             let pages = figurePages(html)
             let figDir = store.figsURL(id)
+            try? FileManager.default.removeItem(at: figDir)
             try? FileManager.default.createDirectory(at: figDir, withIntermediateDirectories: true)
             for p in pages {
                 guard let page = pdf.page(at: p - 1) else { continue }
@@ -308,8 +309,9 @@ enum MetadataError: LocalizedError {
 extension AIService {
     static let analyzePrompt = [
         "你是学术文献管理库的分类编目专家。阅读给出的文献开头文本，输出严格的 JSON 对象（不要任何解释、不要 markdown 围栏）：",
-        "{\"type\":\"…\",\"topics\":[\"…\"],\"keywords\":[\"…\"],\"abstractZh\":\"…\"}",
+        "{\"title\":\"…\",\"authors\":[\"…\"],\"year\":2024,\"doi\":\"…\",\"publisher\":\"…\",\"publishedDate\":\"YYYY-MM-DD\",\"venue\":\"…\",\"sourceURL\":\"…\",\"type\":\"…\",\"topics\":[\"…\"],\"keywords\":[\"…\"],\"abstractZh\":\"…\"}",
         "字段要求：",
+        "0) 先补全文献元数据：title 为准确标题；authors 为作者数组，保留原文姓名与顺序；year 为出版年份；doi 只填纯 DOI（不要 https://doi.org/ 前缀）；publisher 为出版方或机构；publishedDate 优先填完整日期，信息不足时填年份或年月；venue 为期刊、会议、出版社或发布站点；sourceURL 填 DOI 链接、出版社、期刊或官方来源链接。只在原文或高置信度公开来源中能够确认时填写，无法确认的字符串字段填空、year 填 null，严禁猜测或编造。",
         "1) type：文献体裁，只能取以下之一 —— paper（学术论文）、book（书籍/专著/教材章节）、lecture（讲义/课程笔记）、slides（幻灯片/演示）、web（网页文章/博客）、poster（海报）、article（行业文章/评论）。依据文本风格判断：公式与参考文献密集为论文；连续教程式叙述、章末习题为书籍/讲义；大量项目符号与提纲为幻灯片；口语化营销叙述为网页/行业文章。",
         "2) topics：必填。从文本中提炼 1～3 个研究主题（中文，简洁具体，反映核心研究对象或方法，如\"因子模拟组合\"、\"随机矩阵\"、\"波动率预测\"），不要套用泛化词，不要留空数组。",
         "3) keywords：3～6 个关键词（保留原文语言，专业术语保持英文原样）。",
@@ -444,11 +446,52 @@ extension AIService {
             topics = Array(keywords.prefix(2))
         }
         let abstractZh = (obj["abstractZh"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = (obj["title"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let rawAuthors: [String]
+        if let list = obj["authors"] as? [String] {
+            rawAuthors = list
+        } else if let text = obj["authors"] as? String {
+            rawAuthors = text.components(separatedBy: ";；，,")
+        } else {
+            rawAuthors = []
+        }
+        let authors = rawAuthors
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty && !["unknown", "n/a", "none", "null", "未知", "佚名"].contains($0.lowercased()) }
+        let rawDOI = (obj["doi"] as? String ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "(?i)^https?://(dx\\.)?doi\\.org/", with: "", options: .regularExpression)
+            .replacingOccurrences(of: "(?i)^doi\\s*:\\s*", with: "", options: .regularExpression)
+        let doi = rawDOI.range(of: "^10\\.\\d{4,9}/\\S+$", options: .regularExpression) != nil ? rawDOI : ""
+        let publisher = (obj["publisher"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let publishedDate = (obj["publishedDate"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let venue = (obj["venue"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let rawSourceURL = (obj["sourceURL"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let sourceComponents = URLComponents(string: rawSourceURL)
+        let sourceURL = sourceComponents?.host != nil
+            && (sourceComponents?.scheme.map({ $0.lowercased() }) == "http" || sourceComponents?.scheme.map({ $0.lowercased() }) == "https")
+            ? (sourceComponents?.user == nil && sourceComponents?.password == nil ? sourceComponents?.url?.absoluteString ?? "" : "")
+            : ""
+        let currentYear = Calendar.current.component(.year, from: Date())
+        let year = (obj["year"] as? Int ?? Int(publishedDate.prefix(4)) ?? doc.year)
+            .flatMap { ($0 >= 1000 && $0 <= currentYear + 2) ? $0 : nil }
 
         store.update(id) { d in
+            if title.count > 2 { d.title = title }
+            if !authors.isEmpty { d.authors = authors }
+            if let year, year >= 1000, year <= 3000 { d.year = year }
+            if !doi.isEmpty { d.doi = doi }
+            if !publisher.isEmpty { d.publisher = publisher }
+            if !publishedDate.isEmpty { d.publishedDate = publishedDate }
+            if !venue.isEmpty { d.venue = venue }
+            if !sourceURL.isEmpty { d.sourceURL = sourceURL }
             d.type = newType
             if !topics.isEmpty { d.topics = Array(topics) }
-            if !keywords.isEmpty { d.tags = Array(keywords) }
+            if !keywords.isEmpty {
+                for keyword in keywords where !d.tags.contains(keyword) {
+                    d.tags.append(keyword)
+                }
+            }
             if !abstractZh.isEmpty { d.abstractZh = abstractZh }
             d.modifiedAt = Date().timeIntervalSince1970
         }
@@ -473,9 +516,9 @@ extension AIService {
             }
         }
         if failed == 0 {
-            store.toast("AI 识别完成：\(ids.count) 篇已自动分类并生成中文摘要", kind: .success)
+            store.toast("AI 图书管理员已完成：补全来源、分类并生成中文摘要", kind: .success)
         } else {
-            store.toast("AI 识别完成，\(failed)/\(ids.count) 篇失败（可在详情页手动重试）", kind: .danger)
+            store.toast("AI 图书管理员处理完成，\(failed)/\(ids.count) 篇失败（可在详情页重试）", kind: .danger)
         }
     }
 }

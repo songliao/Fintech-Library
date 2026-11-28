@@ -5,7 +5,9 @@ struct AIReaderView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.colorScheme) private var colorScheme
+    @AppStorage("appTheme") private var themeRaw = ThemeMode.system.rawValue
     let id: String
+    var reformat = false
 
     /// iPhone 等窄屏：次要操作收进「更多」菜单
     private var compact: Bool { hSize == .compact }
@@ -24,8 +26,18 @@ struct AIReaderView: View {
     @State private var task: Task<Void, Never>?
     @State private var generationStart: Date?
     @State private var headHeight: CGFloat = 110
+    @State private var chromeHidden = false
+    @State private var lastChromeChange: Date = .distantPast
 
     private var doc: Doc? { store.data.docs[id] }
+    private var progressKey: String? {
+        guard let meta else { return nil }
+        return "readerProgress.\(id).\(meta.v).\(Int(meta.createdAt))"
+    }
+    private var restoreOffset: Double? {
+        guard let progressKey else { return nil }
+        return UserDefaults.standard.object(forKey: progressKey) as? Double
+    }
     private var shellHTML: String {
         ReaderShellBridge.shell(doc: doc, body: bodyHTML ?? "")
     }
@@ -34,7 +46,7 @@ struct AIReaderView: View {
         ZStack(alignment: .topTrailing) {
             VStack(spacing: 0) {
                 head
-                Divider().overlay(Ink.line).opacity(prefs.headOff ? 0 : 1)
+                Divider().overlay(Ink.line).opacity(chromeHidden ? 0 : 1)
                 ZStack {
                     if bodyHTML != nil {
                         ReaderWebView(
@@ -43,10 +55,13 @@ struct AIReaderView: View {
                             figsRoot: store.figsDir,
                             onOpenPDF: { pid, page in pdfTarget = PDFTarget(id: pid, page: page) },
                             colorScheme: colorScheme,
+                            initialOffset: restoreOffset,
+                            onOffset: saveOffset,
+                            onScrollDirection: handleScrollDirection,
                             onReady: { webReady = true }
                         )
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .ignoresSafeArea(edges: .bottom)
+                        .ignoresSafeArea(edges: chromeHidden ? [.top, .bottom] : [.bottom])
                         .onChange(of: shellHTML) { _, _ in webReady = false }
                     } else {
                         ReaderShellBridge.placeholder(doc: doc)
@@ -56,13 +71,13 @@ struct AIReaderView: View {
                     if job.phase == .failed { errorCard }
                 }
             }
-            if prefs.headOff { floatPill }
+            if chromeHidden { floatPill }
         }
         .background(Ink.bg0)
         .onAppear(perform: open)
         .onDisappear { task?.cancel() }
         .onKeyPress(.init("h")) {
-            setHeadOff(!prefs.headOff)
+            setChromeHidden(!chromeHidden)
             return .handled
         }
         .fullScreenCover(item: $pdfTarget) { t in PDFReaderView(target: t) }
@@ -90,6 +105,10 @@ struct AIReaderView: View {
     // MARK: - 打开与生成
 
     private func open() {
+        if reformat {
+            startGeneration()
+            return
+        }
         meta = store.aiMeta[id]
         if let raw = store.cachedHTML(id) {
             bodyHTML = ReaderContent.prepare(raw, meta: meta, id: id)
@@ -123,9 +142,25 @@ struct AIReaderView: View {
         }
     }
 
-    private func setHeadOff(_ off: Bool) {
-        withAnimation(.easeInOut(duration: 0.42)) { prefs.headOff = off }
-        prefs.save()
+    private func setChromeHidden(_ hidden: Bool) {
+        guard chromeHidden != hidden else { return }
+        lastChromeChange = Date()
+        withAnimation(.easeInOut(duration: 0.32)) { chromeHidden = hidden }
+    }
+
+    private func handleScrollDirection(_ scrollingUp: Bool) {
+        guard Date().timeIntervalSince(lastChromeChange) > 0.6 else { return }
+        setChromeHidden(scrollingUp)
+    }
+
+    private func saveOffset(_ value: Double) {
+        guard let progressKey else { return }
+        let defaults = UserDefaults.standard
+        defaults.set(max(0, value), forKey: progressKey)
+        let prefix = "readerProgress.\(id)."
+        for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(prefix) && key != progressKey {
+            defaults.removeObject(forKey: key)
+        }
     }
 
     private func setPrefs(_ mutate: (inout ReaderPrefs) -> Void) {
@@ -174,7 +209,7 @@ struct AIReaderView: View {
                             Label("分享 HTML", systemImage: "square.and.arrow.up")
                         }
                         .disabled(bodyHTML == nil || generating)
-                        Button { setHeadOff(true) } label: {
+                        Button { setChromeHidden(true) } label: {
                             Label("收起顶栏，全屏阅读", systemImage: "chevron.up")
                         }
                     } label: {
@@ -207,7 +242,7 @@ struct AIReaderView: View {
                     .disabled(bodyHTML == nil || generating)
                     .accessibilityLabel("分享 HTML")
                     Button {
-                        setHeadOff(true)
+                        setChromeHidden(true)
                     } label: {
                         Image(systemName: "chevron.up")
                             .font(.system(size: 13, weight: .semibold))
@@ -226,7 +261,7 @@ struct AIReaderView: View {
                 }
                 .disabled(prefs.fs == 2)
                 toolToggle("宽栏", on: prefs.wide) { setPrefs { $0.wide.toggle() } }
-                toolToggle("纸面", on: prefs.paper) { setPrefs { $0.paper.toggle() } }
+                themeToggle
                 Spacer()
                 if !compact {
                     Text("快捷键 H 收起 / 展开顶栏")
@@ -244,10 +279,31 @@ struct AIReaderView: View {
             }
         )
         .onPreferenceChange(HeadHeightKey.self) { headHeight = $0 }
-        .frame(height: prefs.headOff ? 0 : headHeight)
-        .opacity(prefs.headOff ? 0 : 1)
+        .frame(height: chromeHidden ? 0 : headHeight)
+        .opacity(chromeHidden ? 0 : 1)
         .clipped()
-        .accessibilityHidden(prefs.headOff)
+        .accessibilityHidden(chromeHidden)
+    }
+
+    private var themeToggle: some View {
+        Button {
+            themeRaw = colorScheme == .dark ? ThemeMode.light.rawValue : ThemeMode.dark.rawValue
+        } label: {
+            Label(colorScheme == .dark ? "浅色" : "深色",
+                  systemImage: colorScheme == .dark ? "sun.max" : "moon")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Ink.inkDim)
+                .padding(.horizontal, 12)
+                .frame(height: 28)
+                .background(Ink.bg3, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(Ink.line, lineWidth: 1)
+                )
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(colorScheme == .dark ? "切换到浅色" : "切换到深色")
+        .accessibilityIdentifier("readerThemeToggle")
     }
 
     private var badges: some View {
@@ -312,7 +368,7 @@ struct AIReaderView: View {
     private var floatPill: some View {
         HStack(spacing: 0) {
             Button {
-                setHeadOff(false)
+                setChromeHidden(false)
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "chevron.down")

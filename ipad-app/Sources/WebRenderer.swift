@@ -4,8 +4,6 @@ import WebKit
 struct ReaderPrefs: Codable, Equatable {
     var fs: Int = 1
     var wide = false
-    var paper = false
-    var headOff = false
 
     static func load(defaultWide: Bool = false) -> ReaderPrefs {
         guard let raw = UserDefaults.standard.data(forKey: "readerPrefs"),
@@ -106,6 +104,9 @@ struct ReaderWebView: UIViewRepresentable {
     let figsRoot: URL
     var onOpenPDF: (String, Int) -> Void
     var colorScheme: ColorScheme?
+    var initialOffset: Double?
+    var onOffset: (Double) -> Void
+    var onScrollDirection: (Bool) -> Void
     var onReady: () -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -117,6 +118,11 @@ struct ReaderWebView: UIViewRepresentable {
         context.coordinator.handler = handler
         let web = WKWebView(frame: .zero, configuration: config)
         web.navigationDelegate = context.coordinator
+        web.scrollView.delegate = context.coordinator
+        web.scrollView.panGestureRecognizer.addTarget(
+            context.coordinator,
+            action: #selector(Coordinator.handlePan(_:))
+        )
         web.isOpaque = false
         web.backgroundColor = .clear
         web.scrollView.backgroundColor = .clear
@@ -140,6 +146,12 @@ struct ReaderWebView: UIViewRepresentable {
     }
 
     static func dismantleUIView(_ web: WKWebView, coordinator: Coordinator) {
+        coordinator.reportProgress(force: true)
+        web.scrollView.panGestureRecognizer.removeTarget(
+            coordinator,
+            action: #selector(Coordinator.handlePan(_:))
+        )
+        web.scrollView.delegate = nil
         web.navigationDelegate = nil
     }
 
@@ -152,12 +164,14 @@ struct ReaderWebView: UIViewRepresentable {
         }
     }
 
-    final class Coordinator: NSObject, WKNavigationDelegate {
+    final class Coordinator: NSObject, WKNavigationDelegate, UIScrollViewDelegate {
         var parent: ReaderWebView
         weak var web: WKWebView?
         var handler: ReaderSchemeHandler?
         var lastHTML: String?
         private var prefsApplied = false
+        private var lastPanTranslation: CGFloat = 0
+        private var lastProgressSave: TimeInterval = 0
 
         init(_ parent: ReaderWebView) { self.parent = parent }
 
@@ -169,13 +183,55 @@ struct ReaderWebView: UIViewRepresentable {
 
         func applyPrefs() {
             let p = parent.prefs
-            web?.evaluateJavaScript("window.flPrefs && flPrefs(\(p.fs), \(p.wide), \(p.paper))")
+            web?.evaluateJavaScript("window.flPrefs && flPrefs(\(p.fs), \(p.wide))")
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            guard !prefsApplied else { return }
             prefsApplied = true
             applyPrefs()
+            if let offset = parent.initialOffset {
+                webView.evaluateJavaScript("window.flRestore && flRestore(\(max(0, offset)))")
+            }
             parent.onReady()
+        }
+
+        @objc func handlePan(_ gesture: UIPanGestureRecognizer) {
+            switch gesture.state {
+            case .began:
+                lastPanTranslation = gesture.translation(in: gesture.view).y
+            case .changed:
+                let translation = gesture.translation(in: gesture.view).y
+                let delta = translation - lastPanTranslation
+                if abs(delta) > 3 {
+                    parent.onScrollDirection(delta < 0)
+                    lastPanTranslation = translation
+                }
+            case .ended, .cancelled, .failed:
+                lastPanTranslation = 0
+            default:
+                break
+            }
+        }
+
+        func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
+            reportProgress(force: true)
+        }
+
+        func scrollViewDidScroll(_ scrollView: UIScrollView) {
+            reportProgress()
+        }
+
+        func reportProgress(force: Bool = false) {
+            guard let web else { return }
+            let scroll = web.scrollView
+            let maxOffset = scroll.contentSize.height - scroll.bounds.height
+            guard maxOffset > 1 else { return }
+            let value = max(0, Double(scroll.contentOffset.y))
+            let now = Date().timeIntervalSinceReferenceDate
+            guard force || now - lastProgressSave >= 0.25 else { return }
+            lastProgressSave = now
+            parent.onOffset(value)
         }
 
         func webView(
@@ -224,7 +280,7 @@ enum ReaderContent {
             var insert = ""
             if let refs = meta?.figs[String(page)], !refs.isEmpty, !inner.contains("<img") {
                 let imgs = refs.map { ref in
-                    "<img src=\"flib://figs/\(enc(id))/\(enc(ref.name))\" alt=\"原文第 \(page) 页图版\">"
+                    "<img src=\"flib://figs/\(enc(id))/\(enc(ref.name))\" alt=\"原文第 \(page) 页图版\" width=\"\(ref.w)\" height=\"\(ref.h)\">"
                 }.joined()
                 insert += "<div class=\"fig-imgs\">\(imgs)</div>"
             }
@@ -317,77 +373,52 @@ enum ReaderContent {
     .ai-figure figcaption{font-family:-apple-system,"PingFang SC",sans-serif;font-weight:600;font-size:12.5px;color:#6fb9c6;margin-bottom:6px}
     .fig-desc{font-family:-apple-system,"PingFang SC",sans-serif;font-size:13px;line-height:1.8;color:#8b93a7;margin:0 0 8px}
     .fig-src{font-family:Menlo,Consolas,monospace;font-size:11.5px;color:#d7a548;border-bottom:1px dashed rgba(215,165,72,.5)}
-    body.paper{background:#efe9db;color:#33291d}
-    body.paper ::-webkit-scrollbar-thumb{background:rgba(90,70,30,.3);border-color:#efe9db}
-    body.paper .ai-lead{border-bottom-color:rgba(90,70,30,.3)}
-    body.paper .ai-lead-kicker{color:#0e7c86}
-    body.paper .ai-lead h1,body.paper h1,body.paper h2,body.paper h3,body.paper h4{color:#241c10}
-    body.paper .ai-lead-authors{color:#4c4439}
-    body.paper .ai-lead-venue{color:#6b5f45}
-    body.paper .ai-lead-abstract{border-left-color:#9a6b1f;background:rgba(154,107,31,.1);color:#4c4439}
-    body.paper .ai-lead-abstract b{color:#9a6b1f}
-    body.paper h2{border-bottom-color:rgba(90,70,30,.25)}
-    body.paper h2::after{background:linear-gradient(90deg,#9a6b1f,transparent)}
-    body.paper h3{color:#9a6b1f}
-    body.paper h4{color:#0e7c86}
-    body.paper a{color:#1d5fbf}
-    body.paper blockquote{border-left-color:#7a5cc4;background:rgba(122,92,196,.08);color:#4c4439}
-    body.paper pre{background:rgba(14,124,134,.06);border-color:rgba(14,124,134,.3);color:#0b6470}
-    body.paper code{color:#0b6470;background:rgba(14,124,134,.1)}
-    body.paper th,body.paper td{border-color:rgba(90,70,30,.3)}
-    body.paper th{background:rgba(154,107,31,.14);color:#7a5310}
-    body.paper tr:nth-child(even) td{background:rgba(90,70,30,.05)}
-    body.paper hr{border-top-color:rgba(90,70,30,.3)}
-    body.paper .katex .tag{border-color:rgba(154,107,31,.5);background:rgba(154,107,31,.08);color:#9a6b1f}
-    body.paper .ai-figure{border-color:rgba(14,124,134,.3);background:rgba(14,124,134,.06)}
-    body.paper .fig-imgs img{border-color:rgba(90,70,30,.25)}
-    body.paper .ai-figure figcaption{color:#0e7c86}
-    body.paper .fig-desc{color:#6b5f45}
-    body.paper .fig-src{color:#9a6b1f;border-bottom-color:rgba(154,107,31,.5)}
     @media (prefers-color-scheme: light){
-      html{color-scheme:light}
-      body:not(.paper){background:#f3eee4;color:#202b33}
-      body:not(.paper) ::-webkit-scrollbar-thumb{background:rgba(108,116,111,.3);border-color:#f3eee4}
-      body:not(.paper) .ai-lead{border-bottom-color:rgba(117,102,78,.2)}
-      body:not(.paper) .ai-lead-kicker{color:#0e7475}
-      body:not(.paper) .ai-lead h1,body:not(.paper) h1,body:not(.paper) h2,body:not(.paper) h3,body:not(.paper) h4{color:#202b33}
-      body:not(.paper) .ai-lead-authors{color:#47535a}
-      body:not(.paper) .ai-lead-venue{color:#6c746f}
-      body:not(.paper) .ai-lead-abstract{border-left-color:#956512;background:rgba(149,101,18,.08);color:#47535a}
-      body:not(.paper) .ai-lead-abstract b{color:#956512}
-      body:not(.paper) h2{border-bottom-color:rgba(117,102,78,.2)}
-      body:not(.paper) h2::after{background:linear-gradient(90deg,#956512,transparent)}
-      body:not(.paper) h3{color:#956512}
-      body:not(.paper) h4{color:#0e7475}
-      body:not(.paper) a{color:#3d5f9c}
-      body:not(.paper) blockquote{border-left-color:#68539a;background:rgba(104,83,154,.07);color:#47535a}
-      body:not(.paper) pre{background:rgba(14,116,117,.05);border-color:rgba(14,116,117,.28);color:#0e7475}
-      body:not(.paper) code{color:#0e7475;background:rgba(14,116,117,.08)}
-      body:not(.paper) th,body:not(.paper) td{border-color:rgba(117,102,78,.28)}
-      body:not(.paper) th{background:rgba(149,101,18,.1);color:#956512}
-      body:not(.paper) tr:nth-child(even) td{background:rgba(117,102,78,.04)}
-      body:not(.paper) hr{border-top-color:rgba(117,102,78,.28)}
-      body:not(.paper) .katex .tag{border-color:rgba(149,101,18,.5);background:rgba(149,101,18,.08);color:#956512}
-      body:not(.paper) .ai-figure{border-color:rgba(14,116,117,.28);background:rgba(14,116,117,.05)}
-      body:not(.paper) .fig-imgs img{border-color:rgba(117,102,78,.25)}
-      body:not(.paper) .ai-figure figcaption{color:#0e7475}
-      body:not(.paper) .fig-desc{color:#6c746f}
-      body:not(.paper) .fig-src{color:#956512;border-bottom-color:rgba(149,101,18,.5)}
+    \(lightOverrides)
     }
     """
 
+    static let lightOverrides = """
+    html{color-scheme:light}
+    body{background:#f3eee4;color:#202b33}
+    body ::-webkit-scrollbar-thumb{background:rgba(108,116,111,.3);border-color:#f3eee4}
+    body .ai-lead{border-bottom-color:rgba(117,102,78,.2)}
+    body .ai-lead-kicker{color:#0e7475}
+    body .ai-lead h1,body h1,body h2,body h3,body h4{color:#202b33}
+    body .ai-lead-authors{color:#47535a}
+    body .ai-lead-venue{color:#6c746f}
+    body .ai-lead-abstract{border-left-color:#956512;background:rgba(149,101,18,.08);color:#47535a}
+    body .ai-lead-abstract b{color:#956512}
+    body h2{border-bottom-color:rgba(117,102,78,.2)}
+    body h2::after{background:linear-gradient(90deg,#956512,transparent)}
+    body h3{color:#956512}
+    body h4{color:#0e7475}
+    body a{color:#3d5f9c}
+    body blockquote{border-left-color:#68539a;background:rgba(104,83,154,.07);color:#47535a}
+    body pre{background:rgba(14,116,117,.05);border-color:rgba(14,116,117,.28);color:#0e7475}
+    body code{color:#0e7475;background:rgba(14,116,117,.08)}
+    body th,body td{border-color:rgba(117,102,78,.28)}
+    body th{background:rgba(149,101,18,.1);color:#956512}
+    body tr:nth-child(even) td{background:rgba(117,102,78,.04)}
+    body hr{border-top-color:rgba(117,102,78,.28)}
+    body .katex .tag{border-color:rgba(149,101,18,.5);background:rgba(149,101,18,.08);color:#956512}
+    body .ai-figure{border-color:rgba(14,116,117,.28);background:rgba(14,116,117,.05)}
+    body .fig-imgs img{border-color:rgba(117,102,78,.25)}
+    body .ai-figure figcaption{color:#0e7475}
+    body .fig-desc{color:#6c746f}
+    body .fig-src{color:#956512;border-bottom-color:rgba(149,101,18,.5)}
+    """
+
     static func exportHTML(doc: Doc?, body: String) -> String {
-        let paperCSS = css.components(separatedBy: "body.paper").dropFirst().joined(separator: "body.paper")
         let base = """
-        body{margin:0;background:#efe9db;color:#33291d;font-family:Georgia,"Songti SC",serif;line-height:1.95}
+        body{margin:0;background:#f3eee4;color:#202b33;font-family:Georgia,"Songti SC",serif;line-height:1.95}
         article{max-width:760px;margin:0 auto;padding:48px 26px 90px;font-size:16px}
         """
-        let overrides = paperCSS.replacingOccurrences(of: "body.paper ", with: "")
         return """
         <!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
         <title>\(htmlEscape(doc?.title ?? "AI 重排")) · AI 重排阅读版</title>
         <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.css">
-        <style>\(base)\(overrides)</style></head>
+        <style>\(css)\(base)\(lightOverrides)</style></head>
         <body><article>\(body)</article>
         <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.js"></script>
         <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body,{delimiters:[{left:'\\\\[',right:'\\\\]',display:true},{left:'\\\\(',right:'\\\\)',display:false},{left:'$$',right:'$$',display:true}],throwOnError:false});"></script>

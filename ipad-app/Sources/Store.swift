@@ -258,7 +258,8 @@ final class LibraryStore {
         guard !q.isEmpty else { return sorted(data.order) }
         return sorted(data.order.filter { id in
             guard let d = data.docs[id] else { return false }
-            let hay = [d.title, d.authorLine, d.venue, d.abstract, d.abstractZh ?? "", d.topics.joined(separator: " "), d.tags.joined(separator: " ")]
+            let hay = [d.title, d.authorLine, d.venue, d.abstract, d.abstractZh ?? "", d.topics.joined(separator: " "), d.tags.joined(separator: " "),
+                       d.doi ?? "", d.publisher ?? "", d.publishedDate ?? "", d.sourceURL ?? ""]
                 .joined(separator: " ").lowercased()
             return hay.contains(q)
         })
@@ -481,6 +482,12 @@ final class LibraryStore {
         try? html.write(to: cacheHTMLURL(id), atomically: true, encoding: .utf8)
         if let raw = try? JSONEncoder().encode(meta) {
             try? raw.write(to: cacheMetaURL(id), options: .atomic)
+        }
+        let keep = Set(meta.figs.values.flatMap { $0.map(\.name) })
+        if let items = try? FileManager.default.contentsOfDirectory(at: figsURL(id), includingPropertiesForKeys: nil) {
+            for item in items where !keep.contains(item.lastPathComponent) {
+                try? FileManager.default.removeItem(at: item)
+            }
         }
         aiMeta[id] = meta
     }

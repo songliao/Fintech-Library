@@ -50,7 +50,7 @@ enum ThemeMode: String, CaseIterable, Identifiable {
     }
 }
 
-/// 主题色板：深色为墨夜，浅色取「纸面」纸质感（#efe9db 底 / #33291d 墨字）。
+/// 主题色板：深色为墨夜，浅色使用暖白底。
 /// 全部为动态色，随系统/用户外观自动切换。
 enum Ink {
     static func dynamic(dark: UInt32, light: UInt32) -> Color {

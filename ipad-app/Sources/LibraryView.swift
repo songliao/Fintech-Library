@@ -2,7 +2,6 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct DetailTarget: Identifiable, Hashable { var id: String }
-struct EditTarget: Identifiable, Hashable { var id: String }
 
 private enum AppSection: String, CaseIterable, Identifiable {
     case library, browse, search, settings
@@ -30,7 +29,6 @@ struct LibraryView: View {
     @Environment(\.horizontalSizeClass) private var hSize
     @State private var section: AppSection = .library
     @State private var detailTarget: DetailTarget?
-    @State private var editTarget: EditTarget?
     @State private var pdfTarget: PDFTarget?
     @State private var aiTarget: AITarget?
     @State private var showImporter = false
@@ -43,17 +41,14 @@ struct LibraryView: View {
                     id: target.id,
                     onPDF: { id, page in openPDF(id, page: page) },
                     onAI: { id in openAI(id) },
-                    onEdit: { id in editTarget = EditTarget(id: id) }
+                    onReflow: { id in openAI(id, reformat: true) }
                 )
-            }
-            .sheet(item: $editTarget) { target in
-                EditDocView(id: target.id)
             }
             .fullScreenCover(item: $pdfTarget) { target in
                 PDFReaderView(target: target)
             }
             .fullScreenCover(item: $aiTarget) { target in
-                AIReaderView(id: target.id)
+                AIReaderView(id: target.id, reformat: target.reformat)
             }
             .fileImporter(
                 isPresented: $showImporter,
@@ -98,16 +93,17 @@ struct LibraryView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 VStack(alignment: .leading, spacing: 7) {
-                    Image(systemName: "books.vertical.fill")
-                        .font(.title2)
-                        .foregroundStyle(Ink.gold)
+                    Image("BrandLogo")
+                        .resizable()
+                        .scaledToFit()
                         .frame(width: 46, height: 46)
-                        .background(Ink.goldSoft, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    Text("Scholar Hacker")
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Ink.line, lineWidth: 1))
+                    Text("学术骇客")
                         .font(.headline)
                         .fontDesign(.serif)
                         .foregroundStyle(Ink.ink)
-                    Text("学术研究图书馆")
+                    Text("Scholar Hacker · 量化金融文献库")
                         .font(.caption)
                         .foregroundStyle(Ink.muted)
                 }
@@ -325,11 +321,11 @@ struct LibraryView: View {
         }
     }
 
-    private func openAI(_ id: String) {
+    private func openAI(_ id: String, reformat: Bool = false) {
         detailTarget = nil
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 380_000_000)
-            aiTarget = AITarget(id: id)
+            aiTarget = AITarget(id: id, reformat: reformat)
         }
     }
 }

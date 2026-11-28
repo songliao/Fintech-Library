@@ -46,9 +46,6 @@ struct BrowseView: View {
                 .font(compact ? .title.weight(.bold) : .largeTitle.weight(.bold))
                 .fontDesign(.serif)
                 .foregroundStyle(Ink.ink)
-            Text("依次选择体裁、研究主题与标签，匹配的论文会出现在下方。")
-                .font(.subheadline)
-                .foregroundStyle(Ink.muted)
         }
     }
 
@@ -307,9 +304,18 @@ private struct FilterCard: View {
                     .lineLimit(1)
             }
             Spacer(minLength: 2)
-            Text("\(count)")
-                .font(.caption.weight(.bold).monospacedDigit())
-                .foregroundStyle(selected ? color : Ink.faint)
+            VStack(spacing: 7) {
+                Text("\(count)")
+                    .font(.caption.weight(.bold).monospacedDigit())
+                    .foregroundStyle(selected ? color : Ink.faint)
+                if selected {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.caption)
+                        .foregroundStyle(color)
+                        .accessibilityLabel("已选择")
+                }
+            }
+            .frame(minWidth: 28, alignment: .trailing)
         }
         .padding(13)
         .frame(maxWidth: .infinity, minHeight: 88, alignment: .topLeading)
@@ -318,14 +324,6 @@ private struct FilterCard: View {
             RoundedRectangle(cornerRadius: 15, style: .continuous)
                 .strokeBorder(selected ? color.opacity(0.55) : Ink.line, lineWidth: selected ? 1.5 : 1)
         )
-        .overlay(alignment: .topTrailing) {
-            if selected {
-                Image(systemName: "checkmark.circle.fill")
-                    .font(.caption)
-                    .foregroundStyle(color)
-                    .padding(8)
-            }
-        }
         .contentShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
         .sensoryFeedback(.selection, trigger: selected)
     }

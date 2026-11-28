@@ -38,8 +38,9 @@ function persist() {
 function defaultDoc(file) {
   return {
     title: file.replace(/\.pdf$/i, ''),
-    authors: [], year: null, type: 'paper', venue: '',
-    topics: [], tags: [], abstract: '',
+    authors: [], year: null, doi: '', publisher: '', publishedDate: '',
+    type: 'paper', venue: '', sourceURL: '',
+    topics: [], tags: [], keywords: [], abstract: '', abstractZh: '',
     status: 'unread', rating: 0, favorite: false, notes: '',
   };
 }
@@ -66,21 +67,23 @@ async function scanDocs() {
   return docs;
 }
 
-const DOC_FIELDS = ['title', 'authors', 'year', 'type', 'venue', 'topics', 'tags', 'abstract', 'status', 'rating', 'favorite', 'notes', 'pages'];
+const DOC_FIELDS = ['title', 'authors', 'year', 'doi', 'publisher', 'publishedDate', 'type', 'venue', 'sourceURL', 'topics', 'tags', 'keywords', 'abstract', 'abstractZh', 'status', 'rating', 'favorite', 'notes', 'pages'];
 function sanitizePatch(patch) {
   const out = {};
   for (const k of DOC_FIELDS) {
     if (!(k in patch)) continue;
     const v = patch[k];
-    if (['authors', 'topics', 'tags'].includes(k)) out[k] = Array.isArray(v) ? v.map(String).slice(0, 40) : [];
+    if (['authors', 'topics', 'tags', 'keywords'].includes(k)) out[k] = Array.isArray(v) ? v.map(String).slice(0, 40) : [];
     else if (k === 'year') out[k] = Number.isFinite(+v) && +v > 0 ? Math.round(+v) : null;
     else if (k === 'rating') out[k] = Math.max(0, Math.min(5, Math.round(+v) || 0));
     else if (k === 'pages') out[k] = Number.isFinite(+v) && +v > 0 ? Math.round(+v) : null;
     else if (k === 'favorite') out[k] = !!v;
     else if (k === 'status') out[k] = ['unread', 'reading', 'read'].includes(v) ? v : 'unread';
     else if (k === 'type') out[k] = ['paper', 'slides', 'poster', 'article'].includes(v) ? v : 'paper';
+    else if (k === 'sourceURL') out[k] = normalizeSourceUrl(v);
     else out[k] = String(v ?? '').slice(0, 8000);
   }
+  if ('type' in patch) out.typeConfirmed = true;
   return out;
 }
 
@@ -105,7 +108,13 @@ function json(res, code, obj) {
 }
 
 function extractPages(filePath) {
-  const py = 'import json,sys\nfrom pypdf import PdfReader\nr=PdfReader(sys.argv[1])\nprint(json.dumps({"pages":len(r.pages)}))';
+  const py = `import json,sys
+try:
+ from pypdf import PdfReader
+ print(json.dumps({"pages":len(PdfReader(sys.argv[1]).pages)}))
+except ImportError:
+ import fitz
+ with fitz.open(sys.argv[1]) as d: print(json.dumps({"pages":d.page_count}))`;
   return new Promise(resolve => {
     execFile('python3', ['-c', py, filePath], { timeout: 20000 }, (err, stdout) => {
       if (err) return resolve(null);
@@ -153,7 +162,17 @@ function resolveAiCfg() {
 }
 
 function extractText(filePath) {
-  const py = 'import json,sys\nfrom pypdf import PdfReader\nr=PdfReader(sys.argv[1])\nt="\\n\\n".join(f"[[PAGE {i+1}]]\\n\\n"+(p.extract_text() or "") for i,p in enumerate(r.pages))\nprint(json.dumps({"pages":len(r.pages),"text":t}))';
+  const py = `import json,sys
+try:
+ from pypdf import PdfReader
+ r=PdfReader(sys.argv[1])
+ t="\\n\\n".join(f"[[PAGE {i+1}]]\\n\\n"+(p.extract_text() or "") for i,p in enumerate(r.pages))
+ print(json.dumps({"pages":len(r.pages),"text":t}))
+except ImportError:
+ import fitz
+ with fitz.open(sys.argv[1]) as d:
+  t="\\n\\n".join(f"[[PAGE {i+1}]]\\n\\n"+p.get_text() for i,p in enumerate(d))
+  print(json.dumps({"pages":d.page_count,"text":t}))`;
   return new Promise((resolve, reject) => {
     execFile('python3', ['-c', py, filePath], { timeout: 120000, maxBuffer: 64 * 1024 * 1024 }, (err, stdout) => {
       if (err) return reject(new Error('PDF 文本提取失败：' + (err.message || err)));
@@ -164,8 +183,39 @@ function extractText(filePath) {
 
 const FIG_PY = `
 import json,sys,os,zlib,struct
-from pypdf import PdfReader
-from pypdf.generic import ArrayObject, IndirectObject
+try:
+ from pypdf import PdfReader
+ from pypdf.generic import ArrayObject, IndirectObject
+except ImportError:
+ import fitz
+ doc=fitz.open(sys.argv[1]); out=sys.argv[2]
+ os.makedirs(out,exist_ok=True)
+ manifest={}
+ for pi,page in enumerate(doc):
+  idx=0
+  for image in page.get_images(full=True):
+   try:
+    info=doc.extract_image(image[0])
+    w=int(info.get('width',0)); h=int(info.get('height',0))
+    if w<120 or h<120 or int(info.get('bpc',8))!=8: continue
+    ext=info.get('ext','').lower(); data=info.get('image') or b''
+    if ext in ('jpeg','jpg'):
+     name=f'p{pi+1}-{idx}.jpg'
+    elif ext=='png':
+     name=f'p{pi+1}-{idx}.png'
+    else:
+     pix=fitz.Pixmap(doc,image[0])
+     if pix.colorspace and pix.colorspace.n>3: pix=fitz.Pixmap(fitz.csRGB,pix)
+     if pix.alpha: pix=fitz.Pixmap(pix,0)
+     data=pix.tobytes('png'); name=f'p{pi+1}-{idx}.png'
+    if not data: continue
+    open(os.path.join(out,name),'wb').write(data)
+    manifest.setdefault(str(pi+1),[]).append({'name':name,'w':w,'h':h})
+    idx+=1
+   except Exception:
+    continue
+ print(json.dumps(manifest))
+ sys.exit(0)
 def deref(o):
     while isinstance(o,IndirectObject): o=o.get_object()
     return o
@@ -312,12 +362,155 @@ const REFLOW_SYSTEM = [
   '10) 原文语言保持不变（英文论文输出英文内容）。',
 ].join('\n');
 
-async function callDeepSeek(cfg, userContent, signal) {
+const ANALYSIS_SYSTEM = [
+  '你是学术文献图书管理员。只依据用户提供的 PDF 文本和已有元数据补全馆藏信息，不得猜测或编造。',
+  '只输出一个合法 JSON 对象，不要 markdown 代码围栏或解释。每个字段可以是字符串、数组或 null；无法确认的字段必须返回 null 或空数组/空字符串。',
+  '字段：title（论文标题）、authors（作者数组）、year（四位出版年份）、doi（不含 URL 前缀的 DOI）、publisher（出版社）、publishedDate（ISO 日期 YYYY、YYYY-MM 或 YYYY-MM-DD）、venue（来源/期刊/会议）、sourceURL（有把握的官方来源 URL）、type（只能是 paper/slides/poster/article）、topics（研究主题数组）、tags（主题标签数组）、keywords（关键词数组）、abstract（原文摘要）、abstractZh（忠实中文摘要或摘要翻译）。',
+  'type 中 paper 表示学术论文，slides 表示讲义/幻灯片，poster 表示海报，article 表示行业文章；普通期刊论文仍用 paper。',
+  'topics 能明确对应时使用 fmp（因子模拟组合）、rmt（随机矩阵与协方差清洗）、risk（风险平价与分散化）、theory（因子定价理论），否则使用文献中实际出现的中文主题词。',
+  '摘要只概括原文实际内容，不添加外部结论；原文没有摘要时，可依据正文撰写简短摘要并保持事实忠实。未知年份、作者、DOI、出版社、日期、来源或 URL 不要补猜。',
+].join('\n');
+
+function cleanString(value, max = 8000) {
+  if (typeof value !== 'string' && typeof value !== 'number') return '';
+  return String(value).replace(/\u0000/g, '').trim().slice(0, max);
+}
+
+function normalizeDoi(value) {
+  const doi = cleanString(value, 500)
+    .replace(/^(?:https?:\/\/(?:(?:dx|www)\.)?doi\.org\/|doi\s*:\s*)/i, '')
+    .trim().replace(/[.,;\]}]+$/, '');
+  return /^10\.\d{4,9}\/\S+$/i.test(doi) ? doi : '';
+}
+
+function normalizeStringList(value) {
+  const values = Array.isArray(value) ? value : typeof value === 'string' ? value.split(/[,，;；\n]+/) : [];
+  const out = [];
+  const seen = new Set();
+  for (const item of values) {
+    const text = cleanString(typeof item === 'object' && item ? item.name : item, 240).replace(/\s+/g, ' ');
+    const key = text.toLowerCase();
+    if (!text || /^(unknown|n\/?a|none|null|佚名|未知)$/i.test(text) || seen.has(key)) continue;
+    seen.add(key);
+    out.push(text);
+    if (out.length === 40) break;
+  }
+  return out;
+}
+
+function normalizeYear(value) {
+  const match = cleanString(value, 30).match(/\b(\d{4})\b/);
+  if (!match) return null;
+  const year = Number(match[1]);
+  return year >= 1000 && year <= new Date().getFullYear() + 2 ? year : null;
+}
+
+function normalizePublishedDate(value) {
+  const text = cleanString(value, 60);
+  const match = text.match(/^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$/);
+  if (!match) return '';
+  const year = Number(match[1]);
+  const month = match[2] ? Number(match[2]) : null;
+  const day = match[3] ? Number(match[3]) : null;
+  if (year < 1000 || year > new Date().getFullYear() + 2) return '';
+  if (month && (month < 1 || month > 12)) return '';
+  if (day) {
+    const date = new Date(Date.UTC(year, month - 1, day));
+    if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return '';
+  }
+  return `${year}${month ? '-' + String(month).padStart(2, '0') : ''}${day ? '-' + String(day).padStart(2, '0') : ''}`;
+}
+
+function normalizeSourceUrl(value) {
+  const text = cleanString(value, 2000);
+  if (!text) return '';
+  try {
+    const url = new URL(text);
+    return ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password ? url.href : '';
+  } catch { return ''; }
+}
+
+const TYPE_ALIASES = [
+  ['slides', /^(slides|presentation|talk|讲义|幻灯片|演示文稿)$/i],
+  ['poster', /^(poster|海报)$/i],
+  ['article', /^(article|blog|industry article|行业文章|博客)$/i],
+  ['paper', /^(paper|journal article|research paper|论文|期刊论文|学术论文)$/i],
+];
+function normalizeType(value) {
+  const text = cleanString(value, 60);
+  return TYPE_ALIASES.find(([, re]) => re.test(text))?.[0] || '';
+}
+
+const TOPIC_ALIASES = [
+  ['fmp', /^(fmp|factor mimicking|因子模拟组合)$/i],
+  ['rmt', /^(rmt|random matrix|随机矩阵|协方差清洗|随机矩阵与协方差清洗)$/i],
+  ['risk', /^(risk|risk parity|风险平价|分散化|风险平价与分散化)$/i],
+  ['theory', /^(theory|factor pricing|因子定价|因子定价理论)$/i],
+];
+function normalizeTopics(value) {
+  return normalizeStringList(value).map(topic => TOPIC_ALIASES.find(([, re]) => re.test(topic))?.[0] || topic);
+}
+
+function parseAnalysisJson(content) {
+  let text = String(content || '').replace(/^\uFEFF/, '').trim();
+  const fence = text.match(/^\s*```(?:json)?\s*([\s\S]*?)\s*```\s*$/i);
+  if (fence) text = fence[1].trim();
+  else {
+    const start = text.indexOf('{');
+    const end = text.lastIndexOf('}');
+    if (start >= 0 && end > start) text = text.slice(start, end + 1);
+  }
+  let parsed;
+  try { parsed = JSON.parse(text); } catch { throw new Error('AI 元数据结果不是有效 JSON，请重试'); }
+  if (!parsed || Array.isArray(parsed) || typeof parsed !== 'object') throw new Error('AI 元数据结果格式不正确');
+  return parsed.metadata && typeof parsed.metadata === 'object' ? { ...parsed.metadata, ...parsed } : parsed;
+}
+
+function normalizeAnalysis(raw) {
+  return {
+    title: cleanString(raw.title, 1000).replace(/\s+/g, ' '),
+    authors: normalizeStringList(raw.authors),
+    year: normalizeYear(raw.year),
+    doi: normalizeDoi(raw.doi),
+    publisher: cleanString(raw.publisher, 500),
+    publishedDate: normalizePublishedDate(raw.publishedDate ?? raw.publicationDate ?? raw.date),
+    venue: cleanString(raw.venue ?? raw.source ?? raw.journal, 1000),
+    sourceURL: normalizeSourceUrl(raw.sourceURL ?? raw.url),
+    type: normalizeType(raw.type ?? raw.genre),
+    topics: normalizeTopics(raw.topics),
+    tags: normalizeStringList(raw.tags),
+    keywords: normalizeStringList(raw.keywords),
+    abstract: cleanString(raw.abstract, 12000),
+    abstractZh: cleanString(raw.abstractZh ?? raw.summaryZh, 12000),
+  };
+}
+
+function analysisPatch(current, analyzed, fallbackTitle) {
+  const patch = {};
+  const scalarFields = ['doi', 'publisher', 'publishedDate', 'venue', 'sourceURL', 'abstract', 'abstractZh'];
+  for (const key of scalarFields) {
+    if (analyzed[key] && !cleanString(current[key])) patch[key] = analyzed[key];
+  }
+  if (analyzed.title && (!cleanString(current.title) || current.title === fallbackTitle)) patch.title = analyzed.title;
+  if (analyzed.authors.length && !current.authors?.length) patch.authors = analyzed.authors;
+  if (analyzed.year && !current.year) patch.year = analyzed.year;
+  if (analyzed.type && !current.typeConfirmed && (!current.type || (current.type === 'paper' && analyzed.type !== 'paper'))) patch.type = analyzed.type;
+  for (const key of ['topics', 'tags', 'keywords']) {
+    const existing = current[key] || [];
+    const seen = new Set(existing.map(value => String(value).toLowerCase()));
+    const added = analyzed[key].filter(value => !seen.has(value.toLowerCase()));
+    if (added.length) patch[key] = [...existing, ...added].slice(0, 40);
+  }
+  return patch;
+}
+
+async function callDeepSeek(cfg, userContent, signal, { system = REFLOW_SYSTEM, maxTokens = 16000, json = false } = {}) {
   const body = JSON.stringify({
     model: cfg.model,
-    messages: [{ role: 'system', content: REFLOW_SYSTEM }, { role: 'user', content: userContent }],
-    temperature: 0.2,
-    max_tokens: 16000,
+    messages: [{ role: 'system', content: system }, { role: 'user', content: userContent }],
+    temperature: json ? 0.1 : 0.2,
+    max_tokens: maxTokens,
+    ...(json ? { response_format: { type: 'json_object' } } : {}),
     thinking: { type: 'disabled' },
     stream: false,
   });
@@ -361,8 +554,53 @@ async function readCache(id) {
   const cp = cachePaths(id);
   try {
     const [html, metaRaw] = await Promise.all([fsp.readFile(cp.html, 'utf8'), fsp.readFile(cp.meta, 'utf8')]);
-    return { html, meta: JSON.parse(metaRaw) };
+    const meta = JSON.parse(metaRaw);
+    return meta && typeof meta === 'object' ? { html, meta } : null;
   } catch { return null; }
+}
+
+const reflowCommits = new Map();
+async function commitReflowCache(id, staging) {
+  const previous = reflowCommits.get(id) || Promise.resolve();
+  const operation = previous.catch(() => {}).then(() => replaceReflowCache(id, staging));
+  reflowCommits.set(id, operation);
+  try {
+    await operation;
+  } finally {
+    if (reflowCommits.get(id) === operation) reflowCommits.delete(id);
+  }
+}
+async function replaceReflowCache(id, staging) {
+  const cp = cachePaths(id);
+  const targets = [cp.html, figDir(id), cp.meta];
+  await fsp.mkdir(path.dirname(figDir(id)), { recursive: true });
+  const backupDir = await fsp.mkdtemp(path.join(AI_CACHE, '.reflow-backup-'));
+  const backups = [];
+  const installed = [];
+  try {
+    for (let i = 0; i < targets.length; i++) {
+      if (!fs.existsSync(targets[i])) continue;
+      const backup = path.join(backupDir, String(i));
+      await fsp.rename(targets[i], backup);
+      backups.push([backup, targets[i]]);
+    }
+    await fsp.rename(path.join(staging, 'content.html'), cp.html);
+    installed.push(cp.html);
+    await fsp.rename(path.join(staging, 'figs'), figDir(id));
+    installed.push(figDir(id));
+    await fsp.rename(path.join(staging, 'meta.json'), cp.meta);
+    installed.push(cp.meta);
+  } catch (err) {
+    for (const target of installed.reverse()) await fsp.rm(target, { recursive: true, force: true });
+    let rollbackFailed = false;
+    for (const [backup, target] of backups) {
+      try { await fsp.rename(backup, target); } catch { rollbackFailed = true; }
+    }
+    if (!rollbackFailed) await fsp.rm(backupDir, { recursive: true, force: true });
+    if (rollbackFailed) throw new Error(`缓存提交失败，旧缓存已备份至 ${backupDir}：${err.message}`);
+    throw err;
+  }
+  await fsp.rm(backupDir, { recursive: true, force: true });
 }
 
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf' };
@@ -476,12 +714,41 @@ const server = http.createServer(async (req, res) => {
     const aiFile = path.join(ROOT, path.basename(aiId));
     const aiValid = /\.pdf$/i.test(aiId) && aiFile.startsWith(ROOT + path.sep) && fs.existsSync(aiFile);
 
+    if (p === '/api/ai/analyze' && req.method === 'POST') {
+      if (!aiValid) return json(res, 404, { error: 'not found' });
+      const cfg = resolveAiCfg();
+      if (!cfg.token) return json(res, 400, { code: 'no-token', error: '尚未配置 DeepSeek API Token' });
+      const { pages, text } = await extractText(aiFile);
+      if (!text || text.trim().length < 80) return json(res, 422, { error: '未能从 PDF 提取到足够文本，无法补全元数据' });
+      const excerpt = text.length > 48000
+        ? text.slice(0, 32000) + '\n\n[[ANALYSIS EXCERPT TRUNCATED]]\n\n' + text.slice(-16000)
+        : text;
+      const current = { ...defaultDoc(aiId), ...(data.docs[aiId] || {}) };
+      const context = { id: aiId, pages, current: { title: current.title, authors: current.authors, year: current.year, doi: current.doi, venue: current.venue } };
+      const raw = await callDeepSeek(cfg,
+        `请补全下面文献的元数据。已有信息（只作参考，不要覆盖用户已确认的信息）：\n${JSON.stringify(context)}\n\nPDF 文本：\n${excerpt}`,
+        AbortSignal.timeout(240000),
+        { system: ANALYSIS_SYSTEM, maxTokens: 5000, json: true });
+      const analyzed = normalizeAnalysis(parseAnalysisJson(raw));
+      if (!data.docs[aiId] || data.docs[aiId].deleted) return json(res, 404, { error: 'not found' });
+      const latest = { ...defaultDoc(aiId), ...data.docs[aiId] };
+      const patch = analysisPatch(latest, analyzed, defaultDoc(aiId).title);
+      if (Object.keys(patch).length) {
+        data.docs[aiId] = { ...latest, ...patch };
+        persist();
+      }
+      const docs = await scanDocs();
+      return json(res, 200, { doc: docs.find(d => d.id === aiId), changed: Object.keys(patch).length });
+    }
+
     if (p === '/api/ai/states' && req.method === 'GET') {
       const cached = {};
       try {
         for (const f of await fsp.readdir(AI_CACHE)) {
-          if (!f.endsWith('.json')) continue;
-          try { cached[f.slice(0, -5)] = JSON.parse(await fsp.readFile(path.join(AI_CACHE, f), 'utf8')); } catch {}
+          if (!f.endsWith('.html')) continue;
+          const id = f.slice(0, -5);
+          const value = await readCache(id);
+          if (value) cached[id] = value.meta;
         }
       } catch {}
       return json(res, 200, { cached });
@@ -512,7 +779,7 @@ const server = http.createServer(async (req, res) => {
       if (!/^p\d+-\d+\.(jpg|png)$/.test(name)) return json(res, 404, { error: 'not found' });
       const fp = path.join(figDir(id), name);
       if (!fs.existsSync(fp)) return json(res, 404, { error: 'not found' });
-      res.writeHead(200, { 'Content-Type': name.endsWith('.jpg') ? 'image/jpeg' : 'image/png', 'Cache-Control': 'public, max-age=86400' });
+      res.writeHead(200, { 'Content-Type': name.endsWith('.jpg') ? 'image/jpeg' : 'image/png', 'Cache-Control': 'public, max-age=31536000, immutable' });
       fs.createReadStream(fp).pipe(res);
       return;
     }
@@ -523,13 +790,14 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
       const send = ev => res.write(`data: ${JSON.stringify(ev)}\n\n`);
       const ac = new AbortController();
-      req.on('close', () => ac.abort());
+      res.on('close', () => ac.abort());
+      if (!cfg.token) {
+        send({ type: 'error', code: 'no-token', message: '尚未配置 DeepSeek API Token' });
+        return res.end();
+      }
+      const staging = await fsp.mkdtemp(path.join(AI_CACHE, '.reflow-'));
       console.log(`[ai] reformat start: ${aiId} (model=${cfg.model})`);
       try {
-        if (!cfg.token) {
-          send({ type: 'error', code: 'no-token', message: '尚未配置 DeepSeek API Token' });
-          return res.end();
-        }
         send({ type: 'stage', stage: 'extract' });
         const { pages, text } = await extractText(aiFile);
         if (!text || text.trim().length < 200) {
@@ -538,9 +806,7 @@ const server = http.createServer(async (req, res) => {
         }
         const { chunks, truncated } = chunkText(text);
         send({ type: 'start', total: chunks.length, pages, chars: text.length, truncated });
-        const fd = figDir(aiId);
-        await fsp.rm(fd, { recursive: true, force: true });
-        const figs = await extractFigures(aiFile, fd);
+        const figs = await extractFigures(aiFile, path.join(staging, 'figs'));
         const results = new Array(chunks.length);
         let next = 0, nextEmit = 0, done = 0;
         const worker = async () => {
@@ -561,13 +827,16 @@ const server = http.createServer(async (req, res) => {
         await Promise.all([worker(), worker(), worker()]);
         const full = results.join('\n');
         const meta = { v: 2, model: cfg.model, createdAt: Date.now(), chunks: chunks.length, pages, chars: text.length, truncated, figs };
-        const cp = cachePaths(aiId);
-        await fsp.writeFile(cp.html, full);
-        await fsp.writeFile(cp.meta, JSON.stringify(meta, null, 2));
+        await fsp.writeFile(path.join(staging, 'content.html'), full);
+        await fsp.writeFile(path.join(staging, 'meta.json'), JSON.stringify(meta, null, 2));
+        await fsp.mkdir(path.join(staging, 'figs'), { recursive: true });
+        await commitReflowCache(aiId, staging);
         send({ type: 'done', meta });
         console.log(`[ai] reformat done: ${aiId} (${chunks.length} chunks)`);
       } catch (err) {
         if (!ac.signal.aborted) send({ type: 'error', message: String(err.message || err) });
+      } finally {
+        await fsp.rm(staging, { recursive: true, force: true });
       }
       return res.end();
     }
@@ -608,6 +877,6 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, () => {
-  console.log(`Fintech Library 文献库已启动: http://localhost:${PORT}`);
+  console.log(`学术骇客文献库已启动: http://localhost:${PORT}`);
   console.log(`文献目录: ${ROOT}`);
 });

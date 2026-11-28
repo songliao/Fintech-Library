@@ -61,12 +61,6 @@ struct SelectionRing: View {
             if selected {
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .strokeBorder(Ink.gold, lineWidth: 2)
-                Image(systemName: "checkmark.circle.fill")
-                    .font(.title3)
-                    .foregroundStyle(Ink.gold)
-                    .background(Circle().fill(Ink.bg1).padding(2))
-                    .padding(10)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
             }
         }
         .allowsHitTesting(false)
@@ -117,6 +111,12 @@ struct CardView: View {
                         .foregroundStyle(Ink.faint)
                 }
                 Spacer(minLength: 4)
+                if selecting {
+                    Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(selected ? Ink.gold : Ink.faint)
+                        .accessibilityLabel(selected ? "已选择" : "未选择")
+                }
                 if cached {
                     Image(systemName: "sparkles")
                         .font(.caption)

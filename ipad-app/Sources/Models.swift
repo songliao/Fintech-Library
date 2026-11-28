@@ -19,14 +19,20 @@ struct Doc: Codable, Identifiable, Hashable {
     var modifiedAt: Double?
     /// AI 生成的中文摘要
     var abstractZh: String?
+    var doi: String?
+    var publisher: String?
+    var publishedDate: String?
+    var sourceURL: String?
 
     enum CodingKeys: String, CodingKey {
         case title, authors, year, type, venue, topics, tags, abstract, status, rating, favorite, notes, pages, modifiedAt, abstractZh
+        case doi, publisher, publishedDate, sourceURL
     }
 
     init(id: String, title: String, authors: [String], year: Int?, type: String, venue: String,
          topics: [String], tags: [String], abstract: String, status: String, rating: Int,
-         favorite: Bool, notes: String, pages: Int) {
+         favorite: Bool, notes: String, pages: Int, doi: String? = nil, publisher: String? = nil,
+         publishedDate: String? = nil, sourceURL: String? = nil) {
         self.id = id
         self.title = title
         self.authors = authors
@@ -41,6 +47,10 @@ struct Doc: Codable, Identifiable, Hashable {
         self.favorite = favorite
         self.notes = notes
         self.pages = pages
+        self.doi = doi
+        self.publisher = publisher
+        self.publishedDate = publishedDate
+        self.sourceURL = sourceURL
     }
 
     init(from decoder: Decoder) throws {
@@ -61,6 +71,10 @@ struct Doc: Codable, Identifiable, Hashable {
         pages = try c.decodeIfPresent(Int.self, forKey: .pages) ?? 0
         modifiedAt = try c.decodeIfPresent(Double.self, forKey: .modifiedAt)
         abstractZh = try c.decodeIfPresent(String.self, forKey: .abstractZh)
+        doi = try c.decodeIfPresent(String.self, forKey: .doi)
+        publisher = try c.decodeIfPresent(String.self, forKey: .publisher)
+        publishedDate = try c.decodeIfPresent(String.self, forKey: .publishedDate)
+        sourceURL = try c.decodeIfPresent(String.self, forKey: .sourceURL)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -74,6 +88,10 @@ struct Doc: Codable, Identifiable, Hashable {
         try c.encode(tags, forKey: .tags)
         try c.encode(abstract, forKey: .abstract)
         try c.encodeIfPresent(abstractZh, forKey: .abstractZh)
+        try c.encodeIfPresent(doi, forKey: .doi)
+        try c.encodeIfPresent(publisher, forKey: .publisher)
+        try c.encodeIfPresent(publishedDate, forKey: .publishedDate)
+        try c.encodeIfPresent(sourceURL, forKey: .sourceURL)
         try c.encode(status, forKey: .status)
         try c.encode(rating, forKey: .rating)
         try c.encode(favorite, forKey: .favorite)
@@ -196,6 +214,7 @@ struct PDFTarget: Identifiable, Hashable {
 
 struct AITarget: Identifiable, Hashable {
     var id: String
+    var reformat = false
 }
 
 func fmtBytes(_ n: Int64) -> String {

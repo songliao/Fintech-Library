@@ -15,11 +15,17 @@ const state = {
   query: '', topic: 'all', status: 'all', type: 'all',
   sort: 'manual', layout: 'grid',
   selection: new Set(),
-  drawerId: null, editing: false,
+  drawerId: null,
   activeViewId: null,
   pdfId: null,
   aiCache: {},
-  ai: { id: null, es: null, generating: false, cached: false, meta: null, total: 0, follow: true, pendingConfig: false },
+  analysis: { pendingConfig: false, states: new Map() },
+  ai: {
+    id: null, es: null, generating: false, cached: false, meta: null, total: 0,
+    follow: true, pendingConfig: false, session: 0, headOff: false,
+    progressKey: null, readyToSave: false, progressTimer: null,
+    userScroll: null, touchY: null, programmaticTop: null,
+  },
 };
 
 const ICON = {
@@ -28,7 +34,6 @@ const ICON = {
   read: '<svg viewBox="0 0 24 24" width="15" height="15"><path d="M12 6c-2-1.5-5-1.5-8 0v13c3-1.5 6-1.5 8 0 2-1.5 5-1.5 8 0V6c-3-1.5-6-1.5-8 0zm0 0v13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>',
   close: '<svg viewBox="0 0 24 24" width="16" height="16"><path d="m6 6 12 12M18 6 6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>',
   trash: '<svg viewBox="0 0 24 24" width="14" height="14"><path d="M4 7h16M9 7V4h6v3m-8 0 1 13h8l1-13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-  edit: '<svg viewBox="0 0 24 24" width="14" height="14"><path d="M4 20h4L20 8l-4-4L4 16v4zm10-14 4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>',
   dl: '<svg viewBox="0 0 24 24" width="14" height="14"><path d="M12 4v12m0 0 5-5m-5 5-5-5M4 20h16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   bookmark: '<svg viewBox="0 0 24 24" width="15" height="15"><path d="M6 3h12v18l-6-4-6 4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>',
   lib: '<svg viewBox="0 0 24 24" width="15" height="15"><path d="M4 4h4v16H4zm6 0h4v16h-4zm7 1 4 15-3.8 1-4-15z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>',
@@ -41,6 +46,12 @@ const ICON = {
 /* ---------- 工具 ---------- */
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const enc = encodeURIComponent;
+function safeSourceUrl(value) {
+  try {
+    const url = new URL(String(value || ''));
+    return ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password ? url.href : '';
+  } catch { return ''; }
+}
 function fmtSize(b) {
   if (b == null) return '—';
   if (b >= 1048576) return (b / 1048576).toFixed(1) + ' MB';
@@ -116,7 +127,7 @@ function filtered() {
     if (state.topic !== 'all' && !(d.topics || []).includes(state.topic)) return false;
     if (state.type !== 'all' && d.type !== state.type) return false;
     if (q) {
-      const hay = [d.title, d.file, d.venue, d.abstract, d.notes, ...(d.authors || []), ...(d.tags || [])].join('\n').toLowerCase();
+      const hay = [d.title, d.file, d.authors?.join(' '), d.year, d.doi, d.publisher, d.publishedDate, d.venue, d.sourceURL, d.abstract, d.abstractZh, d.notes, ...(d.tags || []), ...(d.keywords || [])].join('\n').toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
@@ -335,7 +346,6 @@ function renderContent() {
 /* ---------- 详情抽屉 ---------- */
 function openDrawer(id) {
   state.drawerId = id;
-  state.editing = false;
   renderDrawer();
   $('#drawer').classList.add('open');
   $('#drawer').setAttribute('aria-hidden', 'false');
@@ -343,7 +353,6 @@ function openDrawer(id) {
 }
 function closeDrawer() {
   state.drawerId = null;
-  state.editing = false;
   $('#drawer').classList.remove('open');
   $('#drawer').setAttribute('aria-hidden', 'true');
   $('#drawerScrim').classList.remove('show');
@@ -359,47 +368,32 @@ function renderDrawer() {
     <div class="drawer-kicker">
       <span class="type-badge tb-${d.type}">${TYPES[d.type] || '论文'}</span>
       <span class="card-year">${d.year || '年份未知'}</span>
-      ${(d.topics || []).map(t => `<span class="tag" style="--tc:${TOPICS[t]?.hex}">${TOPICS[t]?.name || t}</span>`).join('')}
+      ${(d.topics || []).map(t => `<span class="tag" style="--tc:${TOPICS[t]?.hex}">${esc(TOPICS[t]?.name || t)}</span>`).join('')}
     </div>
     <h2 class="drawer-title">${esc(d.title)}</h2>
     <div class="drawer-authors">${esc((d.authors || []).join(' · ') || '佚名')}</div>
     <div class="drawer-venue">${esc(d.venue || '')}</div>
   </div>`;
 
-  if (state.editing) {
-    $('#drawer').innerHTML = hero + `
-    <div class="drawer-body">
-      <form class="edit-form" id="editForm">
-        <div class="ef-field"><label>标题</label><input name="title" value="${esc(d.title)}" required></div>
-        <div class="ef-field"><label>作者（用逗号分隔）</label><input name="authors" value="${esc((d.authors || []).join(', '))}"></div>
-        <div class="ef-row">
-          <div class="ef-field"><label>年份</label><input name="year" type="number" min="1800" max="2100" value="${d.year || ''}"></div>
-          <div class="ef-field"><label>类型</label><select name="type">${Object.entries(TYPES).map(([k, v]) => `<option value="${k}" ${d.type === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
-        </div>
-        <div class="ef-field"><label>来源 / 期刊 / 会议</label><input name="venue" value="${esc(d.venue || '')}"></div>
-        <div class="ef-field"><label>研究主题</label><div class="ef-topics">${Object.entries(TOPICS).map(([k, t]) =>
-          `<button type="button" class="ef-topic ${(d.topics || []).includes(k) ? 'on' : ''}" data-ef-topic="${k}" style="--c:${t.hex}">${t.name}</button>`).join('')}</div></div>
-        <div class="ef-field"><label>摘要</label><textarea name="abstract">${esc(d.abstract || '')}</textarea></div>
-        <div class="ef-actions">
-          <button type="button" class="btn-ghost" data-act="edit-cancel">取消</button>
-          <button type="submit" class="btn-gold">保存修改</button>
-        </div>
-      </form>
-    </div>`;
-    return;
-  }
-
   const cm = state.aiCache[d.id];
+  const analysis = state.analysis.states.get(d.id);
+  const analyzing = !!analysis?.loading;
+  const doiUrl = d.doi ? `https://doi.org/${enc(d.doi)}` : '';
+  const sourceUrl = safeSourceUrl(d.sourceURL);
   $('#drawer').innerHTML = hero + `
   <div class="drawer-body">
     <div class="d-actions">
       <button class="btn-gold" data-act="open-pdf">${ICON.read} 阅读 PDF</button>
-      ${cm
-        ? `<button class="btn-ai cached" data-act="ai" title="直接阅读已重排的 HTML，不调用 AI、不消耗 token">${ICON.spark} 读重排版<i class="cache-dot"></i></button>`
-        : `<button class="btn-ai" data-act="ai">${ICON.spark} AI 重排</button>`}
+      <button class="btn-ai" data-act="librarian" ${analyzing ? 'disabled aria-busy="true"' : ''} title="用 AI 补全元数据、摘要、主题、体裁、关键词与来源">${ICON.spark} ${analyzing ? '补全中…' : 'AI图书管理员'}</button>
+      <button class="btn-ai" data-act="reflow" title="调用 AI 将全文重排为 HTML；成功后才替换旧缓存">${ICON.spark} AI重排</button>
+      ${cm ? `<button class="btn-ai cached" data-act="read-reflow" title="直接阅读已重排的 HTML，不调用 AI、不消耗 token">${ICON.spark} 读重排版<i class="cache-dot"></i></button>` : ''}
       <a class="btn-ghost" href="/pdf/${enc(d.file)}?download=1" download>${ICON.dl} 下载</a>
-      <button class="btn-ghost" data-act="edit">${ICON.edit} 编辑信息</button>
     </div>
+    ${analysis?.error ? `<div class="ai-analysis-note err" role="alert">
+      <span>${esc(analysis.error)}</span>
+      <button data-act="analysis-retry">重试</button>
+      ${analysis.code === 'no-token' ? '<button data-act="analysis-config">配置 Token</button>' : ''}
+    </div>` : ''}
     <div class="d-section">
       <h5>阅读状态</h5>
       <div class="seg">${Object.entries(STATUS).map(([k, v]) =>
@@ -414,13 +408,18 @@ function renderDrawer() {
       </div>
     </div>
     <div class="d-section">
-      <h5>文件信息</h5>
+      <h5>出版与文件信息</h5>
       <div class="meta-grid">
         <div class="mg"><div class="k">页数</div><div class="v">${d.pages ?? '未知'}</div></div>
         <div class="mg"><div class="k">大小</div><div class="v">${fmtSize(d.size)}</div></div>
         <div class="mg"><div class="k">添加时间</div><div class="v">${fmtDate(d.addedAt)}</div></div>
         <div class="mg"><div class="k">评分</div><div class="v">${d.rating ? d.rating + ' / 5' : '未评分'}</div></div>
-        <div class="mg wide"><div class="k">AI 重排</div><div class="v">${cm ? `<span class="ai-cached-v">已缓存 · ${cm.chunks} 段 · ${fmtDate(cm.createdAt)} · 阅读不消耗 token</span>` : '未重排 · 首次打开将调用 AI 生成'}</div></div>
+        <div class="mg wide"><div class="k">DOI</div><div class="v">${d.doi ? `<a href="${doiUrl}" target="_blank" rel="noopener noreferrer">${esc(d.doi)}</a>` : '—'}</div></div>
+        <div class="mg"><div class="k">出版社</div><div class="v">${esc(d.publisher || '—')}</div></div>
+        <div class="mg"><div class="k">出版日期</div><div class="v">${esc(d.publishedDate || '—')}</div></div>
+        <div class="mg wide"><div class="k">来源 / 期刊 / 会议</div><div class="v">${esc(d.venue || '—')}${sourceUrl ? ` <a href="${esc(sourceUrl)}" target="_blank" rel="noopener noreferrer">官方来源 ↗</a>` : ''}</div></div>
+        <div class="mg wide"><div class="k">关键词</div><div class="v">${esc((d.keywords || []).join(' · ') || '—')}</div></div>
+        <div class="mg wide"><div class="k">AI 重排</div><div class="v">${cm ? `<span class="ai-cached-v">已缓存 · ${cm.chunks} 段 · ${fmtDate(cm.createdAt)} · 阅读不消耗 token</span>` : '未重排 · 点击「AI重排」生成'}</div></div>
         <div class="mg wide"><div class="k">文件名</div><div class="v">${esc(d.file)}</div></div>
       </div>
     </div>
@@ -433,17 +432,49 @@ function renderDrawer() {
     </div>
     <div class="d-section">
       <h5>摘要</h5>
-      <p class="d-abstract">${esc(d.abstract || '暂无摘要，点「编辑信息」补充。')}</p>
+      <p class="d-abstract">${esc(d.abstractZh || d.abstract || '暂无摘要，点「AI图书管理员」补全。')}</p>
     </div>
     <div class="d-section">
       <h5>我的笔记</h5>
-      <textarea class="notes-area" id="notesArea" placeholder="记录阅读心得、疑问、与其他文献的关联…">${esc(d.notes || '')}</textarea>
+      <textarea class="notes-area" id="notesArea" placeholder="记录阅读心得、疑问，以及与其他文献的关联…">${esc(d.notes || '')}</textarea>
       <div class="notes-hint"><span>自动保存</span><span class="saved" id="notesSaved"></span></div>
     </div>
     <div class="d-danger">
       <button class="btn-danger" data-act="delete">${ICON.trash} 删除此文献</button>
     </div>
   </div>`;
+}
+
+/* ---------- AI 图书管理员 ---------- */
+async function analyzeDocument(id, { automatic = false } = {}) {
+  const existing = state.analysis.states.get(id);
+  if (existing?.loading || !state.docs.some(d => d.id === id)) return;
+  const status = { loading: true, error: '', code: '' };
+  state.analysis.states.set(id, status);
+  if (state.drawerId === id) renderDrawer();
+  try {
+    const cfg = await api('GET', '/api/ai/config');
+    if (!cfg.hasToken) {
+      if (automatic) return;
+      status.error = '尚未配置 DeepSeek Token，配置后即可自动补全文献信息。';
+      status.code = 'no-token';
+      openAiSettings(true, true);
+      return;
+    }
+    const { doc, changed } = await api('POST', `/api/ai/analyze?id=${enc(id)}`);
+    const index = state.docs.findIndex(d => d.id === id);
+    if (index < 0 || !doc) return;
+    state.docs[index] = doc;
+    render();
+    if (state.drawerId === id) renderDrawer();
+    if (!automatic) toast(changed ? `AI图书管理员已补全 ${changed} 项信息` : 'AI 检查完成，已有信息保持不变');
+  } catch (err) {
+    status.error = err.message || 'AI 元数据补全失败';
+    if (automatic) toast(`文献已导入，AI 自动补全失败：${status.error}`, { type: 'danger', duration: 7000 });
+  } finally {
+    status.loading = false;
+    if (state.drawerId === id) renderDrawer();
+  }
 }
 
 /* ---------- 删除 / 恢复 ---------- */
@@ -481,7 +512,7 @@ function openPdf(d) {
   state.pdfId = d.id;
   $('#pdfTitle').textContent = d.title;
   const cm = state.aiCache[d.id];
-  $('#pdfAiBtn').innerHTML = `${ICON.spark} ${cm ? '读重排版' : 'AI 阅读'}`;
+  $('#pdfAiBtn').innerHTML = `${ICON.spark} ${cm ? '读重排版' : 'AI重排'}`;
   $('#pdfAiBtn').title = cm ? '直接阅读已重排的 HTML，不调用 AI、不消耗 token' : '用 AI 把全文重排为 HTML 阅读';
   $('#pdfAiBtn').classList.toggle('cached', !!cm);
   const url = `/pdf/${enc(d.file)}`;
@@ -501,31 +532,105 @@ function closePdf() {
 
 /* ---------- AI 重排阅读 ---------- */
 const AI_FS = ['紧凑', '标准', '宏大'];
+const AI_PROGRESS_PREFIX = 'aiReadProgress:';
 function aiPrefs() {
-  try { return { fs: 1, wide: false, paper: false, headOff: false, ...JSON.parse(localStorage.getItem('aiReaderPrefs') || '{}') }; }
-  catch { return { fs: 1, wide: false, paper: false, headOff: false }; }
+  const defaults = { fs: 1, wide: false, dark: true };
+  try {
+    const saved = JSON.parse(localStorage.getItem('aiReaderPrefs') || '{}');
+    const prefs = {
+      fs: Number.isInteger(saved.fs) ? Math.max(0, Math.min(2, saved.fs)) : defaults.fs,
+      wide: !!saved.wide,
+      dark: typeof saved.dark === 'boolean' ? saved.dark : defaults.dark,
+    };
+    return prefs;
+  } catch { return { ...defaults }; }
 }
 function applyAiPrefs() {
   const p = aiPrefs();
   const m = $('#aiModal');
-  m.classList.toggle('theme-paper', p.paper);
+  m.classList.toggle('theme-dark', p.dark);
+  m.classList.toggle('theme-light', !p.dark);
   m.classList.toggle('wide', p.wide);
-  m.classList.toggle('head-off', !!p.headOff);
-  $('#aiHeadwrap').inert = !!p.headOff;
-  $('#aiFloatbar').inert = !p.headOff;
-  $('#aiHeadHide').setAttribute('aria-expanded', String(!p.headOff));
+  setAiHeadOff(state.ai.headOff);
   m.classList.remove('fs-0', 'fs-1', 'fs-2');
   m.classList.add('fs-' + p.fs);
   $('#aiFontVal').textContent = AI_FS[p.fs];
   $('#aiFontDown').disabled = p.fs === 0;
   $('#aiFontUp').disabled = p.fs === 2;
   $('#aiWidth').classList.toggle('on', p.wide);
-  $('#aiTheme').classList.toggle('on', p.paper);
-  $('#aiTheme').textContent = p.paper ? '夜间' : '纸面';
+  $('#aiTheme').classList.toggle('on', p.dark);
+  $('#aiTheme').textContent = p.dark ? '夜间' : '日间';
 }
 function setAiPrefs(patch) {
-  localStorage.setItem('aiReaderPrefs', JSON.stringify({ ...aiPrefs(), ...patch }));
+  try { localStorage.setItem('aiReaderPrefs', JSON.stringify({ ...aiPrefs(), ...patch })); } catch {}
   applyAiPrefs();
+}
+function setAiHeadOff(off) {
+  state.ai.headOff = !!off;
+  $('#aiModal').classList.toggle('head-off', state.ai.headOff);
+  $('#aiHeadwrap').inert = state.ai.headOff;
+  $('#aiFloatbar').inert = !state.ai.headOff;
+  $('#aiHeadHide').setAttribute('aria-expanded', String(!state.ai.headOff));
+}
+function noteAiUserScroll(dy) {
+  state.ai.programmaticTop = null;
+  state.ai.userScroll = { dy, at: performance.now() };
+  if (Math.abs(dy) > 0.5) setAiHeadOff(dy > 0);
+}
+function aiProgressKey() {
+  const { id, meta } = state.ai;
+  if (!id || !meta) return null;
+  return `${AI_PROGRESS_PREFIX}${id}:${meta.v ?? 'legacy'}:${meta.createdAt ?? 'unknown'}`;
+}
+function aiScrollMetrics() {
+  const scroll = $('#aiScroll');
+  const max = Math.max(0, scroll.scrollHeight - scroll.clientHeight);
+  return { scroll, max, progress: max > 0 ? Math.max(0, Math.min(1, scroll.scrollTop / max)) : 0 };
+}
+function updateAiProgressBar() {
+  const { scroll, max, progress } = aiScrollMetrics();
+  $('#aiReadFill').style.width = (max > 0 ? progress * 100 : 0) + '%';
+  state.ai.follow = scroll.scrollTop + scroll.clientHeight >= scroll.scrollHeight - 140;
+}
+function saveAiProgress() {
+  clearTimeout(state.ai.progressTimer);
+  state.ai.progressTimer = null;
+  if (!state.ai.readyToSave || !state.ai.cached || state.ai.generating) return;
+  const key = aiProgressKey();
+  if (!key) return;
+  const { progress } = aiScrollMetrics();
+  try {
+    localStorage.setItem(key, JSON.stringify({ progress: Number(progress.toFixed(6)), savedAt: Date.now() }));
+    const prefix = `${AI_PROGRESS_PREFIX}${state.ai.id}:`;
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const name = localStorage.key(i);
+      if (name && name.startsWith(prefix) && name !== key) localStorage.removeItem(name);
+    }
+    state.ai.progressKey = key;
+  } catch {}
+}
+function scheduleAiProgressSave() {
+  if (state.ai.progressTimer) return;
+  state.ai.progressTimer = setTimeout(saveAiProgress, 250);
+}
+function restoreAiProgress(session) {
+  state.ai.readyToSave = false;
+  state.ai.userScroll = null;
+  const key = aiProgressKey();
+  let progress = 0;
+  try {
+    const saved = JSON.parse(localStorage.getItem(key) || 'null');
+    if (Number.isFinite(saved?.progress)) progress = Math.max(0, Math.min(1, saved.progress));
+  } catch {}
+  const { scroll, max } = aiScrollMetrics();
+  scroll.scrollTop = progress * max;
+  state.ai.programmaticTop = scroll.scrollTop;
+  state.ai.progressKey = key;
+  updateAiProgressBar();
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    if (state.ai.session !== session || !state.ai.cached) return;
+    state.ai.readyToSave = true;
+  }));
 }
 
 function aiLeadHtml(d) {
@@ -534,7 +639,7 @@ function aiLeadHtml(d) {
     <h1>${esc(d.title)}</h1>
     <div class="ai-lead-authors">${esc((d.authors || []).join(' · ') || '佚名')}${d.year ? ` · ${d.year}` : ''}</div>
     ${d.venue ? `<div class="ai-lead-venue">${esc(d.venue)}</div>` : ''}
-    ${d.abstract ? `<div class="ai-lead-abstract"><b>馆藏摘要</b>${esc(d.abstract)}</div>` : ''}
+    ${d.abstractZh || d.abstract ? `<div class="ai-lead-abstract"><b>馆藏摘要</b>${esc(d.abstractZh || d.abstract)}</div>` : ''}
   </header>`;
 }
 
@@ -555,6 +660,13 @@ function renderAiBadges() {
   if (m?.truncated) b.push('<span class="ai-badge warn">正文过长已截断</span>');
   $('#aiBadges').innerHTML = b.join('');
 }
+function scrollAiProgrammatically(top) {
+  const scroll = $('#aiScroll');
+  state.ai.userScroll = null;
+  scroll.scrollTop = top;
+  state.ai.programmaticTop = scroll.scrollTop;
+  updateAiProgressBar();
+}
 function appendAiHtml(html, animate) {
   const scroll = $('#aiScroll');
   const follow = state.ai.follow && scroll.scrollTop + scroll.clientHeight >= scroll.scrollHeight - 140;
@@ -563,7 +675,7 @@ function appendAiHtml(html, animate) {
   div.innerHTML = html;
   renderMathIn(div);
   $('#aiPaper').appendChild(div);
-  if (follow) scroll.scrollTop = scroll.scrollHeight;
+  if (follow) scrollAiProgrammatically(scroll.scrollHeight);
 }
 
 function renderMathIn(el) {
@@ -580,9 +692,13 @@ function renderMathIn(el) {
   } catch {}
 }
 
-function applyFigures() {
-  const d = state.docs.find(x => x.id === state.ai.id);
-  const figs = state.ai.meta?.figs || {};
+async function applyFigures() {
+  const id = state.ai.id;
+  const d = state.docs.find(x => x.id === id);
+  const meta = state.ai.meta;
+  const figs = meta?.figs || {};
+  const version = enc(meta?.createdAt ?? meta?.v ?? 'legacy');
+  const pending = [];
   for (const fig of document.querySelectorAll('#aiPaper figure.ai-figure[data-page]')) {
     if (fig.dataset.figDone) continue;
     fig.dataset.figDone = '1';
@@ -591,8 +707,14 @@ function applyFigures() {
     if (imgs.length) {
       const wrap = document.createElement('div');
       wrap.className = 'fig-imgs';
-      wrap.innerHTML = imgs.map(f => `<img src="/ai-figs/${enc(state.ai.id)}/${enc(f.name)}" alt="原文第 ${page} 页图版">`).join('');
+      wrap.innerHTML = imgs.map(f => `<img src="/ai-figs/${enc(id)}/${enc(f.name)}?v=${version}" alt="原文第 ${page} 页图版" width="${Math.max(1, Math.round(+f.w || 0))}" height="${Math.max(1, Math.round(+f.h || 0))}" loading="eager" decoding="async">`).join('');
       fig.prepend(wrap);
+      for (const img of wrap.querySelectorAll('img')) {
+        pending.push(img.decode ? img.decode().catch(() => {}) : new Promise(resolve => {
+          if (img.complete) resolve();
+          else { img.addEventListener('load', resolve, { once: true }); img.addEventListener('error', resolve, { once: true }); }
+        }));
+      }
     }
     if (d) {
       const a = document.createElement('a');
@@ -604,15 +726,26 @@ function applyFigures() {
       fig.appendChild(a);
     }
   }
+  await Promise.all(pending);
 }
 
-async function openAi(d) {
+async function openAi(d, { reformat = false } = {}) {
+  saveAiProgress();
   stopAiStream();
+  const session = ++state.ai.session;
   state.ai.id = d.id;
   state.ai.generating = false;
   state.ai.cached = false;
   state.ai.meta = null;
   state.ai.follow = true;
+  state.ai.headOff = false;
+  state.ai.readyToSave = false;
+  state.ai.progressKey = null;
+  state.ai.userScroll = null;
+  state.ai.touchY = null;
+  state.ai.programmaticTop = null;
+  clearTimeout(state.ai.progressTimer);
+  state.ai.progressTimer = null;
   $('#aiTitle').textContent = d.title;
   $('#aiModal').hidden = false;
   document.body.style.overflow = 'hidden';
@@ -621,55 +754,67 @@ async function openAi(d) {
   $('#aiState').hidden = true;
   $('#aiState').innerHTML = '';
   $('#aiProgress').hidden = true;
-  $('#aiScroll').scrollTop = 0;
-  $('#aiReadFill') && ($('#aiReadFill').style.width = '0%');
+  scrollAiProgrammatically(0);
   $('#aiBadges').innerHTML = '<span class="ai-badge live"><i class="spin"></i>检查缓存</span>';
   setAiActions(false);
   try {
     const st = await api('GET', `/api/ai/state?id=${enc(d.id)}`);
-    if (state.ai.id !== d.id) return;
+    if (state.ai.session !== session) return;
     if (st.cached && !state.aiCache[d.id]) { state.aiCache[d.id] = st.meta; render(); }
     if (!st.cached && state.aiCache[d.id]) { delete state.aiCache[d.id]; render(); }
-    if (st.cached) {
+    if (st.cached && !reformat) {
       const c = await api('GET', `/api/ai/cache?id=${enc(d.id)}`);
-      if (state.ai.id !== d.id) return;
+      if (state.ai.session !== session) return;
       state.ai.meta = c.meta;
       state.ai.cached = true;
       state.ai.follow = false;
       appendAiHtml(c.html, false);
-      $('#aiScroll').scrollTop = 0;
-      applyFigures();
+      await applyFigures();
+      if (document.fonts?.ready) await document.fonts.ready;
+      if (state.ai.session !== session) return;
       renderAiBadges();
       setAiActions(true);
+      restoreAiProgress(session);
     } else {
       startReformat();
     }
-  } catch (err) { aiFail(err.message); }
+  } catch (err) {
+    if (state.ai.session === session) aiFail(err.message);
+  }
 }
 
 function startReformat() {
+  saveAiProgress();
   const id = state.ai.id;
   if (!id) return;
+  const session = ++state.ai.session;
   stopAiStream();
   const d = state.docs.find(x => x.id === id);
   state.ai.generating = true;
   state.ai.cached = false;
   state.ai.meta = null;
   state.ai.follow = true;
+  state.ai.readyToSave = false;
+  state.ai.progressKey = null;
+  state.ai.userScroll = null;
+  state.ai.touchY = null;
+  clearTimeout(state.ai.progressTimer);
+  state.ai.progressTimer = null;
   $('#aiPaper').innerHTML = aiLeadHtml(d || { title: id });
   $('#aiState').hidden = true;
   $('#aiProgress').hidden = false;
+  scrollAiProgrammatically(0);
   setAiStep(1, 'active'); setAiStep(2, ''); setAiStep(3, '');
   $('#aiChunkInfo').textContent = '';
   $('#aiBar').style.width = '0%';
   $('#aiNote').textContent = '正在提取 PDF 全文…';
   $('#aiBadges').innerHTML = '<span class="ai-badge live"><i class="spin"></i>重排中</span>';
   setAiActions(false);
-  api('GET', '/api/ai/config').then(c => { state.ai.model = c.model; }).catch(() => {});
+  api('GET', '/api/ai/config').then(c => { if (state.ai.session === session) state.ai.model = c.model; }).catch(() => {});
   const es = new EventSource(`/api/ai/reformat?id=${enc(id)}`);
   state.ai.es = es;
   es.onmessage = ev => {
-    if (state.ai.id !== id) { es.close(); return; }
+    if (state.ai.session !== session || state.ai.id !== id) { es.close(); return; }
     let m;
     try { m = JSON.parse(ev.data); } catch { return; }
     if (m.type === 'start') {
@@ -693,10 +838,14 @@ function startReformat() {
       setAiStep(2, 'done'); setAiStep(3, 'done');
       $('#aiBar').style.width = '100%';
       $('#aiNote').textContent = '重排完成，已存入本地缓存';
-      setTimeout(() => { if (state.ai.id === id && !state.ai.generating) $('#aiProgress').hidden = true; }, 1100);
+      setTimeout(() => { if (state.ai.session === session && !state.ai.generating) $('#aiProgress').hidden = true; }, 1100);
       renderAiBadges();
-      applyFigures();
       setAiActions(true);
+      applyFigures().then(() => {
+        if (state.ai.session !== session) return;
+        if (state.ai.follow) scrollAiProgrammatically($('#aiScroll').scrollHeight);
+        state.ai.readyToSave = true;
+      }).catch(() => { if (state.ai.session === session) state.ai.readyToSave = true; });
       stopAiStream();
       toast(`AI 重排完成 · ${m.meta.chunks} 段已排版`);
     } else if (m.type === 'error') {
@@ -706,7 +855,7 @@ function startReformat() {
     }
   };
   es.onerror = () => {
-    if (state.ai.es === es && state.ai.generating) {
+    if (state.ai.session === session && state.ai.es === es && state.ai.generating) {
       stopAiStream();
       state.ai.generating = false;
       aiFail('与重排服务的连接中断，请重试');
@@ -734,9 +883,15 @@ function aiFail(message, code) {
 }
 
 function closeAi() {
+  saveAiProgress();
   stopAiStream();
+  state.ai.session++;
   state.ai.generating = false;
   state.ai.id = null;
+  state.ai.readyToSave = false;
+  state.ai.progressKey = null;
+  state.ai.userScroll = null;
+  state.ai.touchY = null;
   $('#aiModal').hidden = true;
   if ($('#pdfModal').hidden) document.body.style.overflow = '';
 }
@@ -744,9 +899,6 @@ function closeAi() {
 async function regenAi() {
   const id = state.ai.id;
   if (!id || state.ai.generating) return;
-  try { await api('DELETE', `/api/ai/cache?id=${enc(id)}`); } catch {}
-  delete state.aiCache[id];
-  render();
   startReformat();
 }
 
@@ -782,7 +934,7 @@ sup,sub{font-size:.7em}
 .katex-display{margin:1.1em 0;overflow-x:auto;overflow-y:hidden;padding:2px 0}
 .ai-figure{margin:1.4em 0;padding:14px 16px;border:1px solid rgba(14,124,134,.3);border-radius:12px;background:rgba(14,124,134,.06)}
 .fig-imgs{display:flex;flex-direction:column;gap:10px;margin-bottom:12px}
-.fig-imgs img{max-width:100%;border-radius:8px;background:#fff;padding:6px;border:1px solid rgba(90,70,30,.25)}
+.fig-imgs img{max-width:100%;height:auto;border-radius:8px;background:#fff;padding:6px;border:1px solid rgba(90,70,30,.25)}
 .ai-figure figcaption{font-family:-apple-system,"PingFang SC",sans-serif;font-weight:600;font-size:12.5px;color:#0e7c86;margin-bottom:6px}
 .fig-desc{font-family:-apple-system,"PingFang SC",sans-serif;font-size:13px;line-height:1.8;color:#6b5f45;margin:0 0 8px}
 .fig-src{font-family:Menlo,Consolas,monospace;font-size:11.5px;color:#9a6b1f;border-bottom:1px dashed rgba(154,107,31,.5)}
@@ -803,8 +955,9 @@ function downloadAiHtml() {
   toast('已导出可独立阅读的 HTML 文件');
 }
 
-async function openAiSettings(pending = false) {
-  state.ai.pendingConfig = pending;
+async function openAiSettings(pending = false, forAnalysis = false) {
+  state.ai.pendingConfig = pending && !forAnalysis;
+  state.analysis.pendingConfig = pending && forAnalysis;
   try {
     const c = await api('GET', '/api/ai/config');
     $('#aiTokenInput').value = '';
@@ -834,7 +987,11 @@ async function saveAiSettings() {
     $('#aiSetModal').hidden = true;
     toast(r.hasToken ? 'AI 设置已保存' : '已保存（仍无可用 token）', { type: r.hasToken ? 'success' : 'danger' });
     if (state.ai.pendingConfig && state.ai.id && !state.ai.generating) startReformat();
+    const analysisId = state.drawerId;
+    const retryAnalysis = state.analysis.pendingConfig && analysisId;
     state.ai.pendingConfig = false;
+    state.analysis.pendingConfig = false;
+    if (retryAnalysis) analyzeDocument(analysisId);
   } catch (err) { toast(err.message, { type: 'danger' }); }
 }
 
@@ -852,6 +1009,7 @@ async function uploadFiles(files) {
       render();
       toast(`已导入「${data.doc.title}」，可在详情中完善信息`);
       openDrawer(data.doc.id);
+      void analyzeDocument(data.doc.id, { automatic: true });
     } catch (err) {
       toast(err.message, { type: 'danger' });
     }
@@ -1091,9 +1249,11 @@ function bind() {
     if (act === 'close') { closeDrawer(); return; }
     if (!d) return;
     if (act === 'open-pdf') { openPdf(d); return; }
-    if (act === 'ai') { openAi(d); return; }
-    if (act === 'edit') { state.editing = true; renderDrawer(); return; }
-    if (act === 'edit-cancel') { state.editing = false; renderDrawer(); return; }
+    if (act === 'librarian') { analyzeDocument(d.id); return; }
+    if (act === 'analysis-retry') { analyzeDocument(d.id); return; }
+    if (act === 'analysis-config') { openAiSettings(true, true); return; }
+    if (act === 'reflow') { openAi(d, { reformat: true }); return; }
+    if (act === 'read-reflow') { openAi(d); return; }
     if (act === 'fav') { patchDoc(d.id, { favorite: !d.favorite }); renderDrawer(); return; }
     if (act === 'delete') { deleteDocs([d.id]); return; }
     const st = e.target.closest('[data-status-set]');
@@ -1106,28 +1266,6 @@ function bind() {
     }
     const tagDel = e.target.closest('[data-tag-del]');
     if (tagDel) { patchDoc(d.id, { tags: (d.tags || []).filter(t => t !== tagDel.dataset.tagDel) }); renderDrawer(); return; }
-    const efTopic = e.target.closest('[data-ef-topic]');
-    if (efTopic) { efTopic.classList.toggle('on'); return; }
-  });
-  drawer.addEventListener('submit', e => {
-    if (e.target.id !== 'editForm') return;
-    e.preventDefault();
-    const d = state.docs.find(x => x.id === state.drawerId);
-    if (!d) return;
-    const f = new FormData(e.target);
-    const topics = [...drawer.querySelectorAll('.ef-topic.on')].map(b => b.dataset.efTopic);
-    patchDoc(d.id, {
-      title: String(f.get('title')).trim() || d.title,
-      authors: String(f.get('authors')).split(/[,，]/).map(s => s.trim()).filter(Boolean),
-      year: f.get('year') ? +f.get('year') : null,
-      type: f.get('type'),
-      venue: String(f.get('venue')).trim(),
-      topics,
-      abstract: String(f.get('abstract')).trim(),
-    });
-    state.editing = false;
-    renderDrawer();
-    toast('文献信息已更新');
   });
 
   // PDF 阅读器
@@ -1151,16 +1289,45 @@ function bind() {
   $('#aiFontDown').addEventListener('click', () => setAiPrefs({ fs: Math.max(0, aiPrefs().fs - 1) }));
   $('#aiFontUp').addEventListener('click', () => setAiPrefs({ fs: Math.min(2, aiPrefs().fs + 1) }));
   $('#aiWidth').addEventListener('click', () => setAiPrefs({ wide: !aiPrefs().wide }));
-  $('#aiTheme').addEventListener('click', () => setAiPrefs({ paper: !aiPrefs().paper }));
-  $('#aiHeadHide').addEventListener('click', () => setAiPrefs({ headOff: true }));
-  $('#aiHeadShow').addEventListener('click', () => setAiPrefs({ headOff: false }));
+  $('#aiTheme').addEventListener('click', () => setAiPrefs({ dark: !aiPrefs().dark }));
+  $('#aiHeadHide').addEventListener('click', () => setAiHeadOff(true));
+  $('#aiHeadShow').addEventListener('click', () => setAiHeadOff(false));
   $('#aiFloatClose').addEventListener('click', closeAi);
+  $('#aiScroll').addEventListener('wheel', e => {
+    if ($('#aiModal').hidden || !e.deltaY) return;
+    noteAiUserScroll(e.deltaY);
+  }, { passive: true });
+  $('#aiScroll').addEventListener('touchstart', e => {
+    if (e.touches.length === 1) state.ai.touchY = e.touches[0].clientY;
+  }, { passive: true });
+  $('#aiScroll').addEventListener('touchmove', e => {
+    if (e.touches.length !== 1 || state.ai.touchY == null) return;
+    const y = e.touches[0].clientY;
+    const dy = state.ai.touchY - y;
+    state.ai.touchY = y;
+    if (dy) noteAiUserScroll(dy);
+  }, { passive: true });
+  $('#aiScroll').addEventListener('touchend', () => { state.ai.touchY = null; }, { passive: true });
+  $('#aiScroll').addEventListener('keydown', e => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const key = e.key;
+    if (!['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Home', 'End', ' '].includes(key)) return;
+    const dy = ['ArrowDown', 'PageDown', 'End'].includes(key) || (key === ' ' && !e.shiftKey) ? 1 : -1;
+    noteAiUserScroll(dy);
+  });
   $('#aiScroll').addEventListener('scroll', () => {
     const s = $('#aiScroll');
-    const max = s.scrollHeight - s.clientHeight;
-    $('#aiReadFill').style.width = (max > 0 ? Math.min(100, s.scrollTop / max * 100) : 0) + '%';
-    state.ai.follow = s.scrollTop + s.clientHeight >= s.scrollHeight - 140;
+    if (state.ai.programmaticTop != null && Math.abs(s.scrollTop - state.ai.programmaticTop) < 1) state.ai.programmaticTop = null;
+    updateAiProgressBar();
+    if (state.ai.readyToSave && state.ai.cached && !state.ai.generating) scheduleAiProgressSave();
+    const intent = state.ai.userScroll;
+    if (intent && performance.now() - intent.at < 700 && Math.abs(intent.dy) > 0.5) {
+      if (intent.dy > 0) setAiHeadOff(true);
+      else setAiHeadOff(false);
+    }
   });
+  window.addEventListener('pagehide', saveAiProgress);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) saveAiProgress(); });
   $('#aiState').addEventListener('click', e => {
     if (e.target.closest('#aiErrConfig')) openAiSettings(true);
     else if (e.target.closest('#aiErrRetry')) startReformat();
@@ -1170,8 +1337,8 @@ function bind() {
       if (d) openPdf(d);
     }
   });
-  $('#aiSetCancel').addEventListener('click', () => { $('#aiSetModal').hidden = true; state.ai.pendingConfig = false; });
-  $('#aiSetModal').addEventListener('click', e => { if (e.target === $('#aiSetModal')) { $('#aiSetModal').hidden = true; state.ai.pendingConfig = false; } });
+  $('#aiSetCancel').addEventListener('click', () => { $('#aiSetModal').hidden = true; state.ai.pendingConfig = false; state.analysis.pendingConfig = false; });
+  $('#aiSetModal').addEventListener('click', e => { if (e.target === $('#aiSetModal')) { $('#aiSetModal').hidden = true; state.ai.pendingConfig = false; state.analysis.pendingConfig = false; } });
   $('#aiSetSave').addEventListener('click', saveAiSettings);
   $('#aiSetModal').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') saveAiSettings(); });
 
@@ -1219,11 +1386,11 @@ function bind() {
     if (!e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'h'
       && !$('#aiModal').hidden && $('#aiSetModal').hidden
       && !/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement && document.activeElement.tagName) || '')) {
-      setAiPrefs({ headOff: !aiPrefs().headOff });
+      setAiHeadOff(!state.ai.headOff);
       return;
     }
     if (e.key === 'Escape') {
-      if (!$('#aiSetModal').hidden) { $('#aiSetModal').hidden = true; state.ai.pendingConfig = false; }
+      if (!$('#aiSetModal').hidden) { $('#aiSetModal').hidden = true; state.ai.pendingConfig = false; state.analysis.pendingConfig = false; }
       else if (!$('#aiModal').hidden) closeAi();
       else if (!$('#pdfModal').hidden) closePdf();
       else if (!$('#viewModal').hidden) $('#viewModal').hidden = true;

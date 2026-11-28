@@ -37,6 +37,12 @@ final class FintechLibraryUITests: XCTestCase {
         return element.exists && element.isHittable
     }
 
+    private func readerSwipe(up: Bool) {
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: up ? 0.82 : 0.25))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: up ? 0.18 : 0.75))
+        start.press(forDuration: 0.08, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0.3)
+    }
+
     private func paperCard(_ title: String) -> XCUIElement {
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
     }
@@ -66,6 +72,7 @@ final class FintechLibraryUITests: XCTestCase {
 
     func testBrowseSearchAndDetail() throws {
         XCTAssertTrue(app.navigationBars["书库"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["把值得反复阅读的研究，收进同一间书房。"].exists)
         shot("01-grid")
         tapTab("搜索")
         let search = app.searchFields.firstMatch
@@ -87,6 +94,9 @@ final class FintechLibraryUITests: XCTestCase {
         XCTAssertTrue(scrollTo(toolkitCard), "目标文献卡片应滚动可达")
         toolkitCard.tap()
         XCTAssertTrue(app.staticTexts["文献详情"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["AI图书管理员"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["AI重排"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["编辑"].exists)
         shot("04-detail")
         app.buttons["关闭"].tap()
         sleep(1)
@@ -102,6 +112,7 @@ final class FintechLibraryUITests: XCTestCase {
         sleep(1)
         paperCard("Cleaning Correlation Matrices").tap()
         XCTAssertTrue(app.staticTexts["文献详情"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["AI重排"].exists)
         let read = app.buttons["读重排版"].firstMatch
         XCTAssertTrue(read.waitForExistence(timeout: 5))
         read.tap()
@@ -110,6 +121,10 @@ final class FintechLibraryUITests: XCTestCase {
         shot("05-ai-cached")
         app.swipeUp()
         sleep(1)
+        XCTAssertTrue(app.buttons["展开顶栏"].waitForExistence(timeout: 3), "上滑应自动隐藏顶栏")
+        app.swipeDown()
+        sleep(1)
+        XCTAssertTrue(app.buttons["关闭阅读页"].waitForExistence(timeout: 3), "下滑应自动恢复顶栏")
         app.swipeUp()
         sleep(1)
         shot("05b-math")
@@ -121,9 +136,11 @@ final class FintechLibraryUITests: XCTestCase {
         let figLink = app.links["原文第 5 页 ↗"].firstMatch
         XCTAssertTrue(figLink.waitForExistence(timeout: 5), "figure original-page anchor should be injected")
         // WKWebView exposes off-screen DOM links as existing — scroll until truly on screen.
-        for _ in 0..<40 where !figLink.isHittable {
-            app.swipeUp()
-            sleep(1)
+        let targetY = app.frame.height * 0.45
+        for _ in 0..<80 where !figLink.isHittable {
+            let frame = figLink.frame
+            readerSwipe(up: frame.isNull || frame.midY >= targetY)
+            usleep(450_000)
         }
         XCTAssertTrue(figLink.isHittable, "figure link should be scrolled into view before tap")
         shot("05d-fig")
@@ -133,6 +150,8 @@ final class FintechLibraryUITests: XCTestCase {
         sleep(1)
         shot("05e-fig-link-pdf")
         app.buttons["关闭 PDF 阅读"].tap()
+        sleep(1)
+        if app.buttons["展开顶栏"].exists { app.buttons["展开顶栏"].tap() }
         sleep(1)
         if isCompact {
             app.buttons["更多阅读操作"].firstMatch.tap()
@@ -145,10 +164,18 @@ final class FintechLibraryUITests: XCTestCase {
         XCTAssertTrue(app.buttons["展开顶栏"].waitForExistence(timeout: 5))
         app.buttons["展开顶栏"].tap()
         sleep(1)
-        app.buttons["纸面"].tap()
-        sleep(1)
-        shot("07-ai-paper")
-        app.buttons["纸面"].tap()
+        let themeToggle = app.buttons["readerThemeToggle"]
+        XCTAssertTrue(themeToggle.waitForExistence(timeout: 5))
+        let initialThemeLabel = themeToggle.label
+        themeToggle.tap()
+        let themeChanged = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label != %@", initialThemeLabel),
+            object: themeToggle
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [themeChanged], timeout: 5), .completed,
+                       "阅读器明暗切换应即时更新")
+        shot("07-ai-theme")
+        themeToggle.tap()
         app.buttons["PDF 原文"].tap()
         XCTAssertTrue(app.staticTexts["PDF 原文 · 6 页"].waitForExistence(timeout: 8))
         sleep(2)
@@ -204,6 +231,48 @@ final class FintechLibraryUITests: XCTestCase {
         sleep(1)
     }
 
+    func testReaderRestoresProgress() throws {
+        XCTAssertTrue(app.navigationBars["书库"].waitForExistence(timeout: 10))
+        tapTab("搜索")
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 10))
+        search.tap()
+        search.typeText("correlation")
+        sleep(1)
+        paperCard("Cleaning Correlation Matrices").tap()
+        XCTAssertTrue(app.staticTexts["文献详情"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["AI重排"].exists)
+        let read = app.buttons["读重排版"].firstMatch
+        XCTAssertTrue(read.waitForExistence(timeout: 5))
+        read.tap()
+        XCTAssertTrue(app.staticTexts["已缓存 · 零 token"].waitForExistence(timeout: 10))
+        sleep(2)
+
+        let figLink = app.links["原文第 5 页 ↗"].firstMatch
+        XCTAssertTrue(figLink.waitForExistence(timeout: 5))
+        for _ in 0..<6 {
+            readerSwipe(up: true)
+            usleep(600_000)
+        }
+        readerSwipe(up: false)
+        usleep(700_000)
+        XCTAssertTrue(app.buttons["关闭阅读页"].waitForExistence(timeout: 3))
+        let savedY = figLink.frame.midY
+        app.buttons["关闭阅读页"].tap()
+        sleep(1)
+
+        paperCard("Cleaning Correlation Matrices").tap()
+        XCTAssertTrue(app.staticTexts["文献详情"].waitForExistence(timeout: 5))
+        let reopenedRead = app.buttons["读重排版"].firstMatch
+        XCTAssertTrue(reopenedRead.waitForExistence(timeout: 5))
+        reopenedRead.tap()
+        XCTAssertTrue(app.staticTexts["已缓存 · 零 token"].waitForExistence(timeout: 10))
+        sleep(2)
+        XCTAssertEqual(figLink.frame.midY, savedY, accuracy: app.frame.height * 0.08,
+                       "重新打开应恢复到上次阅读位置")
+        app.buttons["关闭阅读页"].tap()
+    }
+
     func testBulkDeleteUndoAndSavedView() throws {
         XCTAssertTrue(app.navigationBars["书库"].waitForExistence(timeout: 10))
         app.buttons["批量选择"].tap()
@@ -225,6 +294,7 @@ final class FintechLibraryUITests: XCTestCase {
         // 浏览 Tab：筛选面板可用（原保存视图功能已移除）
         sleep(1)
         tapTab("浏览")
+        XCTAssertFalse(app.staticTexts["依次选择体裁、研究主题与标签，匹配的论文会出现在下方。"].exists)
         XCTAssertTrue(app.staticTexts["体裁"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["体例"].exists)
         XCTAssertFalse(app.staticTexts["阅读进度"].exists)

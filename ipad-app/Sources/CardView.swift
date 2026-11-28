@@ -4,18 +4,17 @@ struct TypeBadge: View {
     let type: String
     var body: some View {
         Text(DocType(rawValue: type)?.label ?? type)
-            .font(.system(size: 10.5, weight: .semibold))
-            .foregroundStyle(Ink.inkDim)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 3)
-            .background(Ink.bg3, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Ink.line, lineWidth: 1))
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(Ink.gold)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(Ink.goldSoft, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
     }
 }
 
 struct Stars: View {
     let rating: Int
-    var size: CGFloat = 10
+    var size: CGFloat = 11
     var body: some View {
         HStack(spacing: 2) {
             ForEach(1...5, id: \.self) { i in
@@ -24,6 +23,7 @@ struct Stars: View {
                     .foregroundStyle(i <= rating ? Ink.gold : Ink.faint.opacity(0.55))
             }
         }
+        .accessibilityLabel("评分 \(rating) 星")
     }
 }
 
@@ -34,7 +34,7 @@ struct StatusDot: View {
         HStack(spacing: 5) {
             Circle().fill(s.color).frame(width: 6, height: 6)
             Text(s.label)
-                .font(.system(size: 11, weight: .medium))
+                .font(.caption2.weight(.medium))
                 .foregroundStyle(Ink.muted)
         }
     }
@@ -44,11 +44,11 @@ struct TagChip: View {
     let text: String
     var body: some View {
         Text(text)
-            .font(.system(size: 10.5, weight: .medium))
+            .font(.caption2.weight(.medium))
             .foregroundStyle(Ink.muted)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 3)
-            .background(Ink.bg1, in: Capsule())
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(Ink.bg2, in: Capsule())
             .overlay(Capsule().strokeBorder(Ink.line, lineWidth: 1))
             .lineLimit(1)
     }
@@ -59,17 +59,41 @@ struct SelectionRing: View {
     var body: some View {
         ZStack {
             if selected {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(Ink.gold, lineWidth: 1.5)
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .strokeBorder(Ink.gold, lineWidth: 2)
                 Image(systemName: "checkmark.circle.fill")
-                    .font(.system(size: 20))
+                    .font(.title3)
                     .foregroundStyle(Ink.gold)
-                    .background(Circle().fill(Ink.bg0).padding(2))
-                    .padding(8)
+                    .background(Circle().fill(Ink.bg1).padding(2))
+                    .padding(10)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
             }
         }
         .allowsHitTesting(false)
+    }
+}
+
+struct PaperCover: View {
+    let doc: Doc
+    var body: some View {
+        ZStack(alignment: .bottomLeading) {
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(doc.topicColor.opacity(0.12))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(doc.topicColor.opacity(0.28), lineWidth: 1))
+            VStack(alignment: .leading, spacing: 5) {
+                Image(systemName: DocType(rawValue: doc.type)?.icon ?? "doc.text")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(doc.topicColor)
+                RoundedRectangle(cornerRadius: 1)
+                    .fill(doc.topicColor.opacity(0.35))
+                    .frame(width: 21, height: 2)
+                RoundedRectangle(cornerRadius: 1)
+                    .fill(doc.topicColor.opacity(0.2))
+                    .frame(width: 15, height: 2)
+            }
+            .padding(8)
+        }
+        .frame(width: 44, height: 58)
     }
 }
 
@@ -78,65 +102,82 @@ struct CardView: View {
     let selecting: Bool
     let selected: Bool
     let cached: Bool
+    @Environment(\.horizontalSizeClass) private var hSize
+
+    private var compact: Bool { hSize == .compact }
+    private var excerpt: String { doc.abstractZh ?? doc.abstract }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            HStack(spacing: 7) {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
                 TypeBadge(type: doc.type)
                 if let year = doc.year {
                     Text(String(year))
-                        .font(.system(size: 11, weight: .medium).monospacedDigit())
+                        .font(.caption.weight(.medium).monospacedDigit())
                         .foregroundStyle(Ink.faint)
                 }
-                Spacer()
+                Spacer(minLength: 4)
                 if cached {
                     Image(systemName: "sparkles")
-                        .font(.system(size: 12))
+                        .font(.caption)
                         .foregroundStyle(Ink.cyan)
                         .accessibilityLabel("已有重排缓存")
                 }
                 if doc.favorite {
                     Image(systemName: "star.fill")
-                        .font(.system(size: 12))
+                        .font(.caption)
                         .foregroundStyle(Ink.gold)
+                        .accessibilityLabel("已收藏")
                 }
             }
-            Text(doc.title)
-                .font(Serif.font(16.5, weight: .semibold))
-                .foregroundStyle(Ink.ink)
-                .lineLimit(3)
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
+            HStack(alignment: .top, spacing: 11) {
+                PaperCover(doc: doc)
+                Text(doc.title)
+                    .font(Serif.font(compact ? 17 : 18, weight: .semibold))
+                    .foregroundStyle(Ink.ink)
+                    .lineLimit(compact ? 4 : 3)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             Text(doc.authorLine.isEmpty ? "未知作者" : doc.authorLine)
-                .font(.system(size: 12))
+                .font(.subheadline)
                 .foregroundStyle(Ink.muted)
                 .lineLimit(1)
+            if !compact && !excerpt.isEmpty {
+                Text(excerpt)
+                    .font(.caption)
+                    .foregroundStyle(Ink.inkDim)
+                    .lineLimit(3)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if !doc.tags.isEmpty {
                 HStack(spacing: 5) {
-                    ForEach(doc.tags.prefix(3), id: \.self) { TagChip(text: $0) }
+                    ForEach(doc.tags.prefix(compact ? 2 : 3), id: \.self) { TagChip(text: $0) }
                 }
             }
-            Spacer(minLength: 2)
-            HStack {
+            Spacer(minLength: 4)
+            HStack(spacing: 8) {
                 StatusDot(status: doc.status)
                 Spacer()
-                Stars(rating: doc.rating)
-                Text("\(doc.pages)p")
-                    .font(.system(size: 11).monospacedDigit())
+                if doc.rating > 0 { Stars(rating: doc.rating) }
+                Text("\(doc.pages) 页")
+                    .font(.caption2.monospacedDigit())
                     .foregroundStyle(Ink.faint)
             }
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, minHeight: 196, alignment: .topLeading)
+        .padding(16)
+        .frame(maxWidth: .infinity, minHeight: compact ? 218 : 252, alignment: .topLeading)
         .cardSurface()
         .overlay(alignment: .leading) {
-            UnevenRoundedRectangle(topLeadingRadius: 12, bottomLeadingRadius: 12)
+            UnevenRoundedRectangle(topLeadingRadius: 16, bottomLeadingRadius: 16)
                 .fill(doc.topicColor)
                 .frame(width: 3)
         }
         .overlay(SelectionRing(selected: selecting && selected))
-        .shadow(color: Ink.shadow.opacity(0.4), radius: 12, y: 6)
+        .shadow(color: Ink.shadow.opacity(0.45), radius: 12, y: 5)
         .opacity(selecting && !selected ? 0.72 : 1)
+        .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 }
 
@@ -145,58 +186,59 @@ struct RowView: View {
     let selecting: Bool
     let selected: Bool
     let cached: Bool
+    @Environment(\.horizontalSizeClass) private var hSize
+
+    private var compact: Bool { hSize == .compact }
 
     var body: some View {
         HStack(spacing: 12) {
-            UnevenRoundedRectangle(topLeadingRadius: 8, bottomLeadingRadius: 8)
-                .fill(doc.topicColor)
-                .frame(width: 3, height: 44)
-            VStack(alignment: .leading, spacing: 4) {
+            PaperCover(doc: doc)
+                .frame(width: 34, height: 46)
+            VStack(alignment: .leading, spacing: 5) {
                 Text(doc.title)
                     .font(Serif.font(15, weight: .semibold))
                     .foregroundStyle(Ink.ink)
-                    .lineLimit(1)
+                    .lineLimit(compact ? 2 : 1)
                 HStack(spacing: 8) {
                     Text(doc.authorLine.isEmpty ? "未知作者" : doc.authorLine)
-                        .font(.system(size: 11.5))
+                        .font(.caption)
                         .foregroundStyle(Ink.muted)
                         .lineLimit(1)
                     if let year = doc.year {
                         Text(String(year))
-                            .font(.system(size: 11.5).monospacedDigit())
+                            .font(.caption.monospacedDigit())
                             .foregroundStyle(Ink.faint)
                     }
                 }
             }
-            Spacer()
-            if cached {
-                Image(systemName: "sparkles")
-                    .font(.system(size: 12))
-                    .foregroundStyle(Ink.cyan)
+            Spacer(minLength: 8)
+            if !compact {
+                if cached {
+                    Image(systemName: "sparkles")
+                        .font(.caption)
+                        .foregroundStyle(Ink.cyan)
+                }
+                if doc.favorite {
+                    Image(systemName: "star.fill")
+                        .font(.caption)
+                        .foregroundStyle(Ink.gold)
+                }
+                if doc.rating > 0 { Stars(rating: doc.rating) }
             }
-            if doc.favorite {
-                Image(systemName: "star.fill")
-                    .font(.system(size: 12))
-                    .foregroundStyle(Ink.gold)
-            }
-            Stars(rating: doc.rating)
             StatusDot(status: doc.status)
-            Text("\(doc.pages)p")
-                .font(.system(size: 11.5).monospacedDigit())
-                .foregroundStyle(Ink.faint)
-                .frame(width: 42, alignment: .trailing)
             if selecting {
                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 18))
+                    .font(.title3)
                     .foregroundStyle(selected ? Ink.gold : Ink.faint)
             }
         }
-        .padding(.vertical, 10)
-        .padding(.horizontal, 12)
-        .background(Ink.bg2, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .padding(.vertical, 12)
+        .padding(.horizontal, 14)
+        .background(Ink.bg1, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(selecting && selected ? Ink.gold : Ink.line, lineWidth: selecting && selected ? 1.5 : 1)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(selecting && selected ? Ink.gold : Ink.line, lineWidth: selecting && selected ? 2 : 1)
         )
+        .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 }

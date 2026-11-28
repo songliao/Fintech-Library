@@ -4,8 +4,31 @@ import UniformTypeIdentifiers
 struct DetailTarget: Identifiable, Hashable { var id: String }
 struct EditTarget: Identifiable, Hashable { var id: String }
 
+private enum AppSection: String, CaseIterable, Identifiable {
+    case library, browse, search, settings
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .library: return "书库"
+        case .browse: return "浏览"
+        case .search: return "搜索"
+        case .settings: return "设置"
+        }
+    }
+    var icon: String {
+        switch self {
+        case .library: return "books.vertical.fill"
+        case .browse: return "rectangle.grid.2x2"
+        case .search: return "magnifyingglass"
+        case .settings: return "gearshape"
+        }
+    }
+}
+
 struct LibraryView: View {
     @Environment(LibraryStore.self) private var store
+    @Environment(\.horizontalSizeClass) private var hSize
+    @State private var section: AppSection = .library
     @State private var detailTarget: DetailTarget?
     @State private var editTarget: EditTarget?
     @State private var pdfTarget: PDFTarget?
@@ -14,108 +37,284 @@ struct LibraryView: View {
 
     var body: some View {
         @Bindable var store = store
-        tabRoot
-        .sheet(item: $detailTarget) { target in
-            DetailView(
-                id: target.id,
-                onPDF: { id, page in openPDF(id, page: page) },
-                onAI: { id in openAI(id) },
-                onEdit: { id in editTarget = EditTarget(id: id) }
-            )
-        }
-        .sheet(item: $editTarget) { target in
-            EditDocView(id: target.id)
-        }
-        .fullScreenCover(item: $pdfTarget) { target in
-            PDFReaderView(target: target)
-        }
-        .fullScreenCover(item: $aiTarget) { target in
-            AIReaderView(id: target.id)
-        }
-        .fileImporter(
-            isPresented: $showImporter,
-            allowedContentTypes: [.pdf],
-            allowsMultipleSelection: true
-        ) { result in
-            if case .success(let urls) = result { store.importPDFs(urls) }
-        }
+        root
+            .sheet(item: $detailTarget) { target in
+                DetailView(
+                    id: target.id,
+                    onPDF: { id, page in openPDF(id, page: page) },
+                    onAI: { id in openAI(id) },
+                    onEdit: { id in editTarget = EditTarget(id: id) }
+                )
+            }
+            .sheet(item: $editTarget) { target in
+                EditDocView(id: target.id)
+            }
+            .fullScreenCover(item: $pdfTarget) { target in
+                PDFReaderView(target: target)
+            }
+            .fullScreenCover(item: $aiTarget) { target in
+                AIReaderView(id: target.id)
+            }
+            .fileImporter(
+                isPresented: $showImporter,
+                allowedContentTypes: [.pdf],
+                allowsMultipleSelection: true
+            ) { result in
+                if case .success(let urls) = result { store.importPDFs(urls) }
+            }
     }
 
-    /// Toast 挂在各自 Tab 的栈内，落在液态玻璃 Tab 上方
-    private func withToasts(_ v: some View) -> some View {
-        v.overlay(alignment: .bottom) {
-            ToastStack(toasts: store.toasts)
-                .animation(.spring(duration: 0.35), value: store.toasts.map(\.id))
-        }
-    }
-
-    /// 液态玻璃 Tab（iOS 26 原生材质）：书库 / 浏览 / 搜索 / 设置
     @ViewBuilder
-    private var tabRoot: some View {
-        if #available(iOS 18.0, *) {
-            TabView {
-                Tab("书库", systemImage: "books.vertical.fill") { libraryTab }
-                Tab("浏览", systemImage: "slider.horizontal.3") { filtersTab }
-                Tab("设置", systemImage: "gearshape") { settingsTab }
-                Tab("搜索", systemImage: "magnifyingglass", role: .search) { searchTab }
-            }
+    private var root: some View {
+        if hSize == .regular {
+            iPadRoot
         } else {
-            TabView {
-                libraryTab.tabItem { Label("书库", systemImage: "books.vertical.fill") }
-                filtersTab.tabItem { Label("浏览", systemImage: "slider.horizontal.3") }
-                settingsTab.tabItem { Label("设置", systemImage: "gearshape") }
-                searchTab.tabItem { Label("搜索", systemImage: "magnifyingglass") }
+            phoneRoot
+        }
+    }
+
+    private var phoneRoot: some View {
+        TabView {
+            libraryTab.tabItem { Label("书库", systemImage: "books.vertical.fill") }
+            browseTab.tabItem { Label("浏览", systemImage: "rectangle.grid.2x2") }
+            searchTab.tabItem { Label("搜索", systemImage: "magnifyingglass") }
+            settingsTab.tabItem { Label("设置", systemImage: "gearshape") }
+        }
+        .tint(Ink.gold)
+    }
+
+    private var iPadRoot: some View {
+        NavigationSplitView {
+            sidebar
+                .navigationSplitViewColumnWidth(min: 220, ideal: Design.sidebarWidth, max: 290)
+                .background(Ink.bg1)
+        } detail: {
+            detail
+        }
+        .navigationSplitViewStyle(.balanced)
+    }
+
+    private var sidebar: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                VStack(alignment: .leading, spacing: 7) {
+                    Image(systemName: "books.vertical.fill")
+                        .font(.title2)
+                        .foregroundStyle(Ink.gold)
+                        .frame(width: 46, height: 46)
+                        .background(Ink.goldSoft, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    Text("Scholar Hacker")
+                        .font(.headline)
+                        .fontDesign(.serif)
+                        .foregroundStyle(Ink.ink)
+                    Text("学术研究图书馆")
+                        .font(.caption)
+                        .foregroundStyle(Ink.muted)
+                }
+                VStack(spacing: 6) {
+                    ForEach(AppSection.allCases) { item in
+                        Button {
+                            section = item
+                        } label: {
+                            HStack(spacing: 11) {
+                                Image(systemName: item.icon)
+                                    .font(.body.weight(.medium))
+                                    .foregroundStyle(section == item ? Ink.gold : Ink.muted)
+                                    .frame(width: 24)
+                                Text(item.title)
+                                    .font(.body.weight(section == item ? .semibold : .medium))
+                                    .foregroundStyle(section == item ? Ink.ink : Ink.inkDim)
+                                Spacer()
+                                if item == .library {
+                                    Text("\(store.data.order.count)")
+                                        .font(.caption.weight(.bold).monospacedDigit())
+                                        .foregroundStyle(Ink.faint)
+                                }
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.horizontal, 12)
+                            .frame(height: 44)
+                            .contentShape(Rectangle())
+                            .background(section == item ? Ink.goldSoft : Color.clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(section == item ? Ink.gold.opacity(0.3) : Color.clear, lineWidth: 1))
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel(item.title)
+                        .accessibilityAddTraits(section == item ? .isSelected : [])
+                    }
+                }
+                VStack(alignment: .leading, spacing: 5) {
+                    Rectangle().fill(Ink.line).frame(height: 1)
+                    Label(store.isICloudRoot ? "iCloud Drive 已连接" : "存储于本机", systemImage: store.isICloudRoot ? "icloud" : "internaldrive")
+                        .font(.caption)
+                        .foregroundStyle(Ink.muted)
+                    Text("\(store.data.order.count) 篇文献 · \(fmtBytes(store.totalBytes))")
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(Ink.faint)
+                }
             }
+            .padding(16)
+        }
+        .scrollIndicators(.hidden)
+    }
+
+    @ViewBuilder
+    private var detail: some View {
+        switch section {
+        case .library:
+            withToasts(
+                NavigationStack {
+                    LibraryHomeView(
+                        onOpenDetail: { detailTarget = DetailTarget(id: $0) },
+                        onOpenPDF: { id, page in pdfTarget = PDFTarget(id: id, page: page) },
+                        onOpenAI: { aiTarget = AITarget(id: $0) },
+                        onImport: { showImporter = true }
+                    )
+                    .navigationTitle("书库")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar { libraryToolbar }
+                }
+            )
+        case .browse:
+            withToasts(
+                NavigationStack {
+                    BrowseView(
+                        onOpenDetail: { detailTarget = DetailTarget(id: $0) },
+                        onOpenPDF: { id, page in pdfTarget = PDFTarget(id: id, page: page) },
+                        onOpenAI: { aiTarget = AITarget(id: $0) }
+                    )
+                    .navigationTitle("浏览")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar { browseToolbar }
+                }
+            )
+        case .search:
+            withToasts(
+                NavigationStack {
+                    SearchResultsView(
+                        onOpenDetail: { detailTarget = DetailTarget(id: $0) },
+                        onOpenPDF: { id, page in pdfTarget = PDFTarget(id: id, page: page) },
+                        onOpenAI: { aiTarget = AITarget(id: $0) }
+                    )
+                    .navigationTitle("搜索")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .searchable(
+                        text: Binding(get: { store.query }, set: { store.query = $0 }),
+                        placement: .navigationBarDrawer(displayMode: .always),
+                        prompt: "标题、作者、主题、标签"
+                    )
+                }
+            )
+        case .settings:
+            NavigationStack { SettingsView(showsDone: false) }
         }
     }
 
     private var libraryTab: some View {
         withToasts(
             NavigationStack {
-                content
-                    .background(Ink.bg0)
-                    .navigationTitle("学术骇客")
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar { toolbarContent }
+                LibraryHomeView(
+                    onOpenDetail: { detailTarget = DetailTarget(id: $0) },
+                    onOpenPDF: { id, page in pdfTarget = PDFTarget(id: id, page: page) },
+                    onOpenAI: { aiTarget = AITarget(id: $0) },
+                    onImport: { showImporter = true }
+                )
+                .navigationTitle("书库")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { libraryToolbar }
             }
         )
     }
 
-    private var filtersTab: some View {
+    private var browseTab: some View {
         withToasts(
             NavigationStack {
-                SidebarView()
-                    .background(Ink.bg0)
-                    .navigationTitle("浏览")
-                    .navigationBarTitleDisplayMode(.inline)
+                BrowseView(
+                    onOpenDetail: { detailTarget = DetailTarget(id: $0) },
+                    onOpenPDF: { id, page in pdfTarget = PDFTarget(id: id, page: page) },
+                    onOpenAI: { aiTarget = AITarget(id: $0) }
+                )
+                .navigationTitle("浏览")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { browseToolbar }
             }
         )
-    }
-
-    private var settingsTab: some View {
-        NavigationStack {
-            SettingsView(showsDone: false)
-        }
     }
 
     private var searchTab: some View {
         withToasts(
             NavigationStack {
-                content
-                    .background(Ink.bg0)
-                    .navigationTitle("搜索")
-                    .navigationBarTitleDisplayMode(.inline)
-                    .searchable(
-                        text: searchBinding,
-                        placement: .navigationBarDrawer(displayMode: .always),
-                        prompt: "搜索标题、作者、标签、摘要"
-                    )
+                SearchResultsView(
+                    onOpenDetail: { detailTarget = DetailTarget(id: $0) },
+                    onOpenPDF: { id, page in pdfTarget = PDFTarget(id: id, page: page) },
+                    onOpenAI: { aiTarget = AITarget(id: $0) }
+                )
+                .navigationTitle("搜索")
+                .navigationBarTitleDisplayMode(.inline)
+                .searchable(
+                    text: Binding(get: { store.query }, set: { store.query = $0 }),
+                    placement: .navigationBarDrawer(displayMode: .always),
+                    prompt: "标题、作者、主题、标签"
+                )
             }
         )
     }
 
-    private var searchBinding: Binding<String> {
-        Binding(get: { store.query }, set: { store.query = $0 })
+    private var settingsTab: some View {
+        NavigationStack { SettingsView(showsDone: false) }
+    }
+
+    private func withToasts(_ view: some View) -> some View {
+        view.overlay(alignment: .bottom) {
+            ToastStack(toasts: store.toasts)
+                .animation(.spring(duration: 0.35), value: store.toasts.map(\.id))
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var libraryToolbar: some ToolbarContent {
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            Menu {
+                Picker("排序", selection: Binding(get: { store.sort }, set: { store.sort = $0 })) {
+                    ForEach(SortKey.allCases) { key in Text(key.label).tag(key) }
+                }
+            } label: {
+                Image(systemName: "arrow.up.arrow.down")
+            }
+            .accessibilityLabel("排序方式")
+            Button {
+                store.layout = store.layout == "grid" ? "list" : "grid"
+            } label: {
+                Image(systemName: store.layout == "grid" ? "list.bullet" : "square.grid.2x2")
+            }
+            .accessibilityLabel(store.layout == "grid" ? "切换列表视图" : "切换卡片视图")
+            Button {
+                store.selecting.toggle()
+                if !store.selecting { store.selection = [] }
+            } label: {
+                Image(systemName: store.selecting ? "checkmark.circle.fill" : "checkmark.circle")
+            }
+            .accessibilityLabel("批量选择")
+            Button { showImporter = true } label: { Image(systemName: "plus") }
+                .accessibilityLabel("导入 PDF")
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var browseToolbar: some ToolbarContent {
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            Menu {
+                Picker("排序", selection: Binding(get: { store.sort }, set: { store.sort = $0 })) {
+                    ForEach(SortKey.allCases) { key in Text(key.label).tag(key) }
+                }
+            } label: {
+                Image(systemName: "arrow.up.arrow.down")
+            }
+            .accessibilityLabel("浏览结果排序")
+            if store.hasBrowseFilter {
+                Button { store.clearBrowseFilters() } label: { Label("清除筛选", systemImage: "xmark.circle") }
+            }
+        }
     }
 
     private func openPDF(_ id: String, page: Int = 1) {
@@ -132,242 +331,5 @@ struct LibraryView: View {
             try? await Task.sleep(nanoseconds: 380_000_000)
             aiTarget = AITarget(id: id)
         }
-    }
-
-    // MARK: - 工具栏
-
-    @ToolbarContentBuilder
-    private var toolbarContent: some ToolbarContent {
-        ToolbarItemGroup(placement: .topBarTrailing) {
-            Menu {
-                Picker("排序", selection: Binding(
-                    get: { store.sort },
-                    set: { store.sort = $0 }
-                )) {
-                    ForEach(SortKey.allCases) { key in
-                        Text(key.label).tag(key)
-                    }
-                }
-            } label: {
-                Image(systemName: "arrow.up.arrow.down")
-            }
-            .accessibilityLabel("排序方式")
-
-            Button {
-                store.layout = store.layout == "grid" ? "list" : "grid"
-                            } label: {
-                Image(systemName: store.layout == "grid" ? "list.bullet" : "square.grid.2x2")
-            }
-            .accessibilityLabel(store.layout == "grid" ? "切换列表视图" : "切换卡片视图")
-
-            Button {
-                store.selecting.toggle()
-                if !store.selecting { store.selection = [] }
-            } label: {
-                Image(systemName: store.selecting ? "checkmark.circle.fill" : "checkmark.circle")
-            }
-            .accessibilityLabel("批量选择")
-
-            Button {
-                showImporter = true
-            } label: {
-                Image(systemName: "plus")
-            }
-            .accessibilityLabel("导入 PDF")
-        }
-    }
-
-    // MARK: - 内容
-
-    private var content: some View {
-        VStack(spacing: 0) {
-            chipsBar
-            Divider().overlay(Ink.line)
-            if store.filtered.isEmpty {
-                emptyState
-            } else if store.layout == "grid" {
-                grid
-            } else {
-                list
-            }
-            if store.selecting { bulkBar }
-        }
-    }
-
-    private var chipsBar: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    chip(label: "全部类型", active: store.type == "all") { store.type = "all" }
-                    ForEach(DocType.allCases) { t in
-                        chip(label: t.label, active: store.type == t.rawValue) {
-                            store.type = t.rawValue;                         }
-                    }
-                    if store.hasActiveFilter {
-                        Button {
-                            store.clearFilters()
-                        } label: {
-                            Label("清除筛选", systemImage: "xmark.circle")
-                                .font(.system(size: 12.5, weight: .medium))
-                                .foregroundStyle(Ink.muted)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(.horizontal, 16)
-            }
-            let docs = store.filtered
-            Text("\(docs.count) 篇文献 · 共 \(docs.reduce(0) { $0 + $1.pages }) 页")
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(Ink.muted)
-                .padding(.horizontal, 16)
-        }
-        .padding(.vertical, 10)
-        .background(Ink.bg1)
-    }
-
-    private func chip(label: String, active: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(label)
-                .font(.system(size: 12.5, weight: active ? .semibold : .medium))
-                .foregroundStyle(active ? Ink.gold : Ink.inkDim)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .background(active ? Ink.goldSoft : Ink.bg3, in: Capsule())
-                .overlay(Capsule().strokeBorder(active ? Ink.gold.opacity(0.45) : Ink.line, lineWidth: 1))
-        }
-        .buttonStyle(.plain)
-    }
-
-    private var grid: some View {
-        ScrollView {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 265), spacing: 14)], spacing: 14) {
-                ForEach(store.filtered) { doc in
-                    CardView(
-                        doc: doc,
-                        selecting: store.selecting,
-                        selected: store.selection.contains(doc.id),
-                        cached: store.aiMeta[doc.id] != nil
-                    )
-                    .contentShape(Rectangle())
-                    .onTapGesture { tap(doc) }
-                    .contextMenu { cardMenu(doc) }
-                }
-            }
-            .padding(16)
-        }
-        .scrollIndicators(.visible)
-    }
-
-    private var list: some View {
-        List {
-            ForEach(store.filtered) { doc in
-                RowView(
-                    doc: doc,
-                    selecting: store.selecting,
-                    selected: store.selection.contains(doc.id),
-                    cached: store.aiMeta[doc.id] != nil
-                )
-                .contentShape(Rectangle())
-                .onTapGesture { tap(doc) }
-                .contextMenu { cardMenu(doc) }
-                .listRowBackground(Ink.bg1)
-                .listRowSeparatorTint(Ink.line)
-                .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
-            }
-            .onMove { from, to in
-                guard store.sort == .manual else { return }
-                store.moveFiltered(from: from, to: to, in: store.filtered.map(\.id))
-            }
-        }
-        .listStyle(.plain)
-        .scrollContentBackground(.hidden)
-        .background(Ink.bg0)
-        .environment(\.editMode, .constant(store.sort == .manual && !store.selecting ? .active : .inactive))
-    }
-
-    private func tap(_ doc: Doc) {
-        if store.selecting {
-            if store.selection.contains(doc.id) { store.selection.remove(doc.id) }
-            else { store.selection.insert(doc.id) }
-        } else {
-            detailTarget = DetailTarget(id: doc.id)
-        }
-    }
-
-    @ViewBuilder
-    private func cardMenu(_ doc: Doc) -> some View {
-        Button { pdfTarget = PDFTarget(id: doc.id) } label: { Label("阅读 PDF", systemImage: "doc.richtext") }
-        if store.aiMeta[doc.id] != nil {
-            Button { aiTarget = AITarget(id: doc.id) } label: { Label("读重排版", systemImage: "sparkles") }
-        } else {
-            Button { aiTarget = AITarget(id: doc.id) } label: { Label("AI 重排", systemImage: "sparkles") }
-        }
-        Divider()
-        Button {
-            store.update(doc.id) { $0.status = $0.status == "read" ? "unread" : "read" }
-        } label: {
-            Label(doc.status == "read" ? "标记待读" : "标记已读", systemImage: "checkmark.circle")
-        }
-        Button {
-            store.update(doc.id) { $0.favorite.toggle() }
-        } label: {
-            Label(doc.favorite ? "取消收藏" : "收藏", systemImage: doc.favorite ? "star.slash" : "star")
-        }
-        Divider()
-        Button(role: .destructive) {
-            store.delete([doc.id])
-        } label: { Label("删除", systemImage: "trash") }
-    }
-
-    private var bulkBar: some View {
-        HStack(spacing: 12) {
-            Text("\(store.selection.count) 项已选")
-                .font(.system(size: 13.5, weight: .semibold))
-                .foregroundStyle(Ink.ink)
-            Button(store.selection.count == store.filtered.count ? "清空" : "全选") {
-                if store.selection.count == store.filtered.count { store.selection = [] }
-                else { store.selection = Set(store.filtered.map(\.id)) }
-            }
-            .font(.system(size: 13, weight: .medium))
-            .foregroundStyle(Ink.cyan)
-            Spacer()
-            Button("标记已读") { store.bulkSet(status: "read") }
-                .buttonStyle(QuietButtonStyle())
-                .disabled(store.selection.isEmpty)
-            Button("收藏") { store.bulkSet(favorite: true) }
-                .buttonStyle(QuietButtonStyle())
-                .disabled(store.selection.isEmpty)
-            Button("删除") { store.delete(Array(store.selection)) }
-                .buttonStyle(QuietButtonStyle(tint: Ink.red))
-                .disabled(store.selection.isEmpty)
-            Button("完成") { store.selecting = false; store.selection = [] }
-                .buttonStyle(GoldButtonStyle())
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .background(Ink.bg2)
-        .overlay(alignment: .top) { Rectangle().fill(Ink.line).frame(height: 1) }
-    }
-
-    private var emptyState: some View {
-        VStack(spacing: 14) {
-            Spacer()
-            Image(systemName: "books.vertical")
-                .font(.system(size: 40, weight: .light))
-                .foregroundStyle(Ink.faint)
-            Text(store.data.order.isEmpty ? "书房还是空的" : "没有匹配的文献")
-                .font(Serif.font(19, weight: .semibold))
-                .foregroundStyle(Ink.inkDim)
-            Text(store.data.order.isEmpty ? "点右上角 + 导入 PDF 开始建库。" : "换个关键词，或清除当前筛选条件。")
-                .font(.system(size: 13))
-                .foregroundStyle(Ink.muted)
-            if store.hasActiveFilter {
-                Button("清除筛选") { store.clearFilters() }
-                    .buttonStyle(CyanButtonStyle())
-            }
-            Spacer()
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

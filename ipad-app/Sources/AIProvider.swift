@@ -30,19 +30,16 @@ enum AIProvider: String, CaseIterable, Identifiable {
         }
     }
 
-    /// 可选模型（无需用户手动输入）
-    var models: [String] {
+    /// 仅用于模型目录不可用时的保守回退，不作为“最新模型”展示。
+    var fallbackModels: [String] {
         switch self {
-        case .deepseek: return ["deepseek-flash", "deepseek-chat", "deepseek-reasoner"]
-        case .zhipu: return ["glm-4.6", "glm-4.5", "glm-4.5-air", "glm-4-flash"]
+        case .deepseek: return ["deepseek-chat", "deepseek-reasoner"]
+        case .zhipu: return ["glm-4-flash"]
         }
     }
 
     var defaultModel: String {
-        switch self {
-        case .deepseek: return "deepseek-flash"
-        case .zhipu: return "glm-4.6"
-        }
+        fallbackModels[0]
     }
 
     /// 当前选中的服务商（持久化）

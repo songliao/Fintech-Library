@@ -17,10 +17,11 @@ final class LibraryStore {
     var data = LibraryData(order: [], docs: [:])
 
     var query = ""
-    var topic = "all"
-    var status = "all"
-    var type = "all"
-    var tag = "all"
+    var libraryStatus = "all"
+    var libraryType = "all"
+    var browseType = "all"
+    var browseTopic = "all"
+    var browseTag = "all"
     var sort: SortKey = .manual
     var layout = "grid"
 
@@ -237,21 +238,7 @@ final class LibraryStore {
 
     // MARK: - 过滤与排序
 
-    var filtered: [Doc] {
-        var ids = data.order
-        if status != "all" { ids = ids.filter { data.docs[$0]?.status == status } }
-        if topic != "all" { ids = ids.filter { data.docs[$0]?.topics.contains(topic) == true } }
-        if type != "all" { ids = ids.filter { data.docs[$0]?.type == type } }
-        if tag != "all" { ids = ids.filter { data.docs[$0]?.tags.contains(tag) == true } }
-        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        if !q.isEmpty {
-            ids = ids.filter { id in
-                guard let d = data.docs[id] else { return false }
-                let hay = [d.title, d.authorLine, d.venue, d.abstract, d.tags.joined(separator: " ")]
-                    .joined(separator: " ").lowercased()
-                return hay.contains(q)
-            }
-        }
+    private func sorted(_ ids: [String]) -> [Doc] {
         var docs = ids.compactMap { data.docs[$0] }
         switch sort {
         case .manual: break
@@ -266,43 +253,96 @@ final class LibraryStore {
         return docs
     }
 
-    var hasActiveFilter: Bool {
-        !query.isEmpty || status != "all" || topic != "all" || type != "all" || tag != "all"
+    var filtered: [Doc] {
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !q.isEmpty else { return sorted(data.order) }
+        return sorted(data.order.filter { id in
+            guard let d = data.docs[id] else { return false }
+            let hay = [d.title, d.authorLine, d.venue, d.abstract, d.abstractZh ?? "", d.topics.joined(separator: " "), d.tags.joined(separator: " ")]
+                .joined(separator: " ").lowercased()
+            return hay.contains(q)
+        })
     }
 
-    func clearFilters() {
-        query = ""; status = "all"; topic = "all"; type = "all"; tag = "all"
+    var libraryDocuments: [Doc] {
+        sorted(data.order.filter {
+            (libraryStatus == "all" || data.docs[$0]?.status == libraryStatus)
+                && (libraryType == "all" || data.docs[$0]?.type == libraryType)
+        })
+    }
+
+    private var typeDocuments: [Doc] {
+        data.order.compactMap { data.docs[$0] }.filter { browseType == "all" || $0.type == browseType }
+    }
+
+    private var topicDocuments: [Doc] {
+        typeDocuments.filter { browseTopic == "all" || $0.topics.contains(browseTopic) }
+    }
+
+    var browseDocuments: [Doc] {
+        sorted(topicDocuments.filter { browseTag == "all" || $0.tags.contains(browseTag) }.map(\.id))
+    }
+
+    var hasSearchFilter: Bool { !query.trimmingCharacters(in: .whitespaces).isEmpty }
+    var hasLibraryFilter: Bool { libraryStatus != "all" || libraryType != "all" }
+    var hasBrowseFilter: Bool { browseType != "all" || browseTopic != "all" || browseTag != "all" }
+
+    func clearSearch() { query = "" }
+    func clearLibraryFilter() {
+        libraryStatus = "all"
+        libraryType = "all"
+    }
+    func clearBrowseFilters() {
+        browseType = "all"
+        browseTopic = "all"
+        browseTag = "all"
+    }
+
+    func selectLibraryStatus(_ status: String) {
+        libraryStatus = libraryStatus == status ? "all" : status
+    }
+
+    func selectLibraryType(_ type: String) {
+        libraryType = libraryType == type ? "all" : type
+    }
+
+    func selectBrowseType(_ type: String) {
+        browseType = browseType == type ? "all" : type
+        let validTopics = Set(typeDocuments.flatMap(\.topics))
+        if browseTopic != "all" && !validTopics.contains(browseTopic) { browseTopic = "all" }
+        let validTags = Set(topicDocuments.flatMap(\.tags))
+        if browseTag != "all" && !validTags.contains(browseTag) { browseTag = "all" }
+    }
+
+    func selectBrowseTopic(_ topic: String) {
+        browseTopic = browseTopic == topic ? "all" : topic
+        let validTags = Set(topicDocuments.flatMap(\.tags))
+        if browseTag != "all" && !validTags.contains(browseTag) { browseTag = "all" }
+    }
+
+    func selectBrowseTag(_ tag: String) {
+        browseTag = browseTag == tag ? "all" : tag
     }
 
     func count(status: String) -> Int {
         status == "all" ? data.order.count : data.order.filter { data.docs[$0]?.status == status }.count
     }
-    func count(topic: String) -> Int {
-        data.order.filter { data.docs[$0]?.topics.contains(topic) == true }.count
-    }
-    func count(type: String) -> Int {
-        data.order.filter { data.docs[$0]?.type == type }.count
-    }
-    func count(tag: String) -> Int {
-        data.order.filter { data.docs[$0]?.tags.contains(tag) == true }.count
+
+    var browseTypes: [(key: String, count: Int)] {
+        DocType.allCases.map { type in
+            (key: type.rawValue, count: data.order.filter { data.docs[$0]?.type == type.rawValue }.count)
+        }
     }
 
-    /// 研究主题动态聚合（按出现次数降序）——随文献增删自动变化
-    var allTopics: [(key: String, count: Int)] {
-        aggregate(\.topics)
-    }
+    var allTopics: [(key: String, count: Int)] { aggregate(\.topics, in: data.order.compactMap { data.docs[$0] }) }
+    var allTags: [(key: String, count: Int)] { aggregate(\.tags, in: data.order.compactMap { data.docs[$0] }) }
+    var browseTopics: [(key: String, count: Int)] { aggregate(\.topics, in: typeDocuments) }
+    var browseTags: [(key: String, count: Int)] { aggregate(\.tags, in: topicDocuments) }
 
-    /// 标签动态聚合
-    var allTags: [(key: String, count: Int)] {
-        aggregate(\.tags)
-    }
-
-    private func aggregate(_ keyPath: KeyPath<Doc, [String]>) -> [(key: String, count: Int)] {
+    private func aggregate(_ keyPath: KeyPath<Doc, [String]>, in docs: [Doc]) -> [(key: String, count: Int)] {
         var counts: [String: Int] = [:]
-        for id in data.order {
-            for item in data.docs[id]?[keyPath: keyPath] ?? [] {
-                counts[item, default: 0] += 1
-            }
+        for doc in docs {
+            for item in doc[keyPath: keyPath] { counts[item, default: 0] += 1 }
         }
         return counts.map { ($0.key, $0.value) }
             .sorted { $0.count == $1.count ? $0.key < $1.key : $0.count > $1.count }
@@ -415,7 +455,7 @@ final class LibraryStore {
         if added > 0 {
             persist()
             toast("已导入 \(added) 篇文献", kind: .success)
-            // AI 立即编目：体例分类 / 研究主题 / 关键词 / 中文摘要
+            // AI 立即编目：体裁分类 / 研究主题 / 关键词 / 中文摘要
             Task { @MainActor in
                 await AIService.analyzeBatch(ids: addedNames, store: self)
             }

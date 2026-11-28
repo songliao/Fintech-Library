@@ -7,9 +7,13 @@ struct ReaderPrefs: Codable, Equatable {
     var paper = false
     var headOff = false
 
-    static func load() -> ReaderPrefs {
+    static func load(defaultWide: Bool = false) -> ReaderPrefs {
         guard let raw = UserDefaults.standard.data(forKey: "readerPrefs"),
-              let p = try? JSONDecoder().decode(ReaderPrefs.self, from: raw) else { return ReaderPrefs() }
+              let p = try? JSONDecoder().decode(ReaderPrefs.self, from: raw) else {
+            var prefs = ReaderPrefs()
+            prefs.wide = defaultWide
+            return prefs
+        }
         return p
     }
     func save() {
@@ -101,7 +105,8 @@ struct ReaderWebView: UIViewRepresentable {
     let prefs: ReaderPrefs
     let figsRoot: URL
     var onOpenPDF: (String, Int) -> Void
-    var onProgress: (Double) -> Void
+    var colorScheme: ColorScheme?
+    var onReady: () -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -115,17 +120,18 @@ struct ReaderWebView: UIViewRepresentable {
         web.isOpaque = false
         web.backgroundColor = .clear
         web.scrollView.backgroundColor = .clear
-        web.scrollView.indicatorStyle = .white
+        web.scrollView.indicatorStyle = .default
         web.scrollView.contentInsetAdjustmentBehavior = .never
+        web.overrideUserInterfaceStyle = Self.style(colorScheme)
         web.allowsLinkPreview = false
         context.coordinator.web = web
-        context.coordinator.observeProgress(web)
         context.coordinator.load(html)
         return web
     }
 
     func updateUIView(_ web: WKWebView, context: Context) {
         context.coordinator.parent = self
+        web.overrideUserInterfaceStyle = Self.style(colorScheme)
         if context.coordinator.lastHTML != html {
             context.coordinator.load(html)
         } else {
@@ -134,8 +140,16 @@ struct ReaderWebView: UIViewRepresentable {
     }
 
     static func dismantleUIView(_ web: WKWebView, coordinator: Coordinator) {
-        coordinator.observation = nil
         web.navigationDelegate = nil
+    }
+
+    private static func style(_ scheme: ColorScheme?) -> UIUserInterfaceStyle {
+        switch scheme {
+        case .some(.dark): return .dark
+        case .some(.light): return .light
+        case .none: return .unspecified
+        @unknown default: return .unspecified
+        }
     }
 
     final class Coordinator: NSObject, WKNavigationDelegate {
@@ -143,7 +157,6 @@ struct ReaderWebView: UIViewRepresentable {
         weak var web: WKWebView?
         var handler: ReaderSchemeHandler?
         var lastHTML: String?
-        var observation: NSKeyValueObservation?
         private var prefsApplied = false
 
         init(_ parent: ReaderWebView) { self.parent = parent }
@@ -159,17 +172,10 @@ struct ReaderWebView: UIViewRepresentable {
             web?.evaluateJavaScript("window.flPrefs && flPrefs(\(p.fs), \(p.wide), \(p.paper))")
         }
 
-        func observeProgress(_ web: WKWebView) {
-            observation = web.scrollView.observe(\.contentOffset, options: [.new]) { [weak self] scroll, _ in
-                let maxOffset = scroll.contentSize.height - scroll.bounds.height
-                let progress = maxOffset > 4 ? min(1, max(0, scroll.contentOffset.y / maxOffset)) : 0
-                DispatchQueue.main.async { self?.parent.onProgress(progress) }
-            }
-        }
-
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             prefsApplied = true
             applyPrefs()
+            parent.onReady()
         }
 
         func webView(
@@ -338,6 +344,36 @@ enum ReaderContent {
     body.paper .ai-figure figcaption{color:#0e7c86}
     body.paper .fig-desc{color:#6b5f45}
     body.paper .fig-src{color:#9a6b1f;border-bottom-color:rgba(154,107,31,.5)}
+    @media (prefers-color-scheme: light){
+      html{color-scheme:light}
+      body:not(.paper){background:#f3eee4;color:#202b33}
+      body:not(.paper) ::-webkit-scrollbar-thumb{background:rgba(108,116,111,.3);border-color:#f3eee4}
+      body:not(.paper) .ai-lead{border-bottom-color:rgba(117,102,78,.2)}
+      body:not(.paper) .ai-lead-kicker{color:#0e7475}
+      body:not(.paper) .ai-lead h1,body:not(.paper) h1,body:not(.paper) h2,body:not(.paper) h3,body:not(.paper) h4{color:#202b33}
+      body:not(.paper) .ai-lead-authors{color:#47535a}
+      body:not(.paper) .ai-lead-venue{color:#6c746f}
+      body:not(.paper) .ai-lead-abstract{border-left-color:#956512;background:rgba(149,101,18,.08);color:#47535a}
+      body:not(.paper) .ai-lead-abstract b{color:#956512}
+      body:not(.paper) h2{border-bottom-color:rgba(117,102,78,.2)}
+      body:not(.paper) h2::after{background:linear-gradient(90deg,#956512,transparent)}
+      body:not(.paper) h3{color:#956512}
+      body:not(.paper) h4{color:#0e7475}
+      body:not(.paper) a{color:#3d5f9c}
+      body:not(.paper) blockquote{border-left-color:#68539a;background:rgba(104,83,154,.07);color:#47535a}
+      body:not(.paper) pre{background:rgba(14,116,117,.05);border-color:rgba(14,116,117,.28);color:#0e7475}
+      body:not(.paper) code{color:#0e7475;background:rgba(14,116,117,.08)}
+      body:not(.paper) th,body:not(.paper) td{border-color:rgba(117,102,78,.28)}
+      body:not(.paper) th{background:rgba(149,101,18,.1);color:#956512}
+      body:not(.paper) tr:nth-child(even) td{background:rgba(117,102,78,.04)}
+      body:not(.paper) hr{border-top-color:rgba(117,102,78,.28)}
+      body:not(.paper) .katex .tag{border-color:rgba(149,101,18,.5);background:rgba(149,101,18,.08);color:#956512}
+      body:not(.paper) .ai-figure{border-color:rgba(14,116,117,.28);background:rgba(14,116,117,.05)}
+      body:not(.paper) .fig-imgs img{border-color:rgba(117,102,78,.25)}
+      body:not(.paper) .ai-figure figcaption{color:#0e7475}
+      body:not(.paper) .fig-desc{color:#6c746f}
+      body:not(.paper) .fig-src{color:#956512;border-bottom-color:rgba(149,101,18,.5)}
+    }
     """
 
     static func exportHTML(doc: Doc?, body: String) -> String {

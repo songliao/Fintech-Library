@@ -58,27 +58,6 @@ a { color: inherit; text-decoration: none; }
 ::-webkit-scrollbar-thumb:hover { background: rgba(215, 165, 72, 0.62); }
 ::-webkit-scrollbar-corner { background: transparent; }
 
-/* ---- 分层背景 ---- */
-.bg { position: fixed; inset: 0; z-index: -1; overflow: hidden; }
-.bg-grid {
-  position: absolute; inset: 0;
-  background-image:
-    linear-gradient(rgba(120, 150, 220, 0.05) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(120, 150, 220, 0.05) 1px, transparent 1px);
-  background-size: 48px 48px;
-  mask-image: radial-gradient(ellipse 90% 70% at 50% 0%, #000 30%, transparent 100%);
-}
-.bg::before {
-  content: ""; position: absolute; inset: 0;
-  background:
-    radial-gradient(120% 80% at 50% -10%, rgba(215, 165, 72, 0.045), transparent 60%),
-    radial-gradient(90% 70% at 100% 110%, rgba(127, 156, 208, 0.035), transparent 60%);
-}
-.bg-grain {
-  position: absolute; inset: 0; opacity: 0.05; mix-blend-mode: overlay;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
-}
-
 /* ---- 顶栏 ---- */
 .topbar {
   position: fixed; top: 0; left: 0; right: 0; z-index: 60;

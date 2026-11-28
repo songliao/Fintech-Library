@@ -16,7 +16,7 @@
     var sizes = [14.5, 16, 18.5];
     document.documentElement.style.setProperty('--fs', (sizes[fs] || 16) + 'px');
     var paperEl = document.getElementById('paper');
-    if (paperEl) paperEl.style.maxWidth = wide ? '1060px' : '760px';
+    if (paperEl) paperEl.style.maxWidth = wide ? '1240px' : '820px';
     document.body.classList.toggle('paper', !!paper);
   };
   window.flRender = render;

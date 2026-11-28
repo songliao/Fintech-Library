@@ -12,7 +12,7 @@ enum AIError: LocalizedError {
         switch self {
         case .noToken: return "尚未配置 API Key。请到设置中选择服务商并填入后重试。"
         case .noPDF: return "无法读取 PDF 原文。"
-        case .http(let m): return "DeepSeek 接口错误：\(m)"
+        case .http(let m): return "AI 服务接口错误：\(m)"
         case .empty: return "模型未返回内容，请重试。"
         }
     }
@@ -310,7 +310,7 @@ extension AIService {
         "你是学术文献管理库的分类编目专家。阅读给出的文献开头文本，输出严格的 JSON 对象（不要任何解释、不要 markdown 围栏）：",
         "{\"type\":\"…\",\"topics\":[\"…\"],\"keywords\":[\"…\"],\"abstractZh\":\"…\"}",
         "字段要求：",
-        "1) type：文献体例，只能取以下之一 —— paper（学术论文）、book（书籍/专著/教材章节）、lecture（讲义/课程笔记）、slides（幻灯片/演示）、web（网页文章/博客）、poster（海报）、article（行业文章/评论）。依据文本风格判断：公式与参考文献密集为论文；连续教程式叙述、章末习题为书籍/讲义；大量项目符号与提纲为幻灯片；口语化营销叙述为网页/行业文章。",
+        "1) type：文献体裁，只能取以下之一 —— paper（学术论文）、book（书籍/专著/教材章节）、lecture（讲义/课程笔记）、slides（幻灯片/演示）、web（网页文章/博客）、poster（海报）、article（行业文章/评论）。依据文本风格判断：公式与参考文献密集为论文；连续教程式叙述、章末习题为书籍/讲义；大量项目符号与提纲为幻灯片；口语化营销叙述为网页/行业文章。",
         "2) topics：必填。从文本中提炼 1～3 个研究主题（中文，简洁具体，反映核心研究对象或方法，如\"因子模拟组合\"、\"随机矩阵\"、\"波动率预测\"），不要套用泛化词，不要留空数组。",
         "3) keywords：3～6 个关键词（保留原文语言，专业术语保持英文原样）。",
         "4) abstractZh：120～250 字的中文内容摘要，概括研究对象、方法与核心结论，不要套话。",
@@ -318,6 +318,11 @@ extension AIService {
 
     /// 非流式调用，返回 assistant 文本
     static func jsonCall(token: String, system: String, user: String, maxTokens: Int) async throws -> String {
+#if DEBUG
+        if ProcessInfo.processInfo.environment["FLIB_UI_TEST"] == "1" {
+            throw AIError.http("UI 测试模式已禁用网络请求")
+        }
+#endif
         var body: [String: Any] = [
             "model": model,
             "messages": [
@@ -368,6 +373,11 @@ extension AIService {
 
     /// 联通测试：最小 chat 调用，返回模型回复文本
     static func testConnection(provider: AIProvider, model: String, token: String) async throws -> String {
+#if DEBUG
+        if ProcessInfo.processInfo.environment["FLIB_UI_TEST"] == "1" {
+            throw AIError.http("UI 测试模式已禁用网络请求")
+        }
+#endif
         let body: [String: Any] = [
             "model": model,
             "messages": [["role": "user", "content": "请只回复两个字符：OK"]],
@@ -405,7 +415,7 @@ extension AIService {
         return t.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// 识别体例/主题/关键词/中文摘要 并写回 Doc
+    /// 识别体裁/主题/关键词/中文摘要 并写回 Doc
     @MainActor
     static func analyzeMetadata(id: String, store: LibraryStore) async throws {
         guard let token = AIService.currentToken else { throw AIError.noToken }
@@ -498,8 +508,8 @@ extension AIService {
 
     /// 单页对照翻译（含缓存读写）
     @MainActor
-    static func translatePage(id: String, page: Int, store: LibraryStore, onEvent: (@MainActor (String) -> Void)? = nil) async throws -> PageTranslation {
-        if let cached = loadPageTranslation(id: id, page: page, store: store) {
+    static func translatePage(id: String, page: Int, store: LibraryStore, useCache: Bool = true, onEvent: (@MainActor (String) -> Void)? = nil) async throws -> PageTranslation {
+        if useCache, let cached = loadPageTranslation(id: id, page: page, store: store) {
             return cached
         }
         guard let token = AIService.currentToken else { throw AIError.noToken }
@@ -508,7 +518,7 @@ extension AIService {
             throw AIError.noPDF
         }
         let docTitle = store.data.docs[id]?.title ?? id
-        onEvent?("连接 DeepSeek，翻译第 \(page) 页（\(text.count) 字符）…")
+        onEvent?("连接 \(provider.displayName)，翻译第 \(page) 页（\(text.count) 字符）…")
         let raw = try await jsonCall(token: token, system: translatePrompt, user: "文献标题：\(docTitle)\n\n以下为第 \(page) 页文本：\n\n\(text)", maxTokens: 12000)
         let cleaned = stripJSONFence(raw)
         guard let obj = try? JSONSerialization.jsonObject(with: Data(cleaned.utf8)) as? [String: Any],
@@ -516,7 +526,9 @@ extension AIService {
             throw MetadataError.badJSON(String(cleaned.prefix(120)))
         }
         let segments = segs.compactMap { d -> PageSegment? in
-            guard let o = d["orig"] as? String, let t = d["trans"] as? String else { return nil }
+            guard let o = d["orig"] as? String, let t = d["trans"] as? String,
+                  !o.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
             return PageSegment(orig: o, trans: t)
         }
         guard !segments.isEmpty else { throw AIError.empty }

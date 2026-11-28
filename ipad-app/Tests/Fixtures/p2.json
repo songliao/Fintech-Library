@@ -1,0 +1,18 @@
+{
+  "segments": [
+    {
+      "orig": "The determination of correlation matrices is typically affected by in-sample noise.",
+      "trans": "在样本内噪声的影响下，相关矩阵的估计通常会受到干扰。"
+    },
+    {
+      "orig": "The aim of this note is to provide the reader with a short review of the different cleaning recipes that have been proposed in the literature to cope with the problem of in-sample noise in the determination of correlation matrices.",
+      "trans": "本文简要回顾相关文献中提出的多种清洗方法，以应对相关矩阵估计中的样本内噪声问题。"
+    },
+    {
+      "orig": "We consider a universe made of N different financial assets that we observe at (say) the daily frequency, defining a vector of returns.",
+      "trans": "我们考虑一个由 N 种不同金融资产组成的集合，并按日频观察其数据，由此定义收益率向量。"
+    }
+  ],
+  "model": "缓存样例",
+  "createdAt": 1795900000
+}

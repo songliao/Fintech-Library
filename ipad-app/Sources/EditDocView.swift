@@ -3,6 +3,7 @@ import SwiftUI
 struct EditDocView: View {
     @Environment(LibraryStore.self) private var store
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.horizontalSizeClass) private var hSize
     let id: String
 
     @State private var title = ""
@@ -23,7 +24,7 @@ struct EditDocView: View {
                     TextField("作者（逗号分隔）", text: $authors)
                     TextField("年份", text: $year)
                         .keyboardType(.numberPad)
-                    Picker("类型", selection: $type) {
+                    Picker("体裁", selection: $type) {
                         ForEach(DocType.allCases) { t in Text(t.label).tag(t.rawValue) }
                     }
                     TextField("来源 / 会议 / 期刊", text: $venue)
@@ -63,7 +64,8 @@ struct EditDocView: View {
                 }
             }
             .scrollContentBackground(.hidden)
-            .background(Ink.bg1)
+            .background(Ink.bg0)
+            .frame(maxWidth: hSize == .regular ? 820 : .infinity)
             .navigationTitle("编辑文献")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

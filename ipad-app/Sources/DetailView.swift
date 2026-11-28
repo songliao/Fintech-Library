@@ -3,6 +3,7 @@ import SwiftUI
 struct DetailView: View {
     @Environment(LibraryStore.self) private var store
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.horizontalSizeClass) private var hSize
     let id: String
     var onPDF: (String, Int) -> Void
     var onAI: (String) -> Void
@@ -13,6 +14,7 @@ struct DetailView: View {
     @State private var confirmDelete = false
 
     private var doc: Doc? { store.data.docs[id] }
+    private var compact: Bool { hSize == .compact }
 
     var body: some View {
         NavigationStack {
@@ -29,14 +31,15 @@ struct DetailView: View {
                         abstractSection(doc)
                         deleteRow
                     }
-                    .padding(22)
+                    .frame(maxWidth: compact ? .infinity : 880, alignment: .leading)
+                    .padding(compact ? 18 : 28)
                 } else {
                     Text("文献已删除")
                         .foregroundStyle(Ink.muted)
                         .padding(40)
                 }
             }
-            .background(Ink.bg1)
+            .background(Ink.bg0)
             .navigationTitle("文献详情")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -71,7 +74,7 @@ struct DetailView: View {
                     .lineLimit(1)
             }
             Text(doc.title)
-                .font(Serif.font(23, weight: .bold))
+                .font(Serif.font(compact ? 23 : 29, weight: .bold))
                 .foregroundStyle(Ink.ink)
                 .fixedSize(horizontal: false, vertical: true)
             Text(doc.authorLine.isEmpty ? "未知作者" : doc.authorLine)
@@ -95,7 +98,7 @@ struct DetailView: View {
     }
 
     private func actions(_ doc: Doc) -> some View {
-        HStack(spacing: 10) {
+        FlowLayout(spacing: 10) {
             Button {
                 onPDF(id, 1)
             } label: {
@@ -114,7 +117,7 @@ struct DetailView: View {
                         await AIService.analyzeBatch(ids: [id], store: store)
                     }
                 } label: {
-                    Label(store.aiAnalyzing.contains(id) ? "识别中…" : "AI 识别（体例/主题/关键词/中文摘要）", systemImage: "doc.text.magnifyingglass")
+                    Label(store.aiAnalyzing.contains(id) ? "识别中…" : "AI 识别（体裁/主题/关键词/中文摘要）", systemImage: "doc.text.magnifyingglass")
                 }
                 .disabled(store.aiAnalyzing.contains(id))
                 Button {
@@ -143,7 +146,7 @@ struct DetailView: View {
     }
 
     private func stateRow(_ doc: Doc) -> some View {
-        HStack(spacing: 14) {
+        VStack(alignment: .leading, spacing: 14) {
             Picker("阅读状态", selection: Binding(
                 get: { doc.status },
                 set: { new in store.update(id) { $0.status = new } }
@@ -151,30 +154,30 @@ struct DetailView: View {
                 ForEach(ReadStatus.allCases) { s in Text(s.label).tag(s.rawValue) }
             }
             .pickerStyle(.segmented)
-            .frame(maxWidth: 260)
-            Spacer()
+            .frame(maxWidth: compact ? .infinity : 320)
             HStack(spacing: 3) {
                 ForEach(1...5, id: \.self) { i in
                     Button {
                         store.update(id) { $0.rating = $0.rating == i ? 0 : i }
                     } label: {
                         Image(systemName: i <= doc.rating ? "star.fill" : "star")
-                            .font(.system(size: 16))
+                            .font(.title3)
                             .foregroundStyle(i <= doc.rating ? Ink.gold : Ink.faint)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("评分 \(i) 星")
                 }
+                Spacer()
+                Button {
+                    store.update(id) { $0.favorite.toggle() }
+                } label: {
+                    Image(systemName: doc.favorite ? "bookmark.fill" : "bookmark")
+                        .font(.title3)
+                        .foregroundStyle(doc.favorite ? Ink.gold : Ink.faint)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(doc.favorite ? "取消收藏" : "收藏")
             }
-            Button {
-                store.update(id) { $0.favorite.toggle() }
-            } label: {
-                Image(systemName: doc.favorite ? "bookmark.fill" : "bookmark")
-                    .font(.system(size: 16))
-                    .foregroundStyle(doc.favorite ? Ink.gold : Ink.faint)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(doc.favorite ? "取消收藏" : "收藏")
         }
     }
 
@@ -212,10 +215,10 @@ struct DetailView: View {
         let items: [(String, String)] = [
             ("年份", doc.year.map(String.init) ?? "—"),
             ("页数", "\(doc.pages)"),
-            ("类型", DocType(rawValue: doc.type)?.label ?? doc.type),
+            ("体裁", DocType(rawValue: doc.type)?.label ?? doc.type),
             ("文件", fmtBytes(store.fileSize(id))),
         ]
-        return LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+        return LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: compact ? 2 : 4), spacing: 10) {
             ForEach(items, id: \.0) { k, v in
                 VStack(alignment: .leading, spacing: 3) {
                     Text(k)
@@ -351,8 +354,8 @@ struct DetailView: View {
 
     private func sectionTitle(_ t: String) -> some View {
         Text(t)
-            .font(.system(size: 11, weight: .semibold))
-            .tracking(1.6)
+            .font(.caption.weight(.semibold).smallCaps())
+            .tracking(1.4)
             .foregroundStyle(Ink.faint)
     }
 }

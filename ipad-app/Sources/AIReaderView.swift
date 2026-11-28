@@ -4,18 +4,19 @@ struct AIReaderView: View {
     @Environment(LibraryStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @Environment(\.horizontalSizeClass) private var hSize
+    @Environment(\.colorScheme) private var colorScheme
     let id: String
 
     /// iPhone 等窄屏：次要操作收进「更多」菜单
     private var compact: Bool { hSize == .compact }
 
-    @State private var prefs = ReaderPrefs.load()
+    @State private var prefs = ReaderPrefs.load(defaultWide: UIDevice.current.userInterfaceIdiom == .pad)
     @State private var bodyHTML: String?
+    @State private var webReady = false
     @State private var meta: AICacheMeta?
     @State private var cached = false
     @State private var job = AIJob()
     @State private var generating = false
-    @State private var progress: Double = 0
     @State private var showSettings = false
     @State private var showRegen = false
     @State private var shareURL: URL?
@@ -41,15 +42,19 @@ struct AIReaderView: View {
                             prefs: prefs,
                             figsRoot: store.figsDir,
                             onOpenPDF: { pid, page in pdfTarget = PDFTarget(id: pid, page: page) },
-                            onProgress: { progress = $0 }
+                            colorScheme: colorScheme,
+                            onReady: { webReady = true }
                         )
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .ignoresSafeArea(edges: .bottom)
+                        .onChange(of: shellHTML) { _, _ in webReady = false }
                     } else {
                         ReaderShellBridge.placeholder(doc: doc)
                     }
+                    if bodyHTML != nil && !webReady { readerLoading }
                     if generating { progressCard }
                     if job.phase == .failed { errorCard }
                 }
-                readBar
             }
             if prefs.headOff { floatPill }
         }
@@ -78,7 +83,7 @@ struct AIReaderView: View {
             }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("将删除当前缓存并重新调用 DeepSeek；阅读已有缓存不消耗 token。")
+            Text("将删除当前缓存并重新调用 \(AIService.provider.displayName)；阅读已有缓存不消耗 token。")
         }
     }
 
@@ -112,7 +117,6 @@ struct AIReaderView: View {
                 if let raw = store.cachedHTML(id) {
                     bodyHTML = ReaderContent.prepare(raw, meta: meta, id: id)
                     cached = true
-                    progress = 0
                 }
                 store.toast("重排完成，已缓存到本机", kind: .success)
             }
@@ -179,7 +183,7 @@ struct AIReaderView: View {
                             .foregroundStyle(Ink.inkDim)
                             .frame(width: 32, height: 32)
                     }
-                    .accessibilityLabel("更多操作")
+                    .accessibilityLabel("更多阅读操作")
                 } else {
                     Button {
                         pdfTarget = PDFTarget(id: id)
@@ -343,7 +347,24 @@ struct AIReaderView: View {
         .transition(.move(edge: .top).combined(with: .opacity))
     }
 
-    // MARK: - 进度 / 错误 / 阅读进度条
+    private var readerLoading: some View {
+        VStack(spacing: 12) {
+            ProgressView()
+                .controlSize(.large)
+                .tint(Ink.gold)
+            Text("正在恢复阅读排版")
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(Ink.inkDim)
+            Text("公式与图版将从本机缓存加载")
+                .font(.caption)
+                .foregroundStyle(Ink.muted)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Ink.bg0)
+        .accessibilityLabel("正在加载阅读内容")
+    }
+
+    // MARK: - 生成进度 / 错误
 
     private var progressCard: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
@@ -438,28 +459,6 @@ struct AIReaderView: View {
         .shadow(color: Ink.shadow, radius: 30, y: 12)
     }
 
-    private var readBar: some View {
-        HStack(spacing: 10) {
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Ink.bg3)
-                    Capsule()
-                        .fill(Ink.gold)
-                        .frame(width: max(6, geo.size.width * progress))
-                }
-            }
-            .frame(height: 3)
-            Text("\(Int(progress * 100))%")
-                .font(.system(size: 10.5, weight: .medium).monospacedDigit())
-                .foregroundStyle(Ink.faint)
-                .frame(width: 34, alignment: .trailing)
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 7)
-        .background(Ink.bg1)
-        .overlay(alignment: .top) { Rectangle().fill(Ink.line).frame(height: 1) }
-    }
-
     private func exportShare() {
         guard let bodyHTML else { return }
         let html = ReaderContent.exportHTML(doc: doc, body: bodyHTML)
@@ -490,8 +489,8 @@ enum ReaderShellBridge {
                         .foregroundStyle(Ink.inkDim)
                 }
             }
-            .frame(maxWidth: 760, alignment: .leading)
-            .padding(.horizontal, 26)
+            .frame(maxWidth: UIDevice.current.userInterfaceIdiom == .pad ? 1080 : 760, alignment: .leading)
+            .padding(.horizontal, UIDevice.current.userInterfaceIdiom == .pad ? 40 : 22)
             .padding(.top, 44)
         }
     }

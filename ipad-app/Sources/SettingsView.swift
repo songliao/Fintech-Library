@@ -3,16 +3,25 @@ import SwiftUI
 struct SettingsView: View {
     @Environment(LibraryStore.self) private var store
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.horizontalSizeClass) private var hSize
     var showsDone = true
     @AppStorage("appTheme") private var themeRaw = ThemeMode.system.rawValue
 
-    // AI 服务商
     @State private var provider: AIProvider = AIService.provider
     @State private var token = Keychain.token(for: AIService.provider.rawValue) ?? ""
     @State private var model = AIService.model
+    @State private var models: [AIModelOption] = SettingsView.savedModels(for: AIService.provider)
+    @State private var customModel = UserDefaults.standard.bool(forKey: "aiCustomModel.\(AIService.provider.rawValue)")
     @State private var reveal = false
     @State private var testing = false
+    @State private var fetchingModels = false
     @State private var testResult: (ok: Bool, msg: String)?
+    @State private var modelResult: (ok: Bool, msg: String)?
+    @State private var modelTask: Task<Void, Never>?
+
+    private var modelIDs: [String] {
+        models.isEmpty ? provider.fallbackModels : models.map(\.id)
+    }
 
     var body: some View {
         NavigationStack {
@@ -23,7 +32,8 @@ struct SettingsView: View {
                 aboutSection
             }
             .scrollContentBackground(.hidden)
-            .background(Ink.bg1)
+            .background(Ink.bg0)
+            .frame(maxWidth: hSize == .regular ? 860 : .infinity)
             .navigationTitle("设置")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -37,8 +47,6 @@ struct SettingsView: View {
         .presentationDetents([.medium, .large])
     }
 
-    // MARK: - 外观
-
     private var appearanceSection: some View {
         Section {
             Picker("外观", selection: $themeRaw) {
@@ -47,117 +55,227 @@ struct SettingsView: View {
                 }
             }
             .pickerStyle(.segmented)
+            .listRowBackground(Ink.bg1)
         } header: {
             Text("外观")
+        } footer: {
+            Text("书库、筛选卡片与阅读器会同步适配浅色纸面和深色墨夜主题。")
         }
     }
-
-    // MARK: - AI 服务商
 
     private var providerSection: some View {
         Section {
             ForEach(AIProvider.allCases) { p in
-                Button {
-                    selectProvider(p)
-                } label: {
-                    HStack(spacing: 10) {
-                        Image(p.iconAsset)
-                            .resizable()
-                            .frame(width: 24, height: 24)
-                        Text(p.displayName)
-                            .foregroundStyle(Ink.ink)
-                        Spacer()
-                        if provider == p {
-                            Image(systemName: "checkmark")
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(Ink.gold)
+                Button { selectProvider(p) } label: { providerRow(p) }
+                    .listRowBackground(Ink.bg1)
+            }
+            Group {
+                if customModel {
+                    LabeledContent {
+                        TextField("模型 ID", text: $model)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .onSubmit { persistModel() }
+                    } label: {
+                        Text("模型")
+                    }
+                } else {
+                    Picker("模型", selection: $model) {
+                        ForEach(modelIDs, id: \.self) { id in
+                            Text(id).tag(id)
                         }
                     }
+                    .onChange(of: model) { _, _ in persistModel() }
                 }
-            }
-            Picker("模型", selection: $model) {
-                ForEach(provider.models, id: \.self) { m in
-                    Text(m).tag(m)
-                }
-            }
-            .onChange(of: model) { _, new in
-                UserDefaults.standard.set(new, forKey: "aiModel.\(provider.rawValue)")
-            }
-            HStack {
-                if reveal {
-                    TextField("API Key", text: $token)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                } else {
-                    SecureField("API Key", text: $token)
-                }
-                Button {
-                    reveal.toggle()
-                } label: {
-                    Image(systemName: reveal ? "eye.slash" : "eye")
-                        .foregroundStyle(Ink.muted)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(reveal ? "隐藏 API Key" : "显示 API Key")
-            }
-            HStack {
-                Button("保存 API Key") {
-                    if let err = Keychain.setToken(token.trimmingCharacters(in: .whitespaces), for: provider.rawValue) {
-                        store.toast(err, kind: .danger)
-                    } else {
-                        store.toast("\(provider.displayName) API Key 已保存", kind: .success)
+                HStack(spacing: 10) {
+                    Button(customModel ? "从列表选择" : "手动输入") {
+                        customModel.toggle()
+                        UserDefaults.standard.set(customModel, forKey: "aiCustomModel.\(provider.rawValue)")
+                        if !customModel && !modelIDs.contains(model) {
+                            model = modelIDs.first ?? provider.defaultModel
+                            persistModel()
+                        }
+                        modelResult = nil
                     }
-                }
-                .fontWeight(.semibold)
-                Spacer()
-                Button {
-                    runConnectionTest()
-                } label: {
-                    if testing {
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(Ink.cyan)
+                    Spacer()
+                    if fetchingModels {
                         ProgressView().controlSize(.small)
                     } else {
-                        Label("联通测试", systemImage: "antenna.radiowaves.left.and.right")
+                        Button { fetchModels(saveToken: false) } label: {
+                            Label("获取最新模型", systemImage: "arrow.down.circle")
+                        }
+                        .font(.subheadline.weight(.semibold))
+                        .disabled(token.trimmingCharacters(in: .whitespaces).isEmpty)
                     }
                 }
-                .disabled(token.trimmingCharacters(in: .whitespaces).isEmpty || testing)
+                if let result = modelResult {
+                    Label(result.msg, systemImage: result.ok ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                        .font(.caption)
+                        .foregroundStyle(result.ok ? Ink.green : Ink.amber)
+                }
+                HStack(spacing: 8) {
+                    Group {
+                        if reveal {
+                            TextField("API Key", text: $token)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                        } else {
+                            SecureField("API Key", text: $token)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                        }
+                    }
+                    Button { reveal.toggle() } label: {
+                        Image(systemName: reveal ? "eye.slash" : "eye")
+                            .foregroundStyle(Ink.muted)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(reveal ? "隐藏 API Key" : "显示 API Key")
+                }
+                HStack(spacing: 12) {
+                    Button("保存 API Key") { saveToken() }
+                        .font(.subheadline.weight(.semibold))
+                    Spacer()
+                    Button { fetchModels(saveToken: true) } label: {
+                        if fetchingModels {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Label("保存并获取模型", systemImage: "sparkles")
+                        }
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .disabled(token.trimmingCharacters(in: .whitespaces).isEmpty || fetchingModels)
+                }
+                Button { runConnectionTest() } label: {
+                    HStack {
+                        Label("联通测试", systemImage: "antenna.radiowaves.left.and.right")
+                        Spacer()
+                        if testing { ProgressView().controlSize(.small) }
+                    }
+                }
+                .disabled(token.trimmingCharacters(in: .whitespaces).isEmpty || testing || fetchingModels)
+                if let result = testResult {
+                    Label(result.msg, systemImage: result.ok ? "checkmark.circle.fill" : "xmark.circle.fill")
+                        .font(.caption)
+                        .foregroundStyle(result.ok ? Ink.green : Ink.amber)
+                }
             }
-            if let r = testResult {
-                Label(r.msg, systemImage: r.ok ? "checkmark.circle.fill" : "xmark.circle.fill")
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(r.ok ? Ink.green : Ink.amber)
-            }
+            .listRowBackground(Ink.bg1)
         } header: {
-            Text("AI 服务商")
+            Text("AI 服务与模型")
+        } footer: {
+            Text("模型列表从 \(provider.displayName) 官方接口实时获取。若服务商未开放模型目录，可使用手动输入；API Key 仅保存在本机钥匙串。")
+        }
+    }
+
+    private func providerRow(_ p: AIProvider) -> some View {
+        HStack(spacing: 11) {
+            Image(p.iconAsset)
+                .resizable()
+                .frame(width: 25, height: 25)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(p.displayName)
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(Ink.ink)
+                Text(p == .deepseek ? "DeepSeek 官方 API" : "智谱开放平台官方 API")
+                    .font(.caption)
+                    .foregroundStyle(Ink.muted)
+            }
+            Spacer()
+            if provider == p {
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(Ink.gold)
+            }
         }
     }
 
     private func selectProvider(_ p: AIProvider) {
         guard p != provider else { return }
+        modelTask?.cancel()
         provider = p
+        fetchingModels = false
         UserDefaults.standard.set(p.rawValue, forKey: "aiProvider")
         token = Keychain.token(for: p.rawValue) ?? ""
         model = UserDefaults.standard.string(forKey: "aiModel.\(p.rawValue)") ?? p.defaultModel
+        models = SettingsView.savedModels(for: p)
+        customModel = UserDefaults.standard.bool(forKey: "aiCustomModel.\(p.rawValue)")
         testResult = nil
+        modelResult = nil
+    }
+
+    private func persistModel() {
+        let value = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty else { return }
+        model = value
+        UserDefaults.standard.set(value, forKey: "aiModel.\(provider.rawValue)")
+    }
+
+    private func saveToken() {
+        let key = token.trimmingCharacters(in: .whitespacesAndNewlines)
+        token = key
+        if let error = Keychain.setToken(key, for: provider.rawValue) {
+            store.toast(error, kind: .danger)
+        } else {
+            store.toast("\(provider.displayName) API Key 已保存", kind: .success)
+        }
+    }
+
+    private func fetchModels(saveToken: Bool) {
+        let key = token.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty else { return }
+        if saveToken {
+            if let error = Keychain.setToken(key, for: provider.rawValue) {
+                modelResult = (false, error)
+                return
+            }
+            token = key
+        }
+        let p = provider
+        fetchingModels = true
+        modelResult = nil
+        modelTask?.cancel()
+        modelTask = Task { @MainActor in
+            do {
+                let options = try await AIService.fetchModels(provider: p, token: key)
+                let ids = options.map(\.id)
+                models = options
+                UserDefaults.standard.set(ids, forKey: "aiModels.\(p.rawValue)")
+                if !ids.contains(model) {
+                    model = ids.contains(p.defaultModel) ? p.defaultModel : ids[0]
+                    persistModel()
+                }
+                customModel = false
+                UserDefaults.standard.set(false, forKey: "aiCustomModel.\(p.rawValue)")
+                modelResult = (true, "已获取 \(ids.count) 个可用模型，当前使用 \(model)")
+                store.toast("\(p.displayName) 模型目录已更新", kind: .success)
+            } catch is CancellationError {
+                return
+            } catch {
+                modelResult = (false, error.localizedDescription)
+            }
+            fetchingModels = false
+        }
     }
 
     private func runConnectionTest() {
-        let key = token.trimmingCharacters(in: .whitespaces)
-        guard !key.isEmpty else { return }
+        let key = token.trimmingCharacters(in: .whitespacesAndNewlines)
+        let currentModel = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty, !currentModel.isEmpty else { return }
         testing = true
         testResult = nil
-        let p = provider, m = model
+        let p = provider
         Task { @MainActor in
             defer { testing = false }
             do {
-                let reply = try await AIService.testConnection(provider: p, model: m, token: key)
-                testResult = (true, "连接成功 · \(p.displayName) · \(m) · 回复：\(reply)")
+                let reply = try await AIService.testConnection(provider: p, model: currentModel, token: key)
+                testResult = (true, "连接成功 · \(currentModel) · 回复：\(reply)")
             } catch {
                 testResult = (false, "连接失败：\(error.localizedDescription)")
             }
         }
     }
-
-    // MARK: - 存储
 
     private var storageSection: some View {
         Section {
@@ -166,7 +284,7 @@ struct SettingsView: View {
                     .foregroundStyle(store.isICloudRoot ? Ink.green : Ink.amber)
                 Text("存储位置")
                 Spacer()
-                Text(store.isICloudRoot ? "iCloud Drive" : "仅本机（iCloud 不可用）")
+                Text(store.isICloudRoot ? "iCloud Drive" : "仅本机")
                     .foregroundStyle(Ink.muted)
             }
             HStack {
@@ -184,9 +302,8 @@ struct SettingsView: View {
         } header: {
             Text("存储")
         }
+        .listRowBackground(Ink.bg1)
     }
-
-    // MARK: - 关于
 
     private var aboutSection: some View {
         Section {
@@ -195,7 +312,7 @@ struct SettingsView: View {
                 Spacer()
                 Text(Self.versionString)
                     .foregroundStyle(Ink.muted)
-                    .font(.system(size: 13).monospacedDigit())
+                    .font(.subheadline.monospacedDigit())
             }
             HStack {
                 Text("App")
@@ -206,11 +323,18 @@ struct SettingsView: View {
         } header: {
             Text("关于")
         }
+        .listRowBackground(Ink.bg1)
+    }
+
+    static func savedModels(for provider: AIProvider) -> [AIModelOption] {
+        UserDefaults.standard.stringArray(forKey: "aiModels.\(provider.rawValue)")?.map {
+            AIModelOption(id: $0, ownedBy: nil)
+        } ?? []
     }
 
     static var versionString: String {
         let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
-        let b = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
+        let b = Bundle.main.object(forInfoDictionaryKey: "CFBundleBuildVersion") as? String ?? "?"
         return "\(v) (\(b))"
     }
 }

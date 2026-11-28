@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 
 final class FintechLibraryUITests: XCTestCase {
     var app: XCUIApplication!
@@ -6,15 +7,26 @@ final class FintechLibraryUITests: XCTestCase {
     override func setUpWithError() throws {
         continueAfterFailure = false
         app = XCUIApplication()
+        let fm = FileManager.default
+        let testsDir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        let sourceSeed = testsDir.deletingLastPathComponent().appendingPathComponent("Seed", isDirectory: true)
+        let testSeed = fm.temporaryDirectory.appendingPathComponent("FintechLibraryUITests-\(UUID().uuidString)", isDirectory: true)
+        try fm.copyItem(at: sourceSeed, to: testSeed)
+        let pageCache = testSeed.appendingPathComponent("cache/pages/109-2016-Cleaning-Correlation-Matrices.pdf", isDirectory: true)
+        try fm.createDirectory(at: pageCache, withIntermediateDirectories: true)
+        try Data(contentsOf: testsDir.appendingPathComponent("Fixtures/p2.json"))
+            .write(to: pageCache.appendingPathComponent("p2.json"), options: .atomic)
+        addTeardownBlock { try? fm.removeItem(at: testSeed) }
         // 文献不入 bundle：测试时从本机磁盘目录 seed（仅 DEBUG 生效）
-        app.launchEnvironment["FLIB_SEED_DIR"] = "/Users/liaosong/Fintech-Library/ipad-app/Seed"
+        app.launchEnvironment["FLIB_SEED_DIR"] = testSeed.path
+        app.launchEnvironment["FLIB_UI_TEST"] = "1"
         // 每次运行重置资料库（清空本机 + iCloud 容器后按种子重建），保证可复现
         app.launchArguments.append("-resetStore")
         app.launch()
     }
 
     /// iPhone 等窄屏（NavigationSplitView 侧栏默认收起、部分操作在菜单里）
-    private var isCompact: Bool { app.frame.width < 600 }
+    private var isCompact: Bool { UIDevice.current.userInterfaceIdiom == .phone }
 
     /// 滚动直到元素可点（LazyVGrid 惰性实例化，屏外元素不在可达层级中）
     @discardableResult
@@ -22,7 +34,15 @@ final class FintechLibraryUITests: XCTestCase {
         for _ in 0..<maxSwipes where !(element.exists && element.isHittable) {
             app.swipeUp()
         }
-        return element.exists
+        return element.exists && element.isHittable
+    }
+
+    private func paperCard(_ title: String) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
+    }
+
+    private func filterCard(_ section: String, _ title: String) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "\(section) \(title)")).firstMatch
     }
 
     /// 切换 Tab：iPadOS 26 玻璃 tab bar 不一定暴露为 TabBar 类型，buttons 兜底
@@ -45,7 +65,7 @@ final class FintechLibraryUITests: XCTestCase {
     }
 
     func testBrowseSearchAndDetail() throws {
-        XCTAssertTrue(app.navigationBars["学术骇客"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.navigationBars["书库"].waitForExistence(timeout: 10))
         shot("01-grid")
         tapTab("搜索")
         let search = app.searchFields.firstMatch
@@ -56,17 +76,14 @@ final class FintechLibraryUITests: XCTestCase {
         shot("02-search")
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH '1 篇文献'")).firstMatch.waitForExistence(timeout: 5))
         search.buttons["Clear text"].tap()
-        sleep(1)
+        if isCompact {
+            app.buttons["Close"].firstMatch.tap()
+        }
         tapTab("书库")
         sleep(1)
-        if !isCompact {
-            app.buttons["论文"].firstMatch.tap()
-            sleep(1)
-            shot("03-type-chip")
-            app.buttons["全部类型"].firstMatch.tap()
-            sleep(1)
-        }
-        let toolkitCard = app.staticTexts["A Tool Kit for Factor-Mimicking Portfolios"]
+        shot("03-library-return")
+        XCTAssertTrue(app.navigationBars["书库"].waitForExistence(timeout: 5), "应返回书库页")
+        let toolkitCard = paperCard("A Tool Kit for Factor-Mimicking Portfolios")
         XCTAssertTrue(scrollTo(toolkitCard), "目标文献卡片应滚动可达")
         toolkitCard.tap()
         XCTAssertTrue(app.staticTexts["文献详情"].waitForExistence(timeout: 5))
@@ -76,14 +93,14 @@ final class FintechLibraryUITests: XCTestCase {
     }
 
     func testCachedReaderCollapseAndPDF() throws {
-        XCTAssertTrue(app.navigationBars["学术骇客"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.navigationBars["书库"].waitForExistence(timeout: 10))
         tapTab("搜索")
         let search = app.searchFields.firstMatch
         XCTAssertTrue(search.waitForExistence(timeout: 10))
         search.tap()
         search.typeText("correlation")
         sleep(1)
-        app.staticTexts["Cleaning Correlation Matrices"].tap()
+        paperCard("Cleaning Correlation Matrices").tap()
         XCTAssertTrue(app.staticTexts["文献详情"].waitForExistence(timeout: 5))
         let read = app.buttons["读重排版"].firstMatch
         XCTAssertTrue(read.waitForExistence(timeout: 5))
@@ -118,7 +135,7 @@ final class FintechLibraryUITests: XCTestCase {
         app.buttons["关闭 PDF 阅读"].tap()
         sleep(1)
         if isCompact {
-            app.buttons["更多操作"].firstMatch.tap()
+            app.buttons["更多阅读操作"].firstMatch.tap()
             app.buttons["收起顶栏，全屏阅读"].tap()
         } else {
             app.buttons["收起顶栏，全屏阅读"].tap()
@@ -163,6 +180,24 @@ final class FintechLibraryUITests: XCTestCase {
             app.buttons["跳转"].tap()
         }
         XCTAssertTrue(app.staticTexts["第 2 / 6 页"].waitForExistence(timeout: 5))
+        app.buttons["AI 对照"].firstMatch.tap()
+        let cachedTranslation = "在样本内噪声的影响下，相关矩阵的估计通常会受到干扰。"
+        XCTAssertTrue(app.staticTexts[cachedTranslation].waitForExistence(timeout: 10), "第 2 页应读取对照翻译缓存")
+        XCTAssertTrue(app.staticTexts["缓存样例 · 3 段 · 已缓存"].exists)
+        if isCompact {
+            XCTAssertTrue(app.staticTexts["The determination of correlation matrices is typically affected by in-sample noise."].exists, "iPhone 应同时显示本段原文")
+        }
+        sleep(1)
+        shot("08d-pdf-translation-cached")
+        app.buttons["下一页"].tap()
+        XCTAssertTrue(app.staticTexts["第 3 / 6 页"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["本页翻译未完成"].waitForExistence(timeout: 10), "翻页后应同步加载第 3 页")
+        sleep(1)
+        shot("08e-pdf-translation-page3")
+        app.buttons["上一页"].tap()
+        XCTAssertTrue(app.staticTexts["第 2 / 6 页"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts[cachedTranslation].waitForExistence(timeout: 10), "返回第 2 页应恢复缓存译文")
+        app.buttons["PDF 原文"].firstMatch.tap()
         app.buttons["关闭 PDF 阅读"].tap()
         sleep(1)
         app.buttons["关闭阅读页"].tap()
@@ -170,10 +205,10 @@ final class FintechLibraryUITests: XCTestCase {
     }
 
     func testBulkDeleteUndoAndSavedView() throws {
-        XCTAssertTrue(app.navigationBars["学术骇客"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.navigationBars["书库"].waitForExistence(timeout: 10))
         app.buttons["批量选择"].tap()
         sleep(1)
-        let bulkCard = app.staticTexts["A Tool Kit for Factor-Mimicking Portfolios"]
+        let bulkCard = paperCard("A Tool Kit for Factor-Mimicking Portfolios")
         XCTAssertTrue(scrollTo(bulkCard), "目标文献卡片应滚动可达")
         bulkCard.tap()
         sleep(1)
@@ -190,11 +225,75 @@ final class FintechLibraryUITests: XCTestCase {
         // 浏览 Tab：筛选面板可用（原保存视图功能已移除）
         sleep(1)
         tapTab("浏览")
-        XCTAssertTrue(app.staticTexts["体例"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["体裁"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["体例"].exists)
+        XCTAssertFalse(app.staticTexts["阅读进度"].exists)
         XCTAssertTrue(app.staticTexts["研究主题"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["标签"].waitForExistence(timeout: 5))
         shot("11-browse-tab")
+        filterCard("体裁", "论文").tap()
+        sleep(1)
+        XCTAssertTrue(app.buttons["查看结果"].waitForExistence(timeout: 5))
+        shot("11b-browse-selected")
+        let allGenres = filterCard("体裁", "全部")
+        XCTAssertTrue(allGenres.waitForExistence(timeout: 5))
+        allGenres.tap()
+        sleep(1)
+        XCTAssertFalse(app.buttons["查看结果"].exists)
         tapTab("书库")
         sleep(1)
+        XCTAssertTrue(app.staticTexts["全部文献"].waitForExistence(timeout: 5))
+    }
+
+    func testSettingsModelCatalogControls() throws {
+        XCTAssertTrue(app.navigationBars["书库"].waitForExistence(timeout: 10))
+        tapTab("设置")
+        XCTAssertTrue(app.navigationBars["设置"].waitForExistence(timeout: 5))
+        let listMode = app.buttons["从列表选择"].firstMatch
+        if listMode.waitForExistence(timeout: 2) {
+            listMode.tap()
+        }
+        let fetch = app.buttons["获取最新模型"].firstMatch
+        XCTAssertTrue(fetch.waitForExistence(timeout: 5))
+        XCTAssertFalse(fetch.isEnabled)
+        let key = app.secureTextFields["API Key"].firstMatch
+        XCTAssertTrue(key.waitForExistence(timeout: 5))
+        key.tap()
+        key.typeText("test-key-not-sent")
+        XCTAssertTrue(fetch.isEnabled)
+        let manual = app.buttons["手动输入"].firstMatch
+        for _ in 0..<8 where !(manual.exists && manual.isHittable) {
+            app.swipeDown()
+        }
+        XCTAssertTrue(manual.waitForExistence(timeout: 5))
+        manual.tap()
+        let model = app.textFields["模型 ID"].firstMatch
+        XCTAssertTrue(model.waitForExistence(timeout: 5))
+        sleep(1)
+        shot("12-settings-models")
+        let zhipu = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "智谱 GLM")).firstMatch
+        XCTAssertTrue(zhipu.waitForExistence(timeout: 5))
+        zhipu.tap()
+        sleep(1)
+        XCTAssertTrue(app.buttons["获取最新模型"].firstMatch.exists)
+        shot("13-settings-provider")
+    }
+
+    func testDarkThemeLibraryAndBrowse() throws {
+        XCTAssertTrue(app.navigationBars["书库"].waitForExistence(timeout: 10))
+        tapTab("设置")
+        XCTAssertTrue(app.navigationBars["设置"].waitForExistence(timeout: 5))
+        let dark = app.buttons["深色"].firstMatch
+        XCTAssertTrue(dark.waitForExistence(timeout: 5))
+        dark.tap()
+        sleep(1)
+        tapTab("书库")
+        sleep(1)
+        shot("14-library-dark")
+        tapTab("浏览")
+        sleep(1)
+        shot("15-browse-dark")
+        tapTab("设置")
+        app.buttons["跟随系统"].firstMatch.tap()
     }
 }

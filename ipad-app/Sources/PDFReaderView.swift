@@ -22,6 +22,8 @@ struct PDFKitView: UIViewRepresentable {
     var nav: PDFNavRequest
     @Binding var currentPage: Int
     @Binding var totalPages: Int
+    var paper: ReaderPaper
+    var colorScheme: ColorScheme
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -31,7 +33,7 @@ struct PDFKitView: UIViewRepresentable {
         pdfView.displayMode = .singlePageContinuous
         pdfView.displayDirection = .vertical
         pdfView.displayBox = .mediaBox
-        pdfView.backgroundColor = UIColor(Ink.bg0)
+        pdfView.backgroundColor = UIColor(paper.color(colorScheme))
         pdfView.pageShadowsEnabled = false
         pdfView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         pdfView.document = PDFDocument(url: url)
@@ -47,6 +49,7 @@ struct PDFKitView: UIViewRepresentable {
     }
 
     func updateUIView(_ pdfView: PDFView, context: Context) {
+        pdfView.backgroundColor = UIColor(paper.color(colorScheme))
         if nav != context.coordinator.lastNav {
             context.coordinator.lastNav = nav
             Self.go(pdfView, to: nav.page)
@@ -75,7 +78,10 @@ struct PDFKitView: UIViewRepresentable {
                 guard let self, let view = note.object as? PDFView, view === self.pdfView,
                       let page = view.currentPage, let doc = view.document else { return }
                 let idx = doc.index(for: page) + 1
-                if self.parent.currentPage != idx { self.parent.currentPage = idx }
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.parent.currentPage != idx else { return }
+                    self.parent.currentPage = idx
+                }
             }
         }
 
@@ -89,12 +95,16 @@ struct PDFReaderView: View {
     @Environment(LibraryStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @Environment(\.horizontalSizeClass) private var hSize
+    @Environment(\.colorScheme) private var colorScheme
     let target: PDFTarget
+    var onBackToDetail: (() -> Void)? = nil
 
     @State private var page = 1
     @State private var total = 0
     @State private var nav: PDFNavRequest
-    @State private var readingMode: ReadingMode = .original
+    @State private var readingMode: ReadingMode
+    @State private var prefs = ReaderPrefs.load(defaultWide: UIDevice.current.userInterfaceIdiom == .pad)
+    @State private var translationEnabled: Bool
     @State private var showThumbs = true
     @State private var thumbs: [Int: UIImage] = [:]
     @State private var showShare = false
@@ -105,28 +115,40 @@ struct PDFReaderView: View {
 
     private var compact: Bool { hSize == .compact }
 
-    init(target: PDFTarget) {
+    init(target: PDFTarget, onBackToDetail: (() -> Void)? = nil) {
         self.target = target
+        self.onBackToDetail = onBackToDetail
         _nav = State(initialValue: PDFNavRequest(page: target.page, token: 0))
         _page = State(initialValue: target.page)
+        // 「阅读 PDF 原文」入口强制原文；通用入口只读取 PDF 自己的翻译偏好
+        let enabled = target.originalOnly ? false : UserDefaults.standard.bool(forKey: "readerTranslation.pdf.\(target.id)")
+        _translationEnabled = State(initialValue: enabled)
+        _readingMode = State(initialValue: enabled ? .translated : .original)
     }
 
     private var doc: Doc? { store.data.docs[target.id] }
+    private var translationKey: String { "readerTranslation.pdf.\(target.id)" }
     private var translationTarget: PageTranslateTarget { PageTranslateTarget(docId: target.id, page: page) }
 
     var body: some View {
         VStack(spacing: 0) {
             head
-            Rectangle().fill(Ink.line).frame(height: 1)
             readerContent
             if showThumbs && readingMode == .original {
-                Rectangle().fill(Ink.line).frame(height: 1)
+                Divider()
                 thumbStrip
             }
-            Rectangle().fill(Ink.line).frame(height: 1)
+            Divider()
             foot
         }
-        .background(Ink.bg0)
+        .background(prefs.paper.color(colorScheme))
+        .onAppear { store.markOpened(target.id) }
+        .onChange(of: translationEnabled) { _, enabled in
+            UserDefaults.standard.set(enabled, forKey: translationKey)
+            readingMode = enabled ? .translated : .original
+        }
+        .onChange(of: page) { _, _ in recordProgress() }
+        .onChange(of: total) { _, _ in recordProgress() }
         .task(id: target.id) {
             guard let pdf = PDFDocument(url: store.pdfURL(target.id)) else { return }
             total = pdf.pageCount
@@ -142,8 +164,21 @@ struct PDFReaderView: View {
         } message: {
             Text("输入页码后跳转，当前共 \(max(total, 1)) 页")
         }
-        .fullScreenCover(item: $aiTarget) { t in AIReaderView(id: t.id) }
-        .sheet(isPresented: $showSettings) { SettingsView() }
+        .fullScreenCover(item: $aiTarget) { t in
+            AIReaderView(id: t.id, onBackToDetail: onBackToDetail)
+        }
+        .sheet(isPresented: $showSettings) {
+            ReaderSettingsSheet(
+                prefs: $prefs,
+                translationEnabled: $translationEnabled,
+                cacheStatus: store.aiMeta[target.id] != nil ? "AI 重排已缓存" : nil,
+                typographyNote: "文字大小将在 AI 重排版中生效",
+                onOpenReflow: openReflow,
+                shareTitle: "分享 PDF",
+                onShare: shareFromSettings,
+                thumbnails: $showThumbs
+            )
+        }
         .sheet(isPresented: $showShare) { ShareSheet(items: [store.pdfURL(target.id)]) }
     }
 
@@ -154,15 +189,15 @@ struct PDFReaderView: View {
             pdfPane
         case .translated:
             if compact {
-                PageTranslateView(target: translationTarget, includeOriginal: true)
+                PageTranslateView(target: translationTarget, includeOriginal: true, paper: prefs.paper)
                     .id(translationTarget.id)
             } else {
                 GeometryReader { geometry in
                     HStack(spacing: 0) {
                         pdfPane
                             .frame(width: geometry.size.width * 0.58)
-                        Rectangle().fill(Ink.lineStrong).frame(width: 1)
-                        PageTranslateView(target: translationTarget, includeOriginal: false)
+                        Rectangle().fill(Ink.lineStrong).frame(width: 0.5)
+                        PageTranslateView(target: translationTarget, includeOriginal: false, paper: prefs.paper)
                             .frame(width: geometry.size.width * 0.42)
                             .id(translationTarget.id)
                     }
@@ -176,115 +211,42 @@ struct PDFReaderView: View {
             url: store.pdfURL(target.id),
             nav: nav,
             currentPage: $page,
-            totalPages: $total
+            totalPages: $total,
+            paper: prefs.paper,
+            colorScheme: colorScheme
         )
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(maxWidth: prefs.wide ? .infinity : 820)
+        .frame(maxHeight: .infinity)
         .accessibilityLabel("PDF 原文阅读区")
     }
 
     private var head: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 10) {
-                closeButton
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(doc?.title ?? target.id)
-                        .font(Serif.font(15, weight: .semibold))
-                        .foregroundStyle(Ink.ink)
-                        .lineLimit(1)
-                    Text("PDF 原文 · \(total) 页")
-                        .font(.caption)
-                        .foregroundStyle(Ink.muted)
-                }
-                Spacer(minLength: 8)
-                if compact {
-                    Button { aiTarget = AITarget(id: target.id) } label: {
-                        Image(systemName: "sparkles")
-                            .font(.body.weight(.medium))
-                            .foregroundStyle(Ink.cyan)
-                            .frame(width: 34, height: 34)
-                            .background(Ink.cyan.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(store.aiMeta[target.id] != nil ? "读重排版" : "AI 重排")
-                    Menu {
-                        Button { showThumbs.toggle() } label: {
-                            Label(showThumbs ? "隐藏缩略图" : "显示缩略图", systemImage: "rectangle.split.3x1")
-                        }
-                        Button { showShare = true } label: { Label("分享 PDF", systemImage: "square.and.arrow.up") }
-                        Button { showSettings = true } label: { Label("AI 模型设置", systemImage: "gearshape") }
-                    } label: {
-                        Image(systemName: "ellipsis.circle")
-                            .font(.title3)
-                            .foregroundStyle(Ink.inkDim)
-                            .frame(width: 34, height: 34)
-                    }
-                    .accessibilityLabel("更多阅读操作")
-                } else {
-                    modePicker.frame(width: 220)
-                    toolButton(showThumbs ? "rectangle.split.3x1.fill" : "rectangle.split.3x1", label: "缩略图栏") { showThumbs.toggle() }
-                    Button { aiTarget = AITarget(id: target.id) } label: {
-                        Label(store.aiMeta[target.id] != nil ? "读重排版" : "AI 重排", systemImage: "sparkles")
-                    }
-                    .buttonStyle(CyanButtonStyle())
-                    Button { showShare = true } label: {
-                        Image(systemName: "square.and.arrow.up")
-                    }
-                    .buttonStyle(QuietButtonStyle())
-                    .accessibilityLabel("分享 PDF")
-                }
-            }
-            .padding(.horizontal, 16)
-            .padding(.top, 10)
-            if compact {
-                HStack(spacing: 12) {
-                    modePicker
-                    Spacer()
-                    Text("\(page) / \(max(total, 1))")
-                        .font(.caption.weight(.medium).monospacedDigit())
-                        .foregroundStyle(Ink.faint)
-                }
-                .padding(.horizontal, 16)
-                .padding(.top, 10)
-            }
-        }
-        .padding(.bottom, 10)
-        .background(Ink.bg1)
+        ReaderBar(onBack: closeReader, onSettings: { showSettings = true })
     }
 
-    private var modePicker: some View {
-        Picker("阅读模式", selection: $readingMode) {
-            ForEach(ReadingMode.allCases) { mode in
-                Text(mode.title).tag(mode)
-            }
-        }
-        .pickerStyle(.segmented)
-        .tint(Ink.gold)
+    private func closeReader() {
+        if let onBackToDetail { onBackToDetail() } else { dismiss() }
     }
 
-    private var closeButton: some View {
-        Button { dismiss() } label: {
-            Image(systemName: "xmark")
-                .font(.caption.weight(.bold))
-                .foregroundStyle(Ink.inkDim)
-                .frame(width: 34, height: 34)
-                .background(Ink.bg3, in: Circle())
-                .overlay(Circle().strokeBorder(Ink.line, lineWidth: 1))
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("关闭 PDF 阅读")
+    private func recordProgress() {
+        guard total > 0 else { return }
+        store.setProgress(target.id, Double(page) / Double(total))
     }
 
-    private func toolButton(_ icon: String, label: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: icon)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(Ink.inkDim)
-                .frame(width: 34, height: 34)
-                .background(Ink.bg3, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Ink.line, lineWidth: 1))
+    private func openReflow() {
+        showSettings = false
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 380_000_000)
+            aiTarget = AITarget(id: target.id)
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
+    }
+
+    private func shareFromSettings() {
+        showSettings = false
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 380_000_000)
+            showShare = true
+        }
     }
 
     private func goPage(_ p: Int) {
@@ -313,12 +275,11 @@ struct PDFReaderView: View {
                                         .frame(width: 44, height: 60)
                                 }
                                 Text("\(p)")
-                                    .font(.caption2.weight(.medium).monospacedDigit())
+                                    .font(.caption.weight(.medium).monospacedDigit())
                                     .foregroundStyle(p == page ? Ink.gold : Ink.faint)
                             }
                             .padding(5)
                             .background(p == page ? Ink.bg3 : Color.clear, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(p == page ? Ink.gold.opacity(0.5) : Color.clear, lineWidth: 1))
                         }
                         .buttonStyle(.plain)
                         .id(p)
@@ -368,11 +329,9 @@ struct PDFReaderView: View {
                     .textFieldStyle(.plain)
                     .font(.subheadline.monospacedDigit())
                     .foregroundStyle(Ink.ink)
-                    .frame(width: 56)
+                    .frame(width: 56, height: Design.minTap)
                     .padding(.horizontal, 10)
-                    .padding(.vertical, 7)
                     .background(Ink.bg3, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Ink.line, lineWidth: 1))
                     .onSubmit { jumpSubmit() }
                 Button("跳转") { jumpSubmit() }
                     .buttonStyle(QuietButtonStyle())
@@ -384,19 +343,19 @@ struct PDFReaderView: View {
                         Label(showThumbs ? "隐藏缩略图" : "显示缩略图", systemImage: "rectangle.split.3x1")
                     }
                     Button { showShare = true } label: { Label("分享 PDF", systemImage: "square.and.arrow.up") }
-                    Button { showSettings = true } label: { Label("AI 模型设置", systemImage: "gearshape") }
                 } label: {
                     Image(systemName: "ellipsis.circle")
                         .font(.title3)
                         .foregroundStyle(Ink.inkDim)
-                        .frame(width: 34, height: 34)
+                        .frame(width: Design.minTap, height: Design.minTap)
+                        .contentShape(Rectangle())
                 }
                 .accessibilityLabel("更多翻页操作")
             }
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 9)
-        .background(Ink.bg1)
+        .padding(.vertical, 6)
+        .background(.regularMaterial)
     }
 
     private func jumpSubmit() {

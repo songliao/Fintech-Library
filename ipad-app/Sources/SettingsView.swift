@@ -31,8 +31,6 @@ struct SettingsView: View {
                 storageSection
                 aboutSection
             }
-            .scrollContentBackground(.hidden)
-            .background(Ink.bg0)
             .frame(maxWidth: hSize == .regular ? 860 : .infinity)
             .navigationTitle("设置")
             .navigationBarTitleDisplayMode(.inline)
@@ -55,7 +53,6 @@ struct SettingsView: View {
                 }
             }
             .pickerStyle(.segmented)
-            .listRowBackground(Ink.bg1)
         } header: {
             Text("外观")
         } footer: {
@@ -67,7 +64,6 @@ struct SettingsView: View {
         Section {
             ForEach(AIProvider.allCases) { p in
                 Button { selectProvider(p) } label: { providerRow(p) }
-                    .listRowBackground(Ink.bg1)
             }
             Group {
                 if customModel {
@@ -99,6 +95,7 @@ struct SettingsView: View {
                     }
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(Ink.cyan)
+                    .frame(minHeight: Design.minTap)
                     Spacer()
                     if fetchingModels {
                         ProgressView().controlSize(.small)
@@ -107,6 +104,7 @@ struct SettingsView: View {
                             Label("获取最新模型", systemImage: "arrow.down.circle")
                         }
                         .font(.subheadline.weight(.semibold))
+                        .frame(minHeight: Design.minTap)
                         .disabled(token.trimmingCharacters(in: .whitespaces).isEmpty)
                     }
                 }
@@ -130,6 +128,8 @@ struct SettingsView: View {
                     Button { reveal.toggle() } label: {
                         Image(systemName: reveal ? "eye.slash" : "eye")
                             .foregroundStyle(Ink.muted)
+                            .frame(width: Design.minTap, height: Design.minTap)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(reveal ? "隐藏 API Key" : "显示 API Key")
@@ -137,6 +137,7 @@ struct SettingsView: View {
                 HStack(spacing: 12) {
                     Button("保存 API Key") { saveToken() }
                         .font(.subheadline.weight(.semibold))
+                        .frame(minHeight: Design.minTap)
                     Spacer()
                     Button { fetchModels(saveToken: true) } label: {
                         if fetchingModels {
@@ -146,6 +147,7 @@ struct SettingsView: View {
                         }
                     }
                     .font(.subheadline.weight(.semibold))
+                    .frame(minHeight: Design.minTap)
                     .disabled(token.trimmingCharacters(in: .whitespaces).isEmpty || fetchingModels)
                 }
                 Button { runConnectionTest() } label: {
@@ -162,7 +164,6 @@ struct SettingsView: View {
                         .foregroundStyle(result.ok ? Ink.green : Ink.amber)
                 }
             }
-            .listRowBackground(Ink.bg1)
         } header: {
             Text("AI 服务与模型")
         } footer: {
@@ -302,7 +303,6 @@ struct SettingsView: View {
         } header: {
             Text("存储")
         }
-        .listRowBackground(Ink.bg1)
     }
 
     private var aboutSection: some View {
@@ -323,7 +323,6 @@ struct SettingsView: View {
         } header: {
             Text("关于")
         }
-        .listRowBackground(Ink.bg1)
     }
 
     static func savedModels(for provider: AIProvider) -> [AIModelOption] {

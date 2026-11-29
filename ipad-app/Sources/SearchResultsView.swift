@@ -30,6 +30,7 @@ struct SearchResultsView: View {
                         Button("清除") { store.clearSearch() }
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(Ink.cyan)
+                            .frame(minHeight: Design.minTap)
                     }
                     if store.filtered.isEmpty {
                         emptyResults
@@ -56,7 +57,7 @@ struct SearchResultsView: View {
             .padding(.bottom, 32)
         }
         .background(Ink.bg0)
-        .scrollIndicators(.visible)
+        .scrollIndicators(.automatic)
     }
 
     private var searchPrompt: some View {
@@ -66,7 +67,7 @@ struct SearchResultsView: View {
                 .foregroundStyle(Ink.gold)
             Text("搜索你的研究库")
                 .font(.title3.weight(.semibold))
-                            .fontDesign(.serif)
+                .fontDesign(.serif)
                 .foregroundStyle(Ink.ink)
             Text("支持标题、作者、来源、摘要、研究主题与标签。")
                 .font(.subheadline)

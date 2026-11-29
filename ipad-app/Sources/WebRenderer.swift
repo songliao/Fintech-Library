@@ -1,9 +1,45 @@
 import SwiftUI
 import WebKit
 
+enum ReaderPaper: String, Codable, CaseIterable, Identifiable {
+    case warm, white, cool
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .warm: return "暖纸"
+        case .white: return "纯白"
+        case .cool: return "青纸"
+        }
+    }
+    func color(_ scheme: ColorScheme) -> Color {
+        let hex: UInt32
+        switch (self, scheme) {
+        case (.warm, .dark): hex = 0x0f141e
+        case (.warm, .light): hex = 0xf3eee4
+        case (.white, .dark): hex = 0x111827
+        case (.white, .light): hex = 0xffffff
+        case (.cool, .dark): hex = 0x0d1b1e
+        case (.cool, .light): hex = 0xedf4f5
+        @unknown default: hex = 0x0f141e
+        }
+        return Color(hex: hex)
+    }
+}
+
 struct ReaderPrefs: Codable, Equatable {
     var fs: Int = 1
     var wide = false
+    var paper: ReaderPaper = .warm
+
+    var fontSize: Double { [14.5, 16, 18.5][max(0, min(fs, 2))] }
+
+    init() {}
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        fs = (try? c.decode(Int.self, forKey: .fs)) ?? 1
+        wide = (try? c.decode(Bool.self, forKey: .wide)) ?? false
+        paper = (try? c.decode(ReaderPaper.self, forKey: .paper)) ?? .warm
+    }
 
     static func load(defaultWide: Bool = false) -> ReaderPrefs {
         guard let raw = UserDefaults.standard.data(forKey: "readerPrefs"),
@@ -18,6 +54,316 @@ struct ReaderPrefs: Codable, Equatable {
         if let raw = try? JSONEncoder().encode(self) {
             UserDefaults.standard.set(raw, forKey: "readerPrefs")
         }
+    }
+}
+
+private extension Button {
+    @MainActor
+    @ViewBuilder
+    func readerGlassStyle() -> some View {
+        if #available(iOS 26, *) {
+            self.buttonStyle(.glass)
+        } else {
+            self.buttonStyle(.plain)
+                .background(.ultraThinMaterial, in: Capsule())
+                .overlay(Capsule().strokeBorder(Ink.lineStrong, lineWidth: 1))
+        }
+    }
+}
+
+struct ReaderBar: View {
+    let onBack: () -> Void
+    let onSettings: () -> Void
+    var floating = false
+
+    var body: some View {
+        Group {
+            if #available(iOS 26, *) {
+                GlassEffectContainer(spacing: floating ? 4 : 12) {
+                    controls
+                }
+            } else {
+                controls
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, floating ? 4 : 6)
+    }
+
+    @ViewBuilder
+    private var controls: some View {
+        HStack(spacing: floating ? 4 : 12) {
+            Button(action: onBack) {
+                Image(systemName: "chevron.left")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(Ink.inkDim)
+                    .frame(width: Design.minTap, height: Design.minTap)
+            }
+            .readerGlassStyle()
+            .accessibilityLabel("返回")
+            if !floating { Spacer() }
+            Button(action: onSettings) {
+                Image(systemName: "slider.horizontal.3")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(Ink.inkDim)
+                    .frame(width: Design.minTap, height: Design.minTap)
+            }
+            .readerGlassStyle()
+            .accessibilityLabel("页面设置")
+        }
+    }
+}
+
+struct ReaderSettingsSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
+    @AppStorage("appTheme") private var themeRaw = ThemeMode.system.rawValue
+    @Binding var prefs: ReaderPrefs
+    @Binding var translationEnabled: Bool
+
+    var translationBusy = false
+    var translationError: String?
+    var cacheStatus: String?
+    var typographyNote: String?
+    var onTranslationRetry: () -> Void = {}
+    var onReadPDF: (() -> Void)? = nil
+    var onOpenReflow: (() -> Void)? = nil
+    var onRegenerate: (() -> Void)? = nil
+    var shareTitle = "分享"
+    var onShare: () -> Void = {}
+    var thumbnails: Binding<Bool>? = nil
+    @State private var showAISettings = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("页面设置")
+                    .font(.title3.weight(.semibold))
+                    .fontDesign(.serif)
+                    .foregroundStyle(Ink.ink)
+                Spacer()
+                Button { dismiss() } label: {
+                    Image(systemName: "xmark")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(Ink.inkDim)
+                        .frame(width: Design.minTap, height: Design.minTap)
+                        .glassSurface(in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("关闭页面设置")
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 12)
+            .padding(.bottom, 8)
+
+            ScrollView {
+                VStack(spacing: 12) {
+                    typographyGroup
+                    paperGroup
+                    translationGroup
+                    if let thumbnails {
+                        settingsGroup {
+                            Toggle("显示缩略图", isOn: thumbnails)
+                                .tint(Ink.gold)
+                        }
+                    }
+                    actionsGroup
+                }
+                .frame(maxWidth: 720, alignment: .leading)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 24)
+            }
+            .scrollIndicators(.hidden)
+            .presentationContentInteraction(.scrolls)
+            .accessibilityIdentifier("readerSettingsScroll")
+        }
+        .background(Ink.bg0)
+        .onChange(of: prefs) { _, _ in prefs.save() }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        .sheet(isPresented: $showAISettings) { SettingsView() }
+    }
+
+    private var typographyGroup: some View {
+        settingsGroup {
+            HStack {
+                Text("文字大小")
+                    .foregroundStyle(Ink.inkDim)
+                Spacer()
+                Button { prefs.fs = max(0, prefs.fs - 1) } label: {
+                    Image(systemName: "minus")
+                        .font(.body.weight(.semibold))
+                        .frame(width: Design.minTap, height: Design.minTap)
+                        .background(Ink.bg3, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .disabled(prefs.fs == 0)
+                .accessibilityLabel("缩小字号")
+                Text("\(Int((prefs.fontSize / 16 * 100).rounded()))%")
+                    .font(.subheadline.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(Ink.ink)
+                    .frame(width: 52)
+                Button { prefs.fs = min(2, prefs.fs + 1) } label: {
+                    Image(systemName: "plus")
+                        .font(.body.weight(.semibold))
+                        .frame(width: Design.minTap, height: Design.minTap)
+                        .background(Ink.bg3, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .disabled(prefs.fs == 2)
+                .accessibilityLabel("放大字号")
+            }
+            Divider()
+            HStack {
+                Text("页面宽度")
+                    .foregroundStyle(Ink.inkDim)
+                Spacer()
+                Picker("页面宽度", selection: $prefs.wide) {
+                    Text("舒适").tag(false)
+                    Text("宽屏").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .frame(width: 150)
+                .tint(Ink.gold)
+            }
+            if let typographyNote {
+                Text(typographyNote)
+                    .font(.caption)
+                    .foregroundStyle(Ink.faint)
+                    .padding(.top, 8)
+            }
+        }
+    }
+
+    private var paperGroup: some View {
+        settingsGroup {
+            HStack {
+                Text("纸张颜色")
+                    .foregroundStyle(Ink.inkDim)
+                Spacer()
+                HStack(spacing: 12) {
+                    ForEach(ReaderPaper.allCases) { paper in
+                        Button { prefs.paper = paper } label: {
+                            VStack(spacing: 4) {
+                                ZStack {
+                                    Circle().fill(paper.color(colorScheme)).frame(width: 30, height: 30)
+                                    Circle().strokeBorder(Ink.lineStrong, lineWidth: 1)
+                                    if prefs.paper == paper {
+                                        Image(systemName: "checkmark")
+                                            .font(.caption.weight(.bold))
+                                            .foregroundStyle(prefs.paper == .white && colorScheme == .light ? Ink.ink : .white)
+                                    }
+                                }
+                                Text(paper.label)
+                                    .font(.caption2)
+                                    .foregroundStyle(Ink.muted)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .frame(minWidth: Design.minTap, minHeight: Design.minTap)
+                        .accessibilityLabel(paper.label)
+                        .accessibilityAddTraits(prefs.paper == paper ? .isSelected : [])
+                    }
+                }
+            }
+            Divider()
+            HStack {
+                Text("外观")
+                    .foregroundStyle(Ink.inkDim)
+                Spacer()
+                Picker("外观", selection: $themeRaw) {
+                    ForEach(ThemeMode.allCases) { mode in Text(mode.label).tag(mode.rawValue) }
+                }
+                .pickerStyle(.segmented)
+                .frame(width: 220)
+                .tint(Ink.gold)
+            }
+        }
+    }
+
+    private var translationGroup: some View {
+        settingsGroup {
+            Toggle("AI 翻译", isOn: $translationEnabled)
+                .tint(Ink.gold)
+            Text("在原文段落下显示中文译文；已有缓存不消耗 token。")
+                .font(.caption)
+                .foregroundStyle(Ink.muted)
+                .padding(.top, 6)
+            if translationBusy {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("AI 正在翻译，完成后自动缓存")
+                        .font(.caption)
+                        .foregroundStyle(Ink.cyan)
+                }
+                .padding(.top, 8)
+            }
+            if let translationError {
+                Text(translationError)
+                    .font(.caption)
+                    .foregroundStyle(Ink.amber)
+                    .padding(.top, 8)
+                HStack(spacing: 12) {
+                    Button("重试翻译", action: onTranslationRetry)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Ink.cyan)
+                        .frame(minHeight: Design.minTap)
+                    Button("配置 API Key") { showAISettings = true }
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Ink.cyan)
+                        .frame(minHeight: Design.minTap)
+                }
+                .padding(.top, 6)
+            }
+            if let cacheStatus {
+                Label(cacheStatus, systemImage: "checkmark.circle.fill")
+                    .font(.caption)
+                    .foregroundStyle(Ink.green)
+                    .padding(.top, 8)
+            }
+        }
+    }
+
+    private var actionsGroup: some View {
+        settingsGroup {
+            if let onReadPDF {
+                Button(action: onReadPDF) {
+                    settingsAction("阅读 PDF 原文", icon: "doc.richtext")
+                }
+            }
+            if let onOpenReflow {
+                Button(action: onOpenReflow) {
+                    settingsAction("打开 AI 重排", icon: "sparkles")
+                }
+            }
+            if let onRegenerate {
+                Button { showAISettings = false; onRegenerate() } label: {
+                    settingsAction("重新生成 AI 重排", icon: "arrow.clockwise")
+                }
+                .disabled(translationBusy)
+            }
+            Button { showAISettings = false; onShare() } label: {
+                settingsAction(shareTitle, icon: "square.and.arrow.up")
+            }
+            Button { showAISettings = true } label: {
+                settingsAction("AI 模型与 API Key", icon: "key")
+            }
+        }
+    }
+
+    private func settingsAction(_ title: String, icon: String) -> some View {
+        Label(title, systemImage: icon)
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(Ink.inkDim)
+            .frame(maxWidth: .infinity, minHeight: Design.minTap, alignment: .leading)
+    }
+
+    private func settingsGroup<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 10) { content() }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Ink.bg1, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 }
 
@@ -106,6 +452,7 @@ struct ReaderWebView: UIViewRepresentable {
     var colorScheme: ColorScheme?
     var initialOffset: Double?
     var onOffset: (Double) -> Void
+    var onProgress: (Double) -> Void = { _ in }
     var onScrollDirection: (Bool) -> Void
     var onReady: () -> Void
 
@@ -183,7 +530,7 @@ struct ReaderWebView: UIViewRepresentable {
 
         func applyPrefs() {
             let p = parent.prefs
-            web?.evaluateJavaScript("window.flPrefs && flPrefs(\(p.fs), \(p.wide))")
+            web?.evaluateJavaScript("window.flPrefs && flPrefs(\(p.fs), \(p.wide), \"\(p.paper.rawValue)\")")
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -232,6 +579,7 @@ struct ReaderWebView: UIViewRepresentable {
             guard force || now - lastProgressSave >= 0.25 else { return }
             lastProgressSave = now
             parent.onOffset(value)
+            parent.onProgress(min(1, max(0, Double(scroll.contentOffset.y) / Double(maxOffset))))
         }
 
         func webView(
@@ -280,7 +628,9 @@ enum ReaderContent {
             var insert = ""
             if let refs = meta?.figs[String(page)], !refs.isEmpty, !inner.contains("<img") {
                 let imgs = refs.map { ref in
-                    "<img src=\"flib://figs/\(enc(id))/\(enc(ref.name))\" alt=\"原文第 \(page) 页图版\" width=\"\(ref.w)\" height=\"\(ref.h)\">"
+                    let width = ref.w.map { " width=\"\($0)\"" } ?? ""
+                    let height = ref.h.map { " height=\"\($0)\"" } ?? ""
+                    return "<img src=\"flib://figs/\(enc(id))/\(enc(ref.name))\" alt=\"原文第 \(page) 页图版\"\(width)\(height)>"
                 }.joined()
                 insert += "<div class=\"fig-imgs\">\(imgs)</div>"
             }
@@ -296,6 +646,72 @@ enum ReaderContent {
 
     static func enc(_ s: String) -> String {
         s.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? s
+    }
+
+    struct TranslationBlock: Sendable {
+        let id: Int
+        let range: NSRange
+        let html: String
+        let text: String
+    }
+
+    static func translationBlocks(_ html: String) -> [TranslationBlock] {
+        guard let re = try? NSRegularExpression(pattern: "<(h[1-4]|p|li|figcaption)\\b[^>]*>([\\s\\S]*?)</\\1>") else { return [] }
+        let ns = html as NSString
+        var accepted: [NSRange] = []
+        var blocks: [TranslationBlock] = []
+        for match in re.matches(in: html, range: NSRange(location: 0, length: ns.length)) {
+            if accepted.contains(where: { NSIntersectionRange($0, match.range).length > 0 }) { continue }
+            let inner = ns.substring(with: match.range(at: 2))
+            let text = plainText(inner)
+            guard text.count >= 2 else { continue }
+            accepted.append(match.range)
+            blocks.append(TranslationBlock(id: blocks.count, range: match.range, html: ns.substring(with: match.range), text: text))
+        }
+        return blocks
+    }
+
+    static func applyingReflowTranslation(_ html: String, translation: AIService.ReflowTranslation) -> String {
+        var lookup: [String: String] = [:]
+        for segment in translation.segments {
+            let key = normalizeTranslationText(segment.orig)
+            if !key.isEmpty { lookup[key] = segment.trans }
+        }
+        guard !lookup.isEmpty else { return html }
+        var out = html
+        for block in translationBlocks(html).reversed() {
+            guard let translated = lookup[normalizeTranslationText(block.text)] else { continue }
+            let insertion = "<div class=\"ai-translation\"><span>AI 翻译</span><div>\(htmlEscape(translated))</div></div>"
+            if let range = Range(block.range, in: out) {
+                out.insert(contentsOf: insertion, at: range.upperBound)
+            }
+        }
+        return out
+    }
+
+    private static func normalizeTranslationText(_ text: String) -> String {
+        plainText(text).lowercased()
+    }
+
+    private static func plainText(_ html: String) -> String {
+        var text = html.replacingOccurrences(of: "<[^>]+>", with: " ", options: .regularExpression)
+        text = text.replacingOccurrences(of: "&nbsp;", with: " ")
+        text = text.replacingOccurrences(of: "&amp;", with: "&")
+        text = text.replacingOccurrences(of: "&lt;", with: "<")
+        text = text.replacingOccurrences(of: "&gt;", with: ">")
+        text = text.replacingOccurrences(of: "&quot;", with: "\"")
+        text = text.replacingOccurrences(of: "&#39;", with: "'")
+        if let re = try? NSRegularExpression(pattern: "&#(\\d+);") {
+            let ns = text as NSString
+            for match in re.matches(in: text, range: NSRange(location: 0, length: ns.length)).reversed() {
+                guard let value = UInt32(ns.substring(with: match.range(at: 1))),
+                      let scalar = Unicode.Scalar(value) else { continue }
+                if let range = Range(match.range, in: text) {
+                    text.replaceSubrange(range, with: String(scalar))
+                }
+            }
+        }
+        return text.components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }.joined(separator: " ")
     }
 
     static func lead(_ doc: Doc?) -> String {
@@ -329,14 +745,14 @@ enum ReaderContent {
     }
 
     static let css = """
-    :root{--fs:16px}
+    :root{--fs:16px;--page-bg:#0f141e;--page-ink:#e9e4d8}
     *{box-sizing:border-box}
     html,body{margin:0;padding:0}
-    body{background:#0f141e;color:#e9e4d8;font-family:Georgia,"Songti SC","Noto Serif SC",serif;line-height:1.95;-webkit-text-size-adjust:100%}
+    body{background:var(--page-bg);color:var(--page-ink);font-family:Georgia,"Songti SC","Noto Serif SC",serif;line-height:1.95;-webkit-text-size-adjust:100%}
     article{max-width:760px;margin:0 auto;padding:44px 26px 90px;font-size:var(--fs)}
     ::-webkit-scrollbar{width:10px;height:10px}
     ::-webkit-scrollbar-track{background:transparent}
-    ::-webkit-scrollbar-thumb{background:rgba(148,163,190,.28);border-radius:6px;border:2px solid #0f141e}
+    ::-webkit-scrollbar-thumb{background:rgba(148,163,190,.28);border-radius:6px;border:2px solid var(--page-bg)}
     ::-webkit-scrollbar-thumb:hover{background:rgba(148,163,190,.45)}
     .ai-lead{margin-bottom:34px;padding-bottom:26px;border-bottom:1px solid rgba(148,163,190,.16)}
     .ai-lead-kicker{font-family:Menlo,Consolas,monospace;font-size:11px;letter-spacing:.22em;color:#6fb9c6;margin-bottom:12px}
@@ -373,15 +789,24 @@ enum ReaderContent {
     .ai-figure figcaption{font-family:-apple-system,"PingFang SC",sans-serif;font-weight:600;font-size:12.5px;color:#6fb9c6;margin-bottom:6px}
     .fig-desc{font-family:-apple-system,"PingFang SC",sans-serif;font-size:13px;line-height:1.8;color:#8b93a7;margin:0 0 8px}
     .fig-src{font-family:Menlo,Consolas,monospace;font-size:11.5px;color:#d7a548;border-bottom:1px dashed rgba(215,165,72,.5)}
+    .ai-translation{margin:10px 0 20px;padding:12px 15px;border-left:3px solid #6fb9c6;border-radius:0 10px 10px 0;background:rgba(111,185,198,.07);font-family:-apple-system,"PingFang SC",sans-serif;font-size:.9em;line-height:1.85;color:#c6c2b6}
+    .ai-translation>span{display:block;margin-bottom:5px;font-size:10px;font-weight:700;letter-spacing:.16em;color:#6fb9c6}
+    @media (prefers-color-scheme: dark){
+    body[data-paper="white"]{--page-bg:#111827}
+    body[data-paper="cool"]{--page-bg:#0d1b1e}
+    }
     @media (prefers-color-scheme: light){
     \(lightOverrides)
     }
     """
 
     static let lightOverrides = """
+    :root{--page-bg:#f3eee4;--page-ink:#202b33}
     html{color-scheme:light}
-    body{background:#f3eee4;color:#202b33}
-    body ::-webkit-scrollbar-thumb{background:rgba(108,116,111,.3);border-color:#f3eee4}
+    body{background:var(--page-bg);color:#202b33}
+    body[data-paper="white"]{--page-bg:#ffffff}
+    body[data-paper="cool"]{--page-bg:#edf4f5}
+    body ::-webkit-scrollbar-thumb{background:rgba(108,116,111,.3);border-color:var(--page-bg)}
     body .ai-lead{border-bottom-color:rgba(117,102,78,.2)}
     body .ai-lead-kicker{color:#0e7475}
     body .ai-lead h1,body h1,body h2,body h3,body h4{color:#202b33}
@@ -407,6 +832,8 @@ enum ReaderContent {
     body .ai-figure figcaption{color:#0e7475}
     body .fig-desc{color:#6c746f}
     body .fig-src{color:#956512;border-bottom-color:rgba(149,101,18,.5)}
+    body .ai-translation{border-left-color:#0e7475;background:rgba(14,116,117,.06);color:#47535a}
+    body .ai-translation>span{color:#0e7475}
     """
 
     static func exportHTML(doc: Doc?, body: String) -> String {

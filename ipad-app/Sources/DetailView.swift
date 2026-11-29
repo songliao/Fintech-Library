@@ -44,7 +44,12 @@ struct DetailView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("关闭") { dismiss() }
+                    Button {
+                        showShare = true
+                    } label: {
+                        Image(systemName: "square.and.arrow.up")
+                    }
+                    .accessibilityLabel("分享 PDF")
                 }
             }
         }
@@ -69,7 +74,7 @@ struct DetailView: View {
             HStack(spacing: 8) {
                 TypeBadge(type: doc.type)
                 Text(doc.venue.isEmpty ? "未标注来源" : doc.venue)
-                    .font(.system(size: 11.5, weight: .medium))
+                    .font(.caption.weight(.medium))
                     .foregroundStyle(Ink.cyan)
                     .lineLimit(1)
             }
@@ -78,20 +83,22 @@ struct DetailView: View {
                 .foregroundStyle(Ink.ink)
                 .fixedSize(horizontal: false, vertical: true)
             Text(doc.authorLine.isEmpty ? "未知作者" : doc.authorLine)
-                .font(.system(size: 13.5))
+                .font(.subheadline)
                 .foregroundStyle(Ink.inkDim)
-            HStack(spacing: 6) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: compact ? 132 : 148), spacing: 8)], alignment: .leading, spacing: 8) {
                 ForEach(doc.topics, id: \.self) { t in
-                    HStack(spacing: 5) {
-                        Circle().fill(TopicMeta.color(t)).frame(width: 6, height: 6)
+                    HStack(spacing: 7) {
+                        Circle().fill(TopicMeta.color(t)).frame(width: 7, height: 7)
                         Text(t)
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(Ink.muted)
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(Ink.inkDim)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .multilineTextAlignment(.leading)
                     }
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(Ink.bg2, in: Capsule())
-                    .overlay(Capsule().strokeBorder(Ink.line, lineWidth: 1))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 9)
+                    .background(Ink.bg2, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
             }
         }
@@ -104,7 +111,7 @@ struct DetailView: View {
             } label: {
                 Label("阅读 PDF", systemImage: "doc.richtext")
             }
-            .buttonStyle(GoldButtonStyle())
+            .appProminentAction()
             Button {
                 Task { @MainActor in
                     await AIService.analyzeBatch(ids: [id], store: store)
@@ -129,26 +136,24 @@ struct DetailView: View {
                 }
                 .buttonStyle(QuietButtonStyle())
             }
-            Button {
-                showShare = true
-            } label: {
-                Image(systemName: "square.and.arrow.up")
-            }
-            .buttonStyle(QuietButtonStyle())
-            .accessibilityLabel("分享 PDF")
         }
     }
 
     private func stateRow(_ doc: Doc) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Picker("阅读状态", selection: Binding(
-                get: { doc.status },
-                set: { new in store.update(id) { $0.status = new } }
-            )) {
-                ForEach(ReadStatus.allCases) { s in Text(s.label).tag(s.rawValue) }
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                StatusDot(status: doc.readState.rawValue)
+                Spacer()
+                Button {
+                    store.setRead(id, doc.readState != .read)
+                } label: {
+                    Label(doc.readState == .read ? "取消已读" : "标记已读",
+                          systemImage: doc.readState == .read ? "checkmark.circle.fill" : "checkmark.circle")
+                }
+                .buttonStyle(QuietButtonStyle())
             }
-            .pickerStyle(.segmented)
-            .frame(maxWidth: compact ? .infinity : 320)
+            ReadingProgress(doc: doc)
+                .frame(maxWidth: compact ? .infinity : 320)
             HStack(spacing: 3) {
                 ForEach(1...5, id: \.self) { i in
                     Button {
@@ -157,6 +162,8 @@ struct DetailView: View {
                         Image(systemName: i <= doc.rating ? "star.fill" : "star")
                             .font(.title3)
                             .foregroundStyle(i <= doc.rating ? Ink.gold : Ink.faint)
+                            .frame(width: Design.minTap, height: Design.minTap)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("评分 \(i) 星")
@@ -168,6 +175,8 @@ struct DetailView: View {
                     Image(systemName: doc.favorite ? "bookmark.fill" : "bookmark")
                         .font(.title3)
                         .foregroundStyle(doc.favorite ? Ink.gold : Ink.faint)
+                        .frame(width: Design.minTap, height: Design.minTap)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(doc.favorite ? "取消收藏" : "收藏")
@@ -178,22 +187,22 @@ struct DetailView: View {
     private func aiCard(_ doc: Doc) -> some View {
         HStack(spacing: 12) {
             Image(systemName: "sparkles")
-                .font(.system(size: 17))
+                .font(.body)
                 .foregroundStyle(Ink.cyan)
             VStack(alignment: .leading, spacing: 3) {
                 if let meta = store.aiMeta[id] {
                     Text("重排缓存 · \(meta.model)")
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Ink.ink)
                     Text("\(meta.chunks) 段 · \(fmtDate(meta.createdDate)) · KaTeX 公式 · 仅保留最新版本")
-                        .font(.system(size: 11.5))
+                        .font(.caption)
                         .foregroundStyle(Ink.muted)
                 } else {
                     Text("尚未重排")
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Ink.ink)
                     Text("使用上方「AI重排」生成可阅读版本；阅读已有缓存不消耗 token。")
-                        .font(.system(size: 11.5))
+                        .font(.caption)
                         .foregroundStyle(Ink.muted)
                 }
             }
@@ -219,11 +228,11 @@ struct DetailView: View {
             ForEach(items, id: \.0) { k, v in
                 VStack(alignment: .leading, spacing: 3) {
                     Text(k)
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .tracking(1.2)
+                        .font(.caption2.weight(.semibold))
+                        .tracking(0.8)
                         .foregroundStyle(Ink.faint)
                     Text(v)
-                        .font(.system(size: 14, weight: .medium))
+                        .font(.subheadline.weight(.medium))
                         .foregroundStyle(Ink.inkDim)
                         .lineLimit(2)
                         .textSelection(.enabled)
@@ -231,7 +240,6 @@ struct DetailView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(12)
                 .background(Ink.bg2, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Ink.line, lineWidth: 1))
             }
         }
     }
@@ -241,35 +249,32 @@ struct DetailView: View {
             sectionTitle("标签")
             FlowLayout(spacing: 6) {
                 ForEach(doc.tags, id: \.self) { tag in
-                    HStack(spacing: 5) {
-                        Text(tag)
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(Ink.inkDim)
-                        Button {
-                            store.update(id) { $0.tags.removeAll { $0 == tag } }
-                        } label: {
+                    Button {
+                        store.update(id) { $0.tags.removeAll { $0 == tag } }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Text(tag)
+                                .font(.caption.weight(.medium))
                             Image(systemName: "xmark")
-                                .font(.system(size: 9, weight: .bold))
-                                .foregroundStyle(Ink.faint)
+                                .font(.caption2.weight(.bold))
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("移除标签 \(tag)")
+                        .foregroundStyle(Ink.inkDim)
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: Design.minTap)
+                        .background(Ink.bg2, in: Capsule())
                     }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(Ink.bg2, in: Capsule())
-                    .overlay(Capsule().strokeBorder(Ink.lineStrong, lineWidth: 1))
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("移除标签 \(tag)")
                 }
             }
             HStack(spacing: 8) {
                 TextField("添加标签…", text: $newTag)
                     .textFieldStyle(.plain)
-                    .font(.system(size: 13))
+                    .font(.subheadline)
                     .foregroundStyle(Ink.ink)
                     .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(Ink.bg2, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Ink.line, lineWidth: 1))
+                    .frame(minHeight: Design.minTap)
+                    .background(Ink.bg2, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     .onSubmit(addTag)
                 Button("添加", action: addTag)
                     .buttonStyle(QuietButtonStyle())
@@ -292,51 +297,46 @@ struct DetailView: View {
                 get: { doc.notes },
                 set: { new in store.update(id) { $0.notes = new } }
             ))
-            .font(.system(size: 13.5))
+            .font(.subheadline)
             .foregroundStyle(Ink.ink)
             .scrollContentBackground(.hidden)
             .frame(minHeight: 110)
             .padding(10)
             .background(Ink.bg2, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Ink.line, lineWidth: 1))
             Text("自动保存到本机")
-                .font(.system(size: 10.5))
+                .font(.caption2)
                 .foregroundStyle(Ink.faint)
         }
     }
 
     private func abstractSection(_ doc: Doc) -> some View {
-        VStack(alignment: .leading, spacing: 9) {
-            sectionTitle(doc.abstractZh == nil ? "摘要" : "中文摘要（AI）")
-            if let zh = doc.abstractZh, !zh.isEmpty {
-                Text(zh)
-                    .font(.system(size: 13.5))
-                    .lineSpacing(5)
+        let translatedAbstract = doc.abstractZh?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let originalAbstract = doc.abstract.trimmingCharacters(in: .whitespacesAndNewlines)
+        return VStack(alignment: .leading, spacing: 9) {
+            sectionTitle(translatedAbstract.isEmpty ? "摘要" : "中文摘要（AI）")
+            if !translatedAbstract.isEmpty {
+                Text(translatedAbstract)
+                    .font(.subheadline)
+                    .lineSpacing(4)
                     .foregroundStyle(Ink.ink)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(14)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(Ink.goldSoft, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Ink.gold.opacity(0.3), lineWidth: 1))
             }
-            if doc.abstract.isEmpty {
+            if originalAbstract.isEmpty && translatedAbstract.isEmpty {
                 Text("暂无摘要，可由 AI图书管理员自动生成。")
-                    .font(.system(size: 13))
+                    .font(.subheadline)
                     .foregroundStyle(Ink.faint)
-            } else {
-                Text(doc.abstract)
-                    .font(.system(size: 13.5))
-                    .lineSpacing(5)
+            } else if !originalAbstract.isEmpty {
+                Text(originalAbstract)
+                    .font(.subheadline)
+                    .lineSpacing(4)
                     .foregroundStyle(Ink.inkDim)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(14)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Ink.goldSoft.opacity(0.5), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .overlay(alignment: .leading) {
-                        UnevenRoundedRectangle(topLeadingRadius: 10, bottomLeadingRadius: 10)
-                            .fill(Ink.goldDeep)
-                            .frame(width: 3)
-                    }
+                    .background(Ink.bg1, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
         }
     }

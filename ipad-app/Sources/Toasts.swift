@@ -4,27 +4,26 @@ struct ToastView: View {
     let toast: Toast
     var body: some View {
         HStack(spacing: 10) {
-            Circle()
-                .fill(color)
-                .frame(width: 7, height: 7)
+            Image(systemName: symbol)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(color)
             Text(toast.msg)
-                .font(.system(size: 13.5, weight: .medium))
+                .font(.subheadline.weight(.medium))
                 .foregroundStyle(Ink.ink)
                 .lineLimit(2)
             if let undo = toast.undo {
-                Button("撤销") {
-                    undo()
-                }
-                .font(.system(size: 13.5, weight: .semibold))
-                .foregroundStyle(Ink.gold)
+                Button("撤销") { undo() }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Ink.gold)
+                    .frame(minHeight: Design.minTap)
             }
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 11)
-        .background(Ink.bg2.opacity(0.96), in: Capsule())
-        .overlay(Capsule().strokeBorder(Ink.lineStrong, lineWidth: 1))
-        .shadow(color: Ink.shadow, radius: 18, y: 8)
+        .padding(.vertical, 6)
+        .glassSurface(in: Capsule())
+        .shadow(color: Ink.shadow, radius: 12, y: 4)
     }
+
     private var color: Color {
         switch toast.kind {
         case .info: return Ink.cyan
@@ -32,13 +31,23 @@ struct ToastView: View {
         case .success: return Ink.green
         }
     }
+
+    private var symbol: String {
+        switch toast.kind {
+        case .info: return "info.circle.fill"
+        case .danger: return "exclamationmark.circle.fill"
+        case .success: return "checkmark.circle.fill"
+        }
+    }
 }
 
 struct ToastStack: View {
     let toasts: [Toast]
     var body: some View {
-        VStack(spacing: 8) {
-            ForEach(toasts) { ToastView(toast: $0) }
+        GlassGroup(spacing: 8) {
+            VStack(spacing: 8) {
+                ForEach(toasts) { ToastView(toast: $0) }
+            }
         }
         .padding(.bottom, 24)
         .transition(.move(edge: .bottom).combined(with: .opacity))

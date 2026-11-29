@@ -45,10 +45,14 @@ struct LibraryView: View {
                 )
             }
             .fullScreenCover(item: $pdfTarget) { target in
-                PDFReaderView(target: target)
+                PDFReaderView(target: target, onBackToDetail: { returnToDetail(target.id) })
             }
             .fullScreenCover(item: $aiTarget) { target in
-                AIReaderView(id: target.id, reformat: target.reformat)
+                AIReaderView(
+                    id: target.id,
+                    reformat: target.reformat,
+                    onBackToDetail: { returnToDetail(target.id) }
+                )
             }
             .fileImporter(
                 isPresented: $showImporter,
@@ -82,7 +86,6 @@ struct LibraryView: View {
         NavigationSplitView {
             sidebar
                 .navigationSplitViewColumnWidth(min: 220, ideal: Design.sidebarWidth, max: 290)
-                .background(Ink.bg1)
         } detail: {
             detail
         }
@@ -98,7 +101,6 @@ struct LibraryView: View {
                         .scaledToFit()
                         .frame(width: 46, height: 46)
                         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Ink.line, lineWidth: 1))
                     Text("学术骇客")
                         .font(.headline)
                         .fontDesign(.serif)
@@ -129,10 +131,9 @@ struct LibraryView: View {
                             }
                             .frame(maxWidth: .infinity)
                             .padding(.horizontal, 12)
-                            .frame(height: 44)
+                            .frame(height: Design.minTap)
                             .contentShape(Rectangle())
                             .background(section == item ? Ink.goldSoft : Color.clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(section == item ? Ink.gold.opacity(0.3) : Color.clear, lineWidth: 1))
                         }
                         .buttonStyle(.borderless)
                         .accessibilityLabel(item.title)
@@ -140,12 +141,12 @@ struct LibraryView: View {
                     }
                 }
                 VStack(alignment: .leading, spacing: 5) {
-                    Rectangle().fill(Ink.line).frame(height: 1)
+                    Divider()
                     Label(store.isICloudRoot ? "iCloud Drive 已连接" : "存储于本机", systemImage: store.isICloudRoot ? "icloud" : "internaldrive")
                         .font(.caption)
                         .foregroundStyle(Ink.muted)
                     Text("\(store.data.order.count) 篇文献 · \(fmtBytes(store.totalBytes))")
-                        .font(.caption2.monospacedDigit())
+                        .font(.caption.monospacedDigit())
                         .foregroundStyle(Ink.faint)
                 }
             }
@@ -310,6 +311,15 @@ struct LibraryView: View {
             if store.hasBrowseFilter {
                 Button { store.clearBrowseFilters() } label: { Label("清除筛选", systemImage: "xmark.circle") }
             }
+        }
+    }
+
+    private func returnToDetail(_ id: String) {
+        pdfTarget = nil
+        aiTarget = nil
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 380_000_000)
+            detailTarget = DetailTarget(id: id)
         }
     }
 

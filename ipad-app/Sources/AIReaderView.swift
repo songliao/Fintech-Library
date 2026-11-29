@@ -3,14 +3,16 @@ import SwiftUI
 struct AIReaderView: View {
     @Environment(LibraryStore.self) private var store
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.colorScheme) private var colorScheme
-    @AppStorage("appTheme") private var themeRaw = ThemeMode.system.rawValue
     let id: String
     var reformat = false
+    var onBackToDetail: (() -> Void)? = nil
 
-    /// iPhone 等窄屏：次要操作收进「更多」菜单
-    private var compact: Bool { hSize == .compact }
+    init(id: String, reformat: Bool = false, onBackToDetail: (() -> Void)? = nil) {
+        self.id = id
+        self.reformat = reformat
+        self.onBackToDetail = onBackToDetail
+    }
 
     @State private var prefs = ReaderPrefs.load(defaultWide: UIDevice.current.userInterfaceIdiom == .pad)
     @State private var bodyHTML: String?
@@ -20,16 +22,29 @@ struct AIReaderView: View {
     @State private var job = AIJob()
     @State private var generating = false
     @State private var showSettings = false
+    @State private var showModelSettings = false
     @State private var showRegen = false
     @State private var shareURL: URL?
     @State private var pdfTarget: PDFTarget?
     @State private var task: Task<Void, Never>?
+    @State private var translationTask: Task<Void, Never>?
+    @State private var translationEnabled = false
+    @State private var translation: AIService.ReflowTranslation?
+    @State private var translationBusy = false
+    @State private var translationError: String?
     @State private var generationStart: Date?
-    @State private var headHeight: CGFloat = 110
+    @State private var headHeight: CGFloat = 58
     @State private var chromeHidden = false
     @State private var lastChromeChange: Date = .distantPast
 
     private var doc: Doc? { store.data.docs[id] }
+    /// 与 PDF 阅读器分开存储：AI 重排里开过翻译，不应让「PDF 原文」自动进入对照模式
+    private var translationKey: String { "readerTranslation.reflow.\(id)" }
+    private var displayBodyHTML: String? {
+        guard let bodyHTML else { return nil }
+        guard translationEnabled, let translation else { return bodyHTML }
+        return ReaderContent.applyingReflowTranslation(bodyHTML, translation: translation)
+    }
     private var progressKey: String? {
         guard let meta else { return nil }
         return "readerProgress.\(id).\(meta.v).\(Int(meta.createdAt))"
@@ -39,24 +54,24 @@ struct AIReaderView: View {
         return UserDefaults.standard.object(forKey: progressKey) as? Double
     }
     private var shellHTML: String {
-        ReaderShellBridge.shell(doc: doc, body: bodyHTML ?? "")
+        ReaderShellBridge.shell(doc: doc, body: displayBodyHTML ?? "")
     }
 
     var body: some View {
-        ZStack(alignment: .topTrailing) {
+        ZStack(alignment: .topLeading) {
             VStack(spacing: 0) {
                 head
-                Divider().overlay(Ink.line).opacity(chromeHidden ? 0 : 1)
                 ZStack {
                     if bodyHTML != nil {
                         ReaderWebView(
                             html: shellHTML,
                             prefs: prefs,
                             figsRoot: store.figsDir,
-                            onOpenPDF: { pid, page in pdfTarget = PDFTarget(id: pid, page: page) },
+                            onOpenPDF: { pid, page in pdfTarget = PDFTarget(id: pid, page: page, originalOnly: true) },
                             colorScheme: colorScheme,
                             initialOffset: restoreOffset,
                             onOffset: saveOffset,
+                            onProgress: { store.setProgress(id, $0) },
                             onScrollDirection: handleScrollDirection,
                             onReady: { webReady = true }
                         )
@@ -64,24 +79,62 @@ struct AIReaderView: View {
                         .ignoresSafeArea(edges: chromeHidden ? [.top, .bottom] : [.bottom])
                         .onChange(of: shellHTML) { _, _ in webReady = false }
                     } else {
-                        ReaderShellBridge.placeholder(doc: doc)
+                        ReaderShellBridge.placeholder(doc: doc, paper: prefs.paper, colorScheme: colorScheme)
                     }
                     if bodyHTML != nil && !webReady { readerLoading }
                     if generating { progressCard }
                     if job.phase == .failed { errorCard }
+                    if translationBusy { translationProgress }
                 }
             }
-            if chromeHidden { floatPill }
+            if chromeHidden {
+                ReaderBar(onBack: closeReader, onSettings: { showSettings = true }, floating: true)
+                    .padding(.top, 12)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
         }
-        .background(Ink.bg0)
-        .onAppear(perform: open)
-        .onDisappear { task?.cancel() }
+        .background(prefs.paper.color(colorScheme))
+        .onAppear {
+            store.markOpened(id)
+            open()
+        }
+        .onDisappear {
+            task?.cancel()
+            translationTask?.cancel()
+        }
+        .onChange(of: translationEnabled) { _, enabled in
+            UserDefaults.standard.set(enabled, forKey: translationKey)
+            if enabled {
+                startTranslation()
+            } else {
+                translationTask?.cancel()
+                translation = nil
+                translationBusy = false
+                translationError = nil
+            }
+        }
         .onKeyPress(.init("h")) {
             setChromeHidden(!chromeHidden)
             return .handled
         }
-        .fullScreenCover(item: $pdfTarget) { t in PDFReaderView(target: t) }
-        .sheet(isPresented: $showSettings) { SettingsView() }
+        .fullScreenCover(item: $pdfTarget) { t in
+            PDFReaderView(target: t, onBackToDetail: onBackToDetail)
+        }
+        .sheet(isPresented: $showSettings) {
+            ReaderSettingsSheet(
+                prefs: $prefs,
+                translationEnabled: $translationEnabled,
+                translationBusy: translationBusy,
+                translationError: translationError,
+                cacheStatus: cached && !generating ? "已缓存 · 零 token" : nil,
+                onTranslationRetry: { startTranslation(force: true) },
+                onReadPDF: openOriginalPDF,
+                onRegenerate: requestRegeneration,
+                shareTitle: "分享 HTML",
+                onShare: shareFromSettings
+            )
+        }
+        .sheet(isPresented: $showModelSettings) { SettingsView() }
         .sheet(isPresented: Binding(
             get: { shareURL != nil },
             set: { if !$0 { shareURL = nil } }
@@ -90,6 +143,10 @@ struct AIReaderView: View {
         }
         .confirmationDialog("重新生成重排版？", isPresented: $showRegen, titleVisibility: .visible) {
             Button("重新生成（消耗 token）", role: .destructive) {
+                translationTask?.cancel()
+                translation = nil
+                translationBusy = false
+                translationError = nil
                 store.deleteCache(id)
                 bodyHTML = nil
                 meta = nil
@@ -105,6 +162,7 @@ struct AIReaderView: View {
     // MARK: - 打开与生成
 
     private func open() {
+        translationEnabled = UserDefaults.standard.bool(forKey: translationKey)
         if reformat {
             startGeneration()
             return
@@ -113,6 +171,7 @@ struct AIReaderView: View {
         if let raw = store.cachedHTML(id) {
             bodyHTML = ReaderContent.prepare(raw, meta: meta, id: id)
             cached = true
+            if translationEnabled { startTranslation() }
         } else if !generating {
             startGeneration()
         }
@@ -136,6 +195,7 @@ struct AIReaderView: View {
                 if let raw = store.cachedHTML(id) {
                     bodyHTML = ReaderContent.prepare(raw, meta: meta, id: id)
                     cached = true
+                    if translationEnabled { startTranslation() }
                 }
                 store.toast("重排完成，已缓存到本机", kind: .success)
             }
@@ -163,244 +223,100 @@ struct AIReaderView: View {
         }
     }
 
-    private func setPrefs(_ mutate: (inout ReaderPrefs) -> Void) {
-        mutate(&prefs)
-        prefs.save()
+    private func closeReader() {
+        if let onBackToDetail { onBackToDetail() } else { dismiss() }
+    }
+
+    private func startTranslation(force: Bool = false) {
+        translationTask?.cancel()
+        guard translationEnabled, let bodyHTML, let meta else { return }
+        if !force, let cached = AIService.loadReflowTranslation(id: id, meta: meta, store: store) {
+            translation = cached
+            translationBusy = false
+            translationError = nil
+            return
+        }
+        guard AIService.currentToken != nil else {
+            translationBusy = false
+            translationError = AIError.noToken.localizedDescription
+            return
+        }
+        translationBusy = true
+        translationError = nil
+        translationTask = Task { @MainActor in
+            do {
+                let result = try await AIService.translateReflow(
+                    id: id,
+                    html: bodyHTML,
+                    meta: meta,
+                    store: store,
+                    useCache: !force
+                )
+                translation = result
+                translationBusy = false
+                store.toast("AI 翻译完成，已缓存到本机", kind: .success)
+            } catch is CancellationError {
+                translationBusy = false
+            } catch {
+                translationBusy = false
+                translationError = error.localizedDescription
+            }
+        }
+    }
+
+    private func openOriginalPDF() {
+        showSettings = false
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 380_000_000)
+            pdfTarget = PDFTarget(id: id, originalOnly: true)
+        }
+    }
+
+    private func requestRegeneration() {
+        guard !generating, bodyHTML != nil else { return }
+        showSettings = false
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 380_000_000)
+            showRegen = true
+        }
+    }
+
+    private func shareFromSettings() {
+        guard bodyHTML != nil, !generating else { return }
+        showSettings = false
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 380_000_000)
+            exportShare()
+        }
+    }
+
+    private var translationProgress: some View {
+        HStack(spacing: 8) {
+            ProgressView().controlSize(.small)
+            Text("AI 正在翻译重排版")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(Ink.cyan)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 9)
+        .glassSurface(in: Capsule(), tint: Ink.cyan.opacity(0.12))
+        .padding(.bottom, 18)
     }
 
     // MARK: - 顶栏
 
     private var head: some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 12) {
-                Button {
-                    dismiss()
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(Ink.inkDim)
-                        .frame(width: 32, height: 32)
-                        .background(Ink.bg3, in: Circle())
-                        .overlay(Circle().strokeBorder(Ink.line, lineWidth: 1))
+        ReaderBar(onBack: closeReader, onSettings: { showSettings = true })
+            .background(
+                GeometryReader { proxy in
+                    Color.clear.preference(key: HeadHeightKey.self, value: proxy.size.height)
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("关闭阅读页")
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(doc?.title ?? id)
-                        .font(Serif.font(15, weight: .semibold))
-                        .foregroundStyle(Ink.ink)
-                        .lineLimit(1)
-                    badges
-                }
-                Spacer()
-                if compact {
-                    Button {
-                        pdfTarget = PDFTarget(id: id)
-                    } label: {
-                        Label("PDF 原文", systemImage: "doc.richtext")
-                    }
-                    .buttonStyle(QuietButtonStyle())
-                    Menu {
-                        Button { showRegen = true } label: {
-                            Label("重新生成（消耗 token）", systemImage: "arrow.clockwise")
-                        }
-                        .disabled(generating)
-                        Button { exportShare() } label: {
-                            Label("分享 HTML", systemImage: "square.and.arrow.up")
-                        }
-                        .disabled(bodyHTML == nil || generating)
-                        Button { setChromeHidden(true) } label: {
-                            Label("收起顶栏，全屏阅读", systemImage: "chevron.up")
-                        }
-                    } label: {
-                        Image(systemName: "ellipsis.circle")
-                            .font(.system(size: 18))
-                            .foregroundStyle(Ink.inkDim)
-                            .frame(width: 32, height: 32)
-                    }
-                    .accessibilityLabel("更多阅读操作")
-                } else {
-                    Button {
-                        pdfTarget = PDFTarget(id: id)
-                    } label: {
-                        Label("PDF 原文", systemImage: "doc.richtext")
-                    }
-                    .buttonStyle(QuietButtonStyle())
-                    Button {
-                        showRegen = true
-                    } label: {
-                        Label("重新生成", systemImage: "arrow.clockwise")
-                    }
-                    .buttonStyle(QuietButtonStyle())
-                    .disabled(generating)
-                    Button {
-                        exportShare()
-                    } label: {
-                        Image(systemName: "square.and.arrow.up")
-                    }
-                    .buttonStyle(QuietButtonStyle())
-                    .disabled(bodyHTML == nil || generating)
-                    .accessibilityLabel("分享 HTML")
-                    Button {
-                        setChromeHidden(true)
-                    } label: {
-                        Image(systemName: "chevron.up")
-                            .font(.system(size: 13, weight: .semibold))
-                    }
-                    .buttonStyle(QuietButtonStyle())
-                    .accessibilityLabel("收起顶栏，全屏阅读")
-                }
-            }
-            HStack(spacing: 8) {
-                toolButton("textformat.size.smaller", label: "缩小字号") {
-                    setPrefs { $0.fs = max(0, $0.fs - 1) }
-                }
-                .disabled(prefs.fs == 0)
-                toolButton("textformat.size.larger", label: "放大字号") {
-                    setPrefs { $0.fs = min(2, $0.fs + 1) }
-                }
-                .disabled(prefs.fs == 2)
-                toolToggle("宽栏", on: prefs.wide) { setPrefs { $0.wide.toggle() } }
-                themeToggle
-                Spacer()
-                if !compact {
-                    Text("快捷键 H 收起 / 展开顶栏")
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(Ink.faint)
-                }
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .background(Ink.bg1)
-        .background(
-            GeometryReader { proxy in
-                Color.clear.preference(key: HeadHeightKey.self, value: proxy.size.height)
-            }
-        )
-        .onPreferenceChange(HeadHeightKey.self) { headHeight = $0 }
-        .frame(height: chromeHidden ? 0 : headHeight)
-        .opacity(chromeHidden ? 0 : 1)
-        .clipped()
-        .accessibilityHidden(chromeHidden)
-    }
-
-    private var themeToggle: some View {
-        Button {
-            themeRaw = colorScheme == .dark ? ThemeMode.light.rawValue : ThemeMode.dark.rawValue
-        } label: {
-            Label(colorScheme == .dark ? "浅色" : "深色",
-                  systemImage: colorScheme == .dark ? "sun.max" : "moon")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(Ink.inkDim)
-                .padding(.horizontal, 12)
-                .frame(height: 28)
-                .background(Ink.bg3, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .strokeBorder(Ink.line, lineWidth: 1)
-                )
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(colorScheme == .dark ? "切换到浅色" : "切换到深色")
-        .accessibilityIdentifier("readerThemeToggle")
-    }
-
-    private var badges: some View {
-        HStack(spacing: 6) {
-            if !compact {
-                badge(meta?.model ?? AIService.model, color: Ink.muted)
-            }
-            if let meta {
-                if !compact {
-                    badge("\(meta.chunks) 段", color: Ink.muted)
-                    badge(fmtDate(meta.createdDate), color: Ink.muted)
-                }
-                badge(meta.v >= 2 ? "KaTeX 公式" : "旧版排版", color: meta.v >= 2 ? Ink.cyan : Ink.amber)
-                if meta.truncated { badge("正文过长已截断", color: Ink.amber) }
-            }
-            if cached && !generating { badge("已缓存 · 零 token", color: Ink.green) }
-            if generating { badge("重排中", color: Ink.gold) }
-        }
-    }
-
-    private func badge(_ text: String, color: Color) -> some View {
-        Text(text)
-            .font(.system(size: 10, weight: .semibold))
-            .foregroundStyle(color)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 2.5)
-            .background(color.opacity(0.1), in: Capsule())
-            .overlay(Capsule().strokeBorder(color.opacity(0.3), lineWidth: 1))
-    }
-
-    private func toolButton(_ icon: String, label: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: icon)
-                .font(.system(size: 13))
-                .foregroundStyle(Ink.inkDim)
-                .frame(width: 34, height: 28)
-                .background(Ink.bg3, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Ink.line, lineWidth: 1))
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
-    }
-
-    private func toolToggle(_ label: String, on: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(label)
-                .font(.system(size: 12, weight: on ? .semibold : .medium))
-                .foregroundStyle(on ? Ink.gold : Ink.inkDim)
-                .padding(.horizontal, 12)
-                .frame(height: 28)
-                .background(on ? Ink.goldSoft : Ink.bg3, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .strokeBorder(on ? Ink.gold.opacity(0.45) : Ink.line, lineWidth: 1)
-                )
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
-        .accessibilityValue(on ? "已开启" : "已关闭")
-    }
-
-    private var floatPill: some View {
-        HStack(spacing: 0) {
-            Button {
-                setChromeHidden(false)
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 11, weight: .semibold))
-                    Text("顶栏")
-                        .font(.system(size: 12.5, weight: .semibold))
-                }
-                .foregroundStyle(Ink.ink)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 9)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("展开顶栏")
-            Rectangle().fill(Ink.lineStrong).frame(width: 1, height: 18)
-            Button {
-                dismiss()
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Ink.inkDim)
-                    .padding(.horizontal, 13)
-                    .padding(.vertical, 9)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("关闭阅读页")
-        }
-        .background(Ink.bg1.opacity(0.88), in: Capsule())
-        .overlay(Capsule().strokeBorder(Ink.cyan.opacity(0.35), lineWidth: 1))
-        .shadow(color: Ink.shadow, radius: 16, y: 6)
-        .padding(.top, 12)
-        .padding(.trailing, 16)
-        .transition(.move(edge: .top).combined(with: .opacity))
+            )
+            .onPreferenceChange(HeadHeightKey.self) { headHeight = $0 }
+            .frame(height: chromeHidden ? 0 : headHeight)
+            .opacity(chromeHidden ? 0 : 1)
+            .clipped()
+            .accessibilityHidden(chromeHidden)
     }
 
     private var readerLoading: some View {
@@ -434,12 +350,12 @@ struct AIReaderView: View {
             if let start = generationStart {
                 let secs = Int(context.date.timeIntervalSince(start))
                 Text("已用时 \(secs / 60) 分 \(secs % 60) 秒")
-                    .font(.system(size: 11.5).monospacedDigit())
+                    .font(.caption.monospacedDigit())
                     .foregroundStyle(Ink.muted)
             }
             if let detail = job.detail {
                 Text(detail)
-                    .font(.system(size: 12).monospaced())
+                    .font(.caption.monospaced())
                     .foregroundStyle(Ink.cyan)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
@@ -451,35 +367,33 @@ struct AIReaderView: View {
             }
             .frame(maxWidth: 280, alignment: .leading)
             Text("公式重建为 KaTeX · 图版保留原文页码")
-                .font(.system(size: 11.5))
+                .font(.caption)
                 .foregroundStyle(Ink.muted)
             Button("取消") {
                 task?.cancel()
                 generating = false
                 job.phase = .idle
-                dismiss()
+                closeReader()
             }
             .buttonStyle(QuietButtonStyle())
         }
         }
         .padding(28)
-        .background(Ink.bg2.opacity(0.97), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Ink.lineStrong, lineWidth: 1))
-        .shadow(color: Ink.shadow, radius: 30, y: 12)
+        .glassSurface(in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     private func stepRow(_ n: Int, _ title: String, done: Bool, detail: String?) -> some View {
         HStack(spacing: 9) {
             Image(systemName: done ? "checkmark.circle.fill" : "circle")
-                .font(.system(size: 14))
+                .font(.body)
                 .foregroundStyle(done ? Ink.green : Ink.faint)
             Text(title)
-                .font(.system(size: 13, weight: .medium))
+                .font(.subheadline.weight(.medium))
                 .foregroundStyle(done ? Ink.inkDim : Ink.ink)
             Spacer()
             if let detail {
                 Text(detail)
-                    .font(.system(size: 11.5).monospacedDigit())
+                    .font(.caption.monospacedDigit())
                     .foregroundStyle(Ink.muted)
             }
         }
@@ -494,25 +408,23 @@ struct AIReaderView: View {
                 .font(Serif.font(17, weight: .semibold))
                 .foregroundStyle(Ink.ink)
             Text(job.error ?? "未知错误")
-                .font(.system(size: 13))
+                .font(.subheadline)
                 .foregroundStyle(Ink.muted)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 340)
             HStack(spacing: 10) {
                 Button("重试") { startGeneration() }
-                    .buttonStyle(GoldButtonStyle())
+                    .appProminentAction()
                 if AIService.currentToken == nil {
-                    Button("去设置 API Key") { showSettings = true }
+                    Button("去设置 API Key") { showModelSettings = true }
                         .buttonStyle(CyanButtonStyle())
                 }
-                Button("关闭") { dismiss() }
+                Button("返回", action: closeReader)
                     .buttonStyle(QuietButtonStyle())
             }
         }
         .padding(28)
-        .background(Ink.bg2.opacity(0.97), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Ink.lineStrong, lineWidth: 1))
-        .shadow(color: Ink.shadow, radius: 30, y: 12)
+        .glassSurface(in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     private func exportShare() {
@@ -529,19 +441,19 @@ enum ReaderShellBridge {
     static func shell(doc: Doc?, body: String) -> String {
         ReaderContent.shell(doc: doc, body: body)
     }
-    static func placeholder(doc: Doc?) -> some View {
+    static func placeholder(doc: Doc?, paper: ReaderPaper, colorScheme: ColorScheme) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 Text("AI REFLOW · 重排阅读版")
-                    .font(.system(size: 11, weight: .semibold).monospaced())
-                    .tracking(2)
+                    .font(.caption.weight(.semibold).monospaced())
+                    .tracking(1.5)
                     .foregroundStyle(Ink.cyan)
                 Text(doc?.title ?? "")
                     .font(Serif.font(26, weight: .bold))
                     .foregroundStyle(Ink.ink)
                 if let authors = doc?.authorLine, !authors.isEmpty {
                     Text(authors)
-                        .font(.system(size: 13.5))
+                        .font(.subheadline)
                         .foregroundStyle(Ink.inkDim)
                 }
             }
@@ -549,6 +461,8 @@ enum ReaderShellBridge {
             .padding(.horizontal, UIDevice.current.userInterfaceIdiom == .pad ? 40 : 22)
             .padding(.top, 44)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(paper.color(colorScheme))
     }
 }
 

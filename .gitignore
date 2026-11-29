@@ -10,6 +10,9 @@ ipad-app/Seed/cache/
 ipad-app/Seed/figs/
 ipad-app/Seed/seed.json
 
+# 本地工作记忆（仅本机保留）
+.workbuddy/
+
 # macOS / Xcode
 .DS_Store
 **/xcuserdata/

@@ -12,11 +12,12 @@
       });
     } catch (e) {}
   }
-  window.flPrefs = function (fs, wide) {
+  window.flPrefs = function (fs, wide, paper) {
     var sizes = [14.5, 16, 18.5];
     document.documentElement.style.setProperty('--fs', (sizes[fs] || 16) + 'px');
     var paperEl = document.getElementById('paper');
     if (paperEl) paperEl.style.maxWidth = wide ? '1240px' : '820px';
+    document.body.dataset.paper = paper || 'warm';
   };
   window.flRestore = function (offset) {
     requestAnimationFrame(function () {

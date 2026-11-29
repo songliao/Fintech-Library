@@ -8,8 +8,10 @@ struct PageTranslateTarget: Identifiable, Hashable {
 
 struct PageTranslateView: View {
     @Environment(LibraryStore.self) private var store
+    @Environment(\.colorScheme) private var colorScheme
     let target: PageTranslateTarget
     var includeOriginal = true
+    var paper: ReaderPaper = .warm
 
     @State private var phase: Phase = .loading
     @State private var translation: AIService.PageTranslation?
@@ -36,7 +38,7 @@ struct PageTranslateView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(Ink.bg0)
+        .background(paper.color(colorScheme))
         .onAppear { start() }
         .onChange(of: target.id) { _, _ in start() }
         .onDisappear { task?.cancel() }
@@ -82,17 +84,16 @@ struct PageTranslateView: View {
                                 .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(Ink.ink)
                             Text("\(translation.model) · \(translation.segments.count) 段 · 已缓存")
-                                .font(.caption2)
+                                .font(.caption)
                                 .foregroundStyle(Ink.muted)
                         }
                         Spacer()
                         Button { confirmRetry = true } label: {
                             Image(systemName: "arrow.clockwise")
-                                .font(.caption.weight(.semibold))
+                                .font(.body.weight(.semibold))
                                 .foregroundStyle(Ink.inkDim)
-                                .frame(width: 32, height: 32)
-                                .background(Ink.bg1, in: Circle())
-                                .overlay(Circle().strokeBorder(Ink.line, lineWidth: 1))
+                                .frame(width: Design.minTap, height: Design.minTap)
+                                .glassSurface(in: Circle())
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("重新翻译本页")
@@ -101,13 +102,13 @@ struct PageTranslateView: View {
                         segmentCard(index: index + 1, segment: segment)
                     }
                     Text("译文由 AI 生成，重要术语与结论请结合原文核对。")
-                        .font(.caption2)
+                        .font(.caption)
                         .foregroundStyle(Ink.faint)
                         .padding(.top, 4)
                 }
                 .padding(16)
             }
-            .scrollIndicators(.visible)
+            .scrollIndicators(.automatic)
         }
     }
 
@@ -117,7 +118,7 @@ struct PageTranslateView: View {
                 Text(String(format: "%02d", index))
                     .font(.caption.weight(.bold).monospacedDigit())
                     .foregroundStyle(Ink.gold)
-                Rectangle().fill(Ink.line).frame(height: 1)
+                Divider()
             }
             if includeOriginal {
                 VStack(alignment: .leading, spacing: 5) {
@@ -128,7 +129,7 @@ struct PageTranslateView: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)
                 }
-                Rectangle().fill(Ink.line).frame(height: 1)
+                Divider()
             }
             VStack(alignment: .leading, spacing: 5) {
                 caption("译文", color: Ink.cyan)
@@ -141,17 +142,12 @@ struct PageTranslateView: View {
         }
         .padding(15)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .cardSurface()
-        .overlay(alignment: .leading) {
-            UnevenRoundedRectangle(topLeadingRadius: 16, bottomLeadingRadius: 16)
-                .fill(Ink.cyan.opacity(0.75))
-                .frame(width: 3)
-        }
+        .cardSurface(radius: 16)
     }
 
     private func caption(_ title: String, color: Color) -> some View {
         Text(title)
-            .font(.caption2.weight(.bold).smallCaps())
+            .font(.caption.weight(.bold).smallCaps())
             .tracking(1.2)
             .foregroundStyle(color)
     }
@@ -171,7 +167,7 @@ struct PageTranslateView: View {
                 .frame(maxWidth: 380)
             HStack(spacing: 10) {
                 Button("重试") { start(force: true) }
-                    .buttonStyle(GoldButtonStyle())
+                    .appProminentAction()
                 if AIService.currentToken == nil {
                     Button("配置 API Key") { showSettings = true }
                         .buttonStyle(CyanButtonStyle())

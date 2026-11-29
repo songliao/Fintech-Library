@@ -15,17 +15,16 @@ struct LibraryHomeView: View {
         VStack(spacing: 0) {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 24) {
-                    header
-                    statusFilter
+                    if !compact { header }
                     resultsHeader
                     documentGrid
                 }
                 .frame(maxWidth: Design.contentWidth, alignment: .leading)
                 .padding(.horizontal, compact ? 16 : 28)
                 .padding(.top, compact ? 8 : 16)
-                .padding(.bottom, 32)
+                .padding(.bottom, compact ? 88 : 32)
             }
-            .scrollIndicators(.visible)
+            .scrollIndicators(.automatic)
             if store.selecting { bulkBar }
         }
         .background(Ink.bg0)
@@ -33,31 +32,12 @@ struct LibraryHomeView: View {
 
     private var header: some View {
         HStack(alignment: .top, spacing: 12) {
-            Image("BrandLogo")
-                .resizable()
-                .scaledToFit()
-                .frame(width: compact ? 44 : 54, height: compact ? 44 : 54)
-                .clipShape(RoundedRectangle(cornerRadius: compact ? 12 : 15, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: compact ? 12 : 15, style: .continuous).strokeBorder(Ink.line, lineWidth: 1))
-                .accessibilityLabel("学术骇客")
-            VStack(alignment: .leading, spacing: 7) {
-                Text("学术骇客")
-                    .font(.title2.weight(.bold))
-                    .fontDesign(.serif)
-                    .foregroundStyle(Ink.ink)
-                Text("SCHOLAR HACKER")
-                    .font(.caption.weight(.bold).smallCaps())
-                    .tracking(2.2)
-                    .foregroundStyle(Ink.cyan)
-                Text("书库")
-                    .font(.largeTitle.weight(.bold))
-                    .fontDesign(.serif)
-                    .foregroundStyle(Ink.ink)
-            }
+            Text("书库")
+                .font(.largeTitle.weight(.bold))
+                .fontDesign(.serif)
+                .foregroundStyle(Ink.ink)
             Spacer(minLength: 16)
-            if !compact {
-                stats
-            }
+            stats
         }
     }
 
@@ -80,64 +60,9 @@ struct LibraryHomeView: View {
         }
     }
 
-    private var statusFilter: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        filterChip("全部", selected: store.libraryStatus == "all") { store.libraryStatus = "all" }
-                        ForEach(ReadStatus.allCases) { status in
-                            filterChip(status.label, selected: store.libraryStatus == status.rawValue) {
-                                store.selectLibraryStatus(status.rawValue)
-                            }
-                        }
-                    }
-                }
-                Menu {
-                    Picker("体裁", selection: Binding(
-                        get: { store.libraryType },
-                        set: { store.selectLibraryType($0) }
-                    )) {
-                        Text("全部体裁").tag("all")
-                        ForEach(DocType.allCases) { type in
-                            Label(type.label, systemImage: type.icon).tag(type.rawValue)
-                        }
-                    }
-                } label: {
-                    Image(systemName: "line.3.horizontal.decrease")
-                        .font(.body.weight(.medium))
-                        .foregroundStyle(Ink.inkDim)
-                        .frame(width: 38, height: 34)
-                        .background(Ink.bg1, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(Ink.line, lineWidth: 1))
-                }
-                .accessibilityLabel("按体裁浏览")
-            }
-            if compact {
-                Text("\(documents.count) 篇文献 · \(documents.reduce(0) { $0 + $1.pages }) 页")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(Ink.muted)
-            }
-        }
-    }
-
-    private func filterChip(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(.subheadline.weight(selected ? .semibold : .medium))
-                .foregroundStyle(selected ? Ink.gold : Ink.inkDim)
-                .padding(.horizontal, 14)
-                .frame(height: 34)
-                .background(selected ? Ink.goldSoft : Ink.bg1, in: Capsule())
-                .overlay(Capsule().strokeBorder(selected ? Ink.gold.opacity(0.4) : Ink.line, lineWidth: 1))
-        }
-        .buttonStyle(.plain)
-        .sensoryFeedback(.selection, trigger: selected)
-    }
-
     private var resultsHeader: some View {
-        HStack(alignment: .lastTextBaseline) {
-            Text(store.libraryType == "all" ? (store.libraryStatus == "all" ? "全部文献" : ReadStatus(rawValue: store.libraryStatus)?.label ?? "文献") : DocType(rawValue: store.libraryType)?.label ?? "文献")
+        HStack(spacing: 8) {
+            Text(store.libraryType == "all" ? "全部文献" : DocType(rawValue: store.libraryType)?.label ?? "文献")
                 .font(.title3.weight(.semibold))
                 .fontDesign(.serif)
                 .foregroundStyle(Ink.ink)
@@ -153,6 +78,24 @@ struct LibraryHomeView: View {
                     .font(.caption)
                     .foregroundStyle(Ink.muted)
             }
+            Menu {
+                Picker("体裁", selection: Binding(
+                    get: { store.libraryType },
+                    set: { store.selectLibraryType($0) }
+                )) {
+                    Text("全部体裁").tag("all")
+                    ForEach(DocType.allCases) { type in
+                        Label(type.label, systemImage: type.icon).tag(type.rawValue)
+                    }
+                }
+            } label: {
+                Image(systemName: "line.3.horizontal.decrease")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(Ink.ink)
+                    .frame(width: Design.minTap, height: Design.minTap)
+                    .glassSurface(in: Circle(), tint: Ink.bg3.opacity(0.25))
+            }
+            .accessibilityLabel("按体裁浏览")
         }
     }
 
@@ -199,13 +142,13 @@ struct LibraryHomeView: View {
                 .font(.title3.weight(.semibold))
                 .fontDesign(.serif)
                 .foregroundStyle(Ink.inkDim)
-            Text(store.data.order.isEmpty ? "导入 PDF，开始建立你的研究书库。" : "切换阅读状态，或清除当前筛选。")
+            Text(store.data.order.isEmpty ? "导入 PDF，开始建立你的研究书库。" : "换一个体裁筛选试试。")
                 .font(.subheadline)
                 .foregroundStyle(Ink.muted)
                 .multilineTextAlignment(.center)
             if store.data.order.isEmpty {
                 Button("导入 PDF", action: onImport)
-                    .buttonStyle(GoldButtonStyle())
+                    .appProminentAction()
             } else {
                 Button("显示全部文献") { store.clearLibraryFilter() }
                     .buttonStyle(CyanButtonStyle())
@@ -231,9 +174,9 @@ struct LibraryHomeView: View {
         Button { onOpenAI(doc.id) } label: { Label(store.aiMeta[doc.id] != nil ? "读重排版" : "AI 重排", systemImage: "sparkles") }
         Divider()
         Button {
-            store.update(doc.id) { $0.status = $0.status == "read" ? "unread" : "read" }
+            store.setRead(doc.id, doc.readState != .read)
         } label: {
-            Label(doc.status == "read" ? "标记待读" : "标记已读", systemImage: "checkmark.circle")
+            Label(doc.readState == .read ? "取消已读" : "标记已读", systemImage: "checkmark.circle")
         }
         Button {
             store.update(doc.id) { $0.favorite.toggle() }
@@ -245,7 +188,7 @@ struct LibraryHomeView: View {
     }
 
     private var bulkBar: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 8) {
             HStack {
                 Text("\(store.selection.count) 项已选")
                     .font(.subheadline.weight(.semibold))
@@ -257,25 +200,28 @@ struct LibraryHomeView: View {
                 }
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(Ink.cyan)
+                .frame(minHeight: Design.minTap)
             }
-            HStack(spacing: 10) {
-                Button("标记已读") { store.bulkSet(status: "read") }
-                    .buttonStyle(QuietButtonStyle())
-                    .disabled(store.selection.isEmpty)
-                Button("收藏") { store.bulkSet(favorite: true) }
-                    .buttonStyle(QuietButtonStyle())
-                    .disabled(store.selection.isEmpty)
-                Spacer()
-                Button("删除") { store.delete(Array(store.selection)) }
-                    .buttonStyle(QuietButtonStyle(tint: Ink.red))
-                    .disabled(store.selection.isEmpty)
-                Button("完成") { store.selecting = false; store.selection = [] }
-                    .buttonStyle(GoldButtonStyle())
+            GlassGroup(spacing: 10) {
+                HStack(spacing: 10) {
+                    Button("标记已读") { store.bulkSet(status: "read") }
+                        .buttonStyle(QuietButtonStyle())
+                        .disabled(store.selection.isEmpty)
+                    Button("收藏") { store.bulkSet(favorite: true) }
+                        .buttonStyle(QuietButtonStyle())
+                        .disabled(store.selection.isEmpty)
+                    Spacer()
+                    Button("删除") { store.delete(Array(store.selection)) }
+                        .buttonStyle(QuietButtonStyle(tint: Ink.red))
+                        .disabled(store.selection.isEmpty)
+                    Button("完成") { store.selecting = false; store.selection = [] }
+                        .appProminentAction()
+                }
             }
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .background(Ink.bg1)
-        .overlay(alignment: .top) { Rectangle().fill(Ink.line).frame(height: 1) }
+        .padding(.vertical, 8)
+        .background(.regularMaterial)
+        .overlay(alignment: .top) { Divider() }
     }
 }

@@ -4,7 +4,7 @@ struct TypeBadge: View {
     let type: String
     var body: some View {
         Text(DocType(rawValue: type)?.label ?? type)
-            .font(.caption2.weight(.semibold))
+            .font(.caption.weight(.semibold))
             .foregroundStyle(Ink.gold)
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
@@ -34,7 +34,7 @@ struct StatusDot: View {
         HStack(spacing: 5) {
             Circle().fill(s.color).frame(width: 6, height: 6)
             Text(s.label)
-                .font(.caption2.weight(.medium))
+                .font(.caption.weight(.medium))
                 .foregroundStyle(Ink.muted)
         }
     }
@@ -44,12 +44,11 @@ struct TagChip: View {
     let text: String
     var body: some View {
         Text(text)
-            .font(.caption2.weight(.medium))
+            .font(.caption.weight(.medium))
             .foregroundStyle(Ink.muted)
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
             .background(Ink.bg2, in: Capsule())
-            .overlay(Capsule().strokeBorder(Ink.line, lineWidth: 1))
             .lineLimit(1)
     }
 }
@@ -72,22 +71,46 @@ struct PaperCover: View {
     var body: some View {
         ZStack(alignment: .bottomLeading) {
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(doc.topicColor.opacity(0.12))
-                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(doc.topicColor.opacity(0.28), lineWidth: 1))
+                .fill(Ink.bg3)
             VStack(alignment: .leading, spacing: 5) {
                 Image(systemName: DocType(rawValue: doc.type)?.icon ?? "doc.text")
                     .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(doc.topicColor)
+                    .foregroundStyle(Ink.muted)
                 RoundedRectangle(cornerRadius: 1)
-                    .fill(doc.topicColor.opacity(0.35))
+                    .fill(Ink.faint.opacity(0.35))
                     .frame(width: 21, height: 2)
                 RoundedRectangle(cornerRadius: 1)
-                    .fill(doc.topicColor.opacity(0.2))
+                    .fill(Ink.faint.opacity(0.2))
                     .frame(width: 15, height: 2)
             }
             .padding(8)
         }
         .frame(width: 44, height: 58)
+    }
+}
+
+/// 卡片底部的阅读进度：细进度条 + 百分比，不引入额外装饰色块
+struct ReadingProgress: View {
+    let doc: Doc
+    private var fraction: Double { doc.progressFraction }
+    private var percent: Int { Int((fraction * 100).rounded()) }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Ink.bg3)
+                    Capsule().fill(Ink.gold.opacity(0.9))
+                        .frame(width: max(0, geo.size.width * fraction))
+                }
+            }
+            .frame(height: 4)
+            Text("\(percent)%")
+                .font(.caption2.weight(.medium).monospacedDigit())
+                .foregroundStyle(Ink.faint)
+                .frame(width: 34, alignment: .trailing)
+        }
+        .accessibilityLabel("阅读进度 \(percent)%")
     }
 }
 
@@ -158,24 +181,19 @@ struct CardView: View {
             }
             Spacer(minLength: 4)
             HStack(spacing: 8) {
-                StatusDot(status: doc.status)
+                StatusDot(status: doc.readState.rawValue)
                 Spacer()
                 if doc.rating > 0 { Stars(rating: doc.rating) }
                 Text("\(doc.pages) 页")
-                    .font(.caption2.monospacedDigit())
+                    .font(.caption.monospacedDigit())
                     .foregroundStyle(Ink.faint)
             }
+            ReadingProgress(doc: doc)
         }
         .padding(16)
-        .frame(maxWidth: .infinity, minHeight: compact ? 218 : 252, alignment: .topLeading)
-        .cardSurface()
-        .overlay(alignment: .leading) {
-            UnevenRoundedRectangle(topLeadingRadius: 16, bottomLeadingRadius: 16)
-                .fill(doc.topicColor)
-                .frame(width: 3)
-        }
+        .frame(maxWidth: .infinity, minHeight: compact ? 236 : 270, alignment: .topLeading)
+        .cardSurface(radius: 16)
         .overlay(SelectionRing(selected: selecting && selected))
-        .shadow(color: Ink.shadow.opacity(0.45), radius: 12, y: 5)
         .opacity(selecting && !selected ? 0.72 : 1)
         .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
@@ -210,6 +228,8 @@ struct RowView: View {
                             .foregroundStyle(Ink.faint)
                     }
                 }
+                ReadingProgress(doc: doc)
+                    .frame(maxWidth: 180)
             }
             Spacer(minLength: 8)
             if !compact {
@@ -225,7 +245,7 @@ struct RowView: View {
                 }
                 if doc.rating > 0 { Stars(rating: doc.rating) }
             }
-            StatusDot(status: doc.status)
+            StatusDot(status: doc.readState.rawValue)
             if selecting {
                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                     .font(.title3)
@@ -234,10 +254,9 @@ struct RowView: View {
         }
         .padding(.vertical, 12)
         .padding(.horizontal, 14)
-        .background(Ink.bg1, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(selecting && selected ? Ink.gold : Ink.line, lineWidth: selecting && selected ? 2 : 1)
+        .background(
+            selecting && selected ? Ink.goldSoft : Ink.bg1,
+            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
         )
         .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
     }

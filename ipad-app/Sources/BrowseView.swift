@@ -31,7 +31,7 @@ struct BrowseView: View {
                 .padding(.top, compact ? 8 : 16)
                 .padding(.bottom, 36)
             }
-            .scrollIndicators(.visible)
+            .scrollIndicators(.automatic)
             .background(Ink.bg0)
         }
     }
@@ -67,8 +67,9 @@ struct BrowseView: View {
             Button("查看结果") {
                 withAnimation(.easeOut(duration: 0.3)) { proxy.scrollTo("browse-results", anchor: .top) }
             }
-            .font(.caption.weight(.semibold))
+            .font(.subheadline.weight(.semibold))
             .foregroundStyle(Ink.cyan)
+            .frame(minHeight: Design.minTap)
         }
     }
 
@@ -76,13 +77,13 @@ struct BrowseView: View {
         Button(action: clear) {
             HStack(spacing: 4) {
                 Text(title).lineLimit(1)
-                Image(systemName: "xmark").font(.caption2)
+                Image(systemName: "xmark").font(.caption)
             }
-            .font(.caption.weight(.medium))
+            .font(.subheadline.weight(.medium))
             .foregroundStyle(Ink.gold)
-            .padding(.horizontal, 9)
-            .padding(.vertical, 5)
-            .background(Ink.goldSoft, in: Capsule())
+            .padding(.horizontal, 12)
+            .frame(minHeight: Design.minTap)
+            .glassSurface(in: Capsule(), tint: Ink.gold.opacity(0.12))
         }
         .buttonStyle(.plain)
         .accessibilityLabel("清除筛选 \(title)")
@@ -200,10 +201,8 @@ struct BrowseView: View {
                     Label(showAllTags ? "收起标签" : "展开全部 \(items.count) 个标签", systemImage: showAllTags ? "chevron.up" : "chevron.down")
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(Ink.cyan)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 10)
-                        .background(Ink.bg1, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Ink.line, lineWidth: 1))
+                        .frame(maxWidth: .infinity, minHeight: Design.minTap)
+                        .glassSurface(in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
                 .buttonStyle(.plain)
             }
@@ -220,7 +219,7 @@ struct BrowseView: View {
 
     private var resultsHeader: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Rectangle().fill(Ink.line).frame(height: 1)
+            Divider()
             HStack(alignment: .firstTextBaseline) {
                 Text("筛选结果")
                     .font(.title2.weight(.semibold))
@@ -237,6 +236,7 @@ struct BrowseView: View {
                     Button("清除筛选") { store.clearBrowseFilters() }
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(Ink.cyan)
+                        .frame(minHeight: Design.minTap)
                 }
             }
         }
@@ -299,7 +299,7 @@ private struct FilterCard: View {
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
                 Text(detail)
-                    .font(.caption2)
+                    .font(.caption)
                     .foregroundStyle(Ink.faint)
                     .lineLimit(1)
             }
@@ -319,10 +319,9 @@ private struct FilterCard: View {
         }
         .padding(13)
         .frame(maxWidth: .infinity, minHeight: 88, alignment: .topLeading)
-        .background(selected ? color.opacity(0.09) : Ink.bg1, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 15, style: .continuous)
-                .strokeBorder(selected ? color.opacity(0.55) : Ink.line, lineWidth: selected ? 1.5 : 1)
+        .background(
+            selected ? color.opacity(0.12) : Ink.bg1,
+            in: RoundedRectangle(cornerRadius: 15, style: .continuous)
         )
         .contentShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
         .sensoryFeedback(.selection, trigger: selected)

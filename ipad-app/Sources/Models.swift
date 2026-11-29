@@ -17,6 +17,10 @@ struct Doc: Codable, Identifiable, Hashable {
     var notes: String
     var pages: Int
     var modifiedAt: Double?
+    /// 最近一次打开阅读器的时间（决定「阅读中」与书库排序）
+    var lastOpenedAt: Double?
+    /// 已读比例 0...1，取阅读过程中的最大值
+    var progress: Double?
     /// AI 生成的中文摘要
     var abstractZh: String?
     var doi: String?
@@ -26,14 +30,18 @@ struct Doc: Codable, Identifiable, Hashable {
 
     enum CodingKeys: String, CodingKey {
         case title, authors, year, type, venue, topics, tags, abstract, status, rating, favorite, notes, pages, modifiedAt, abstractZh
+        case lastOpenedAt, progress
         case doi, publisher, publishedDate, sourceURL
     }
 
     init(id: String, title: String, authors: [String], year: Int?, type: String, venue: String,
          topics: [String], tags: [String], abstract: String, status: String, rating: Int,
          favorite: Bool, notes: String, pages: Int, doi: String? = nil, publisher: String? = nil,
-         publishedDate: String? = nil, sourceURL: String? = nil) {
+         publishedDate: String? = nil, sourceURL: String? = nil,
+         lastOpenedAt: Double? = nil, progress: Double? = nil) {
         self.id = id
+        self.lastOpenedAt = lastOpenedAt
+        self.progress = progress
         self.title = title
         self.authors = authors
         self.year = year
@@ -64,12 +72,16 @@ struct Doc: Codable, Identifiable, Hashable {
         topics = try c.decodeIfPresent([String].self, forKey: .topics) ?? []
         tags = try c.decodeIfPresent([String].self, forKey: .tags) ?? []
         abstract = try c.decodeIfPresent(String.self, forKey: .abstract) ?? ""
-        status = try c.decodeIfPresent(String.self, forKey: .status) ?? "unread"
+        // 旧版本可能写入过 "reading"；现在「阅读中」由 lastOpenedAt 推导，只保留人工标记的「已读」
+        let rawStatus = try c.decodeIfPresent(String.self, forKey: .status) ?? "unread"
+        status = rawStatus == ReadStatus.read.rawValue ? ReadStatus.read.rawValue : ReadStatus.unread.rawValue
         rating = try c.decodeIfPresent(Int.self, forKey: .rating) ?? 0
         favorite = try c.decodeIfPresent(Bool.self, forKey: .favorite) ?? false
         notes = try c.decodeIfPresent(String.self, forKey: .notes) ?? ""
         pages = try c.decodeIfPresent(Int.self, forKey: .pages) ?? 0
         modifiedAt = try c.decodeIfPresent(Double.self, forKey: .modifiedAt)
+        lastOpenedAt = try c.decodeIfPresent(Double.self, forKey: .lastOpenedAt)
+        progress = try c.decodeIfPresent(Double.self, forKey: .progress).map { min(1, max(0, $0)) }
         abstractZh = try c.decodeIfPresent(String.self, forKey: .abstractZh)
         doi = try c.decodeIfPresent(String.self, forKey: .doi)
         publisher = try c.decodeIfPresent(String.self, forKey: .publisher)
@@ -97,11 +109,23 @@ struct Doc: Codable, Identifiable, Hashable {
         try c.encode(favorite, forKey: .favorite)
         try c.encode(notes, forKey: .notes)
         try c.encode(pages, forKey: .pages)
+        try c.encodeIfPresent(modifiedAt, forKey: .modifiedAt)
+        try c.encodeIfPresent(lastOpenedAt, forKey: .lastOpenedAt)
+        try c.encodeIfPresent(progress, forKey: .progress)
     }
 
     var authorLine: String { authors.joined(separator: " · ") }
     var topicColor: Color {
         topics.first.map { TopicMeta.color($0) } ?? Ink.gold
+    }
+    /// 阅读状态不再由人手动切换：已读靠人工标记，阅读中靠是否打开过阅读器推导
+    var readState: ReadStatus {
+        if status == ReadStatus.read.rawValue { return .read }
+        return lastOpenedAt == nil ? .unread : .reading
+    }
+    var progressFraction: Double {
+        if readState == .read { return 1 }
+        return min(1, max(0, progress ?? 0))
     }
 }
 
@@ -167,6 +191,7 @@ enum TopicMeta {
 }
 
 enum SortKey: String, CaseIterable, Identifiable {
+    case openedDesc = "opened-desc"
     case manual = "manual"
     case addedDesc = "added-desc"
     case yearDesc = "year-desc"
@@ -178,6 +203,7 @@ enum SortKey: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var label: String {
         switch self {
+        case .openedDesc: return "最近打开"
         case .manual: return "自定义顺序"
         case .addedDesc: return "最近添加"
         case .yearDesc: return "年份 · 新→旧"
@@ -210,6 +236,8 @@ struct AICacheMeta: Codable {
 struct PDFTarget: Identifiable, Hashable {
     var id: String
     var page: Int = 1
+    /// 从「阅读 PDF 原文」入口进入：强制原文模式，忽略此前保存的翻译偏好
+    var originalOnly = false
 }
 
 struct AITarget: Identifiable, Hashable {

@@ -50,8 +50,10 @@ enum ThemeMode: String, CaseIterable, Identifiable {
     }
 }
 
-/// 主题色板：深色为墨夜，浅色使用暖白底。
-/// 全部为动态色，随系统/用户外观自动切换。
+/// 界面色板。
+/// 背景、文字、分隔线一律使用系统语义色：自动适配浅色/深色、
+/// 「增强对比度」与「降低透明度」等辅助功能设置。
+/// 仅强调色保留品牌动态色。
 enum Ink {
     static func dynamic(dark: UInt32, light: UInt32) -> Color {
         Color(UIColor { trait in
@@ -59,20 +61,22 @@ enum Ink {
         })
     }
 
-    static let bg0 = dynamic(dark: 0x0b111a, light: 0xf3eee4)
-    static let bg1 = dynamic(dark: 0x111a26, light: 0xfffcf6)
-    static let bg2 = dynamic(dark: 0x172230, light: 0xf8f2e8)
-    static let bg3 = dynamic(dark: 0x202d3e, light: 0xeee5d5)
+    static let bg0 = Color(uiColor: .systemGroupedBackground)
+    static let bg1 = Color(uiColor: .secondarySystemGroupedBackground)
+    static let bg2 = Color(uiColor: .tertiarySystemGroupedBackground)
+    static let bg3 = Color(uiColor: .systemFill)
 
-    static let line = dynamic(dark: 0x9cacc4, light: 0x75664e).opacity(0.16)
-    static let lineStrong = dynamic(dark: 0x9cacc4, light: 0x75664e).opacity(0.32)
+    static let line = Color(uiColor: .separator).opacity(0.65)
+    static let lineStrong = Color(uiColor: .separator)
 
-    static let ink = dynamic(dark: 0xf1ede3, light: 0x202b33)
-    static let inkDim = dynamic(dark: 0xd0cbc0, light: 0x47535a)
-    static let muted = dynamic(dark: 0x9ba6b9, light: 0x6c746f)
-    static let faint = dynamic(dark: 0x79869b, light: 0x8b8d82)
+    static let ink = Color.primary
+    static let inkDim = Color.secondary
+    static let muted = Color.secondary
+    static let faint = Color(uiColor: .tertiaryLabel)
 
     static let gold = dynamic(dark: 0xe0b35b, light: 0x956512)
+    /// 主要按钮填充色：两种外观下与白色文字均满足 4.5:1 对比度
+    static let goldFill = dynamic(dark: 0x8a5e16, light: 0x956512)
     static let goldDeep = dynamic(dark: 0xc7973e, light: 0x7d5310)
     static let goldSoft = dynamic(dark: 0xe0b35b, light: 0x956512).opacity(0.12)
 
@@ -84,7 +88,7 @@ enum Ink {
     static let red = dynamic(dark: 0xee8580, light: 0xb43d3d)
     static let amber = dynamic(dark: 0xe0aa61, light: 0x9c6100)
 
-    static let shadow = dynamic(dark: 0x02060b, light: 0x665438).opacity(0.18)
+    static let shadow = Color.black.opacity(0.12)
 }
 
 enum Serif {
@@ -97,17 +101,16 @@ enum Design {
     static let contentWidth: CGFloat = 1320
     static let sidebarWidth: CGFloat = 252
     static let readerWidth: CGFloat = 960
+    /// HIG 最小点击区域
+    static let minTap: CGFloat = 44
 }
 
+/// 内容卡片：系统分组背景，不加多余描边与投影。
 struct CardSurface: ViewModifier {
     var radius: CGFloat = 16
     func body(content: Content) -> some View {
         content
             .background(Ink.bg1, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .strokeBorder(Ink.line, lineWidth: 1)
-            )
     }
 }
 
@@ -115,53 +118,116 @@ extension View {
     func cardSurface(radius: CGFloat = 12) -> some View { modifier(CardSurface(radius: radius)) }
 }
 
-struct GoldButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: 14, weight: .semibold))
-            .foregroundStyle(Color(hex: 0x241c0c))
-            .padding(.horizontal, 16)
-            .padding(.vertical, 9)
-            .background(
-                LinearGradient(
-                    colors: [Ink.gold, Ink.goldDeep],
-                    startPoint: .top, endPoint: .bottom
-                ),
-                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-            )
-            .opacity(configuration.isPressed ? 0.82 : 1)
+// MARK: - Liquid Glass
+
+/// 浮层表面的玻璃材质。iOS 26 使用原生 Liquid Glass，
+/// 更早版本退回系统材质，保证内容始终可读。
+struct GlassSurface<S: Shape>: ViewModifier {
+    var shape: S
+    var tint: Color?
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(iOS 26, *) {
+            if let tint {
+                content.glassEffect(.regular.tint(tint), in: shape)
+            } else {
+                content.glassEffect(.regular, in: shape)
+            }
+        } else {
+            content
+                .background(.regularMaterial, in: shape)
+                .overlay(shape.stroke(Ink.lineStrong, lineWidth: 0.5))
+        }
+    }
+}
+
+extension View {
+    func glassSurface<S: Shape>(in shape: S, tint: Color? = nil) -> some View {
+        modifier(GlassSurface(shape: shape, tint: tint))
+    }
+}
+
+/// 多个玻璃元素必须放在同一个容器里，才能正确融合并保证渲染性能。
+struct GlassGroup<Content: View>: View {
+    var spacing: CGFloat = 12
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        if #available(iOS 26, *) {
+            GlassEffectContainer(spacing: spacing) { content }
+        } else {
+            content
+        }
+    }
+}
+
+/// 主要操作：优先使用系统玻璃高亮按钮，文字色与按压反馈由系统提供。
+extension View {
+    @ViewBuilder
+    func appProminentAction() -> some View {
+        if #available(iOS 26, *) {
+            self.buttonStyle(.glassProminent)
+                .tint(Ink.goldFill)
+                .frame(minHeight: Design.minTap)
+        } else {
+            self.buttonStyle(.borderedProminent)
+                .tint(Ink.goldFill)
+                .frame(minHeight: Design.minTap)
+        }
+    }
+}
+
+/// 次要操作按钮的统一外观：44pt 点击区、动态字体、可交互玻璃。
+private struct ActionGlassBackground: ViewModifier {
+    var tint: Color
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(iOS 26, *) {
+            content.glassEffect(.regular.tint(tint.opacity(0.18)).interactive(), in: Capsule())
+        } else {
+            content
+                .background(.regularMaterial, in: Capsule())
+                .overlay(Capsule().strokeBorder(Ink.lineStrong, lineWidth: 0.5))
+        }
+    }
+}
+
+private struct ActionSurface: ViewModifier {
+    var tint: Color
+    var foreground: Color
+    var pressed: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(foreground)
+            .padding(.horizontal, 18)
+            .frame(minHeight: Design.minTap)
+            .modifier(ActionGlassBackground(tint: tint))
+            .opacity(pressed ? 0.72 : 1)
+            .contentShape(Capsule())
     }
 }
 
 struct CyanButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: 14, weight: .semibold))
-            .foregroundStyle(Ink.ink)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 9)
-            .background(Ink.cyan.opacity(0.1), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(Ink.cyan.opacity(0.35), lineWidth: 1)
-            )
-            .opacity(configuration.isPressed ? 0.75 : 1)
+        configuration.label.modifier(ActionSurface(
+            tint: Ink.cyan,
+            foreground: Ink.cyan,
+            pressed: configuration.isPressed
+        ))
     }
 }
 
 struct QuietButtonStyle: ButtonStyle {
     var tint: Color = Ink.inkDim
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: 14, weight: .medium))
-            .foregroundStyle(tint)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 9)
-            .background(Ink.bg3, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(Ink.line, lineWidth: 1)
-            )
-            .opacity(configuration.isPressed ? 0.7 : 1)
+        configuration.label.modifier(ActionSurface(
+            tint: tint,
+            foreground: tint,
+            pressed: configuration.isPressed
+        ))
     }
 }

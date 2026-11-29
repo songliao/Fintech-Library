@@ -17,12 +17,11 @@ final class LibraryStore {
     var data = LibraryData(order: [], docs: [:])
 
     var query = ""
-    var libraryStatus = "all"
     var libraryType = "all"
     var browseType = "all"
     var browseTopic = "all"
     var browseTag = "all"
-    var sort: SortKey = .manual
+    var sort: SortKey = .openedDesc
     var layout = "grid"
 
     var selecting = false
@@ -62,6 +61,10 @@ final class LibraryStore {
             try? fm.removeItem(at: docs.appendingPathComponent("Library", isDirectory: true))
             if let container = fm.url(forUbiquityContainerIdentifier: nil) {
                 try? fm.removeItem(at: container.appendingPathComponent("Documents/Library", isDirectory: true))
+            }
+            UserDefaults.standard.removeObject(forKey: "readerPrefs")
+            for key in UserDefaults.standard.dictionaryRepresentation().keys where key.hasPrefix("readerTranslation.") {
+                UserDefaults.standard.removeObject(forKey: key)
             }
         }
         let docs = fm.urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -229,6 +232,11 @@ final class LibraryStore {
             .appendingPathComponent(id, isDirectory: true)
             .appendingPathComponent("p\(page).json")
     }
+    func reflowTranslationURL(_ id: String, signature: String) -> URL {
+        cacheDir.appendingPathComponent("translations", isDirectory: true)
+            .appendingPathComponent(id, isDirectory: true)
+            .appendingPathComponent(signature + ".json")
+    }
 
     func fileSize(_ id: String) -> Int64 {
         (try? FileManager.default.attributesOfItem(atPath: pdfURL(id).path)[.size] as? Int64) ?? 0
@@ -241,6 +249,15 @@ final class LibraryStore {
     private func sorted(_ ids: [String]) -> [Doc] {
         var docs = ids.compactMap { data.docs[$0] }
         switch sort {
+        case .openedDesc:
+            // 最近打开的排最前；未打开过的保持原有自定义顺序
+            let rank = Dictionary(uniqueKeysWithValues: ids.enumerated().map { ($1, $0) })
+            docs.sort { a, b in
+                let ta = a.lastOpenedAt ?? 0
+                let tb = b.lastOpenedAt ?? 0
+                if ta != tb { return ta > tb }
+                return (rank[a.id] ?? 0) < (rank[b.id] ?? 0)
+            }
         case .manual: break
         case .addedDesc: docs.reverse()
         case .yearDesc: docs.sort { ($0.year ?? 0) > ($1.year ?? 0) }
@@ -267,8 +284,7 @@ final class LibraryStore {
 
     var libraryDocuments: [Doc] {
         sorted(data.order.filter {
-            (libraryStatus == "all" || data.docs[$0]?.status == libraryStatus)
-                && (libraryType == "all" || data.docs[$0]?.type == libraryType)
+            libraryType == "all" || data.docs[$0]?.type == libraryType
         })
     }
 
@@ -285,22 +301,15 @@ final class LibraryStore {
     }
 
     var hasSearchFilter: Bool { !query.trimmingCharacters(in: .whitespaces).isEmpty }
-    var hasLibraryFilter: Bool { libraryStatus != "all" || libraryType != "all" }
+    var hasLibraryFilter: Bool { libraryType != "all" }
     var hasBrowseFilter: Bool { browseType != "all" || browseTopic != "all" || browseTag != "all" }
 
     func clearSearch() { query = "" }
-    func clearLibraryFilter() {
-        libraryStatus = "all"
-        libraryType = "all"
-    }
+    func clearLibraryFilter() { libraryType = "all" }
     func clearBrowseFilters() {
         browseType = "all"
         browseTopic = "all"
         browseTag = "all"
-    }
-
-    func selectLibraryStatus(_ status: String) {
-        libraryStatus = libraryStatus == status ? "all" : status
     }
 
     func selectLibraryType(_ type: String) {
@@ -323,10 +332,6 @@ final class LibraryStore {
 
     func selectBrowseTag(_ tag: String) {
         browseTag = browseTag == tag ? "all" : tag
-    }
-
-    func count(status: String) -> Int {
-        status == "all" ? data.order.count : data.order.filter { data.docs[$0]?.status == status }.count
     }
 
     var browseTypes: [(key: String, count: Int)] {
@@ -357,6 +362,27 @@ final class LibraryStore {
         doc.modifiedAt = Date().timeIntervalSince1970
         data.docs[id] = doc
         persist()
+    }
+
+    // MARK: - 阅读状态（自动推导 + 人工标记）
+
+    /// 打开阅读器即视为「阅读中」，并置顶到书库
+    func markOpened(_ id: String) {
+        guard data.docs[id] != nil else { return }
+        update(id) { $0.lastOpenedAt = Date().timeIntervalSince1970 }
+    }
+
+    /// 「已读」是唯一需要人工操作的状态
+    func setRead(_ id: String, _ read: Bool) {
+        guard let doc = data.docs[id], (doc.status == ReadStatus.read.rawValue) != read else { return }
+        update(id) { $0.status = read ? ReadStatus.read.rawValue : ReadStatus.unread.rawValue }
+    }
+
+    /// 进度只增不减，取阅读过程中到达过的最远处
+    func setProgress(_ id: String, _ value: Double) {
+        let v = min(1, max(0, value))
+        guard let doc = data.docs[id], v > (doc.progress ?? 0) + 0.005 else { return }
+        update(id) { $0.progress = v }
     }
 
     func delete(_ ids: [String]) {
@@ -475,6 +501,7 @@ final class LibraryStore {
         try? FileManager.default.removeItem(at: cacheHTMLURL(id))
         try? FileManager.default.removeItem(at: cacheMetaURL(id))
         try? FileManager.default.removeItem(at: figsURL(id))
+        try? FileManager.default.removeItem(at: cacheDir.appendingPathComponent("translations/\(id)", isDirectory: true))
         aiMeta.removeValue(forKey: id)
     }
 

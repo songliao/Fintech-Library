@@ -12,10 +12,45 @@ final class FintechLibraryUITests: XCTestCase {
         let sourceSeed = testsDir.deletingLastPathComponent().appendingPathComponent("Seed", isDirectory: true)
         let testSeed = fm.temporaryDirectory.appendingPathComponent("FintechLibraryUITests-\(UUID().uuidString)", isDirectory: true)
         try fm.copyItem(at: sourceSeed, to: testSeed)
+        let seedURL = testSeed.appendingPathComponent("seed.json")
+        var seed = try JSONSerialization.jsonObject(with: Data(contentsOf: seedURL)) as! [String: Any]
+        var docs = seed["docs"] as! [String: Any]
+        var detailDoc = docs["15299_paper_EQNdH8FY.pdf"] as! [String: Any]
+        detailDoc["abstract"] = " \n "
+        detailDoc["abstractZh"] = "仅用于验证 AI 中文摘要独立显示的测试摘要。"
+        detailDoc["topics"] = [
+            "因子模拟组合与风险平价",
+            "高维随机矩阵理论及其应用",
+            "投资组合构建与稳健优化",
+            "资产定价与市场微观结构",
+            "机器学习在金融预测中的应用",
+            "风险管理与尾部依赖建模",
+            "多因子模型与另类数据",
+            "动态资产配置策略研究",
+        ]
+        docs["15299_paper_EQNdH8FY.pdf"] = detailDoc
+        seed["docs"] = docs
+        try JSONSerialization.data(withJSONObject: seed).write(to: seedURL, options: .atomic)
         let pageCache = testSeed.appendingPathComponent("cache/pages/109-2016-Cleaning-Correlation-Matrices.pdf", isDirectory: true)
         try fm.createDirectory(at: pageCache, withIntermediateDirectories: true)
         try Data(contentsOf: testsDir.appendingPathComponent("Fixtures/p2.json"))
             .write(to: pageCache.appendingPathComponent("p2.json"), options: .atomic)
+        let reflowCache = testSeed.appendingPathComponent("cache/translations/109-2016-Cleaning-Correlation-Matrices.pdf", isDirectory: true)
+        try fm.createDirectory(at: reflowCache, withIntermediateDirectories: true)
+        let reflowFixture = """
+        {
+          "signature": "2-1795609507802",
+          "segments": [
+            {"id": 0, "orig": "Cleaning correlation matrices", "trans": "相关矩阵清洗"},
+            {"id": 1, "orig": "A new cleaning recipe that outperforms all existing estimators in terms of the out-of-sample risk of synthetic portfolios", "trans": "一种在合成投资组合的样本外风险方面优于现有估计方法的新型清洗方案"},
+            {"id": 5, "orig": "Cleaning correlation matrices", "trans": "相关矩阵清洗"},
+            {"id": 6, "orig": "The determination of correlation matrices is typically affected by in-sample noise. Joël Bun, Jean-Philippe Bouchaud and Marc Potters propose a simple, yet optimal, estimator of the true underlying correlation matrix and show that this new cleaning recipe outperforms all existing estimators in terms of the out-of-sample risk of synthetic portfolios", "trans": "相关矩阵的测定通常会受到样本内噪声的影响。Joël Bun、Jean-Philippe Bouchaud 和 Marc Potters 提出了一种简单而最优的真实底层相关矩阵估计方法，并表明这种新型清洗方案在合成投资组合的样本外风险方面优于所有现有估计方法。"}
+          ],
+          "model": "deepseek-flash",
+          "createdAt": 1795609508000
+        }
+        """
+        try Data(reflowFixture.utf8).write(to: reflowCache.appendingPathComponent("2-1795609507802.json"), options: .atomic)
         addTeardownBlock { try? fm.removeItem(at: testSeed) }
         // 文献不入 bundle：测试时从本机磁盘目录 seed（仅 DEBUG 生效）
         app.launchEnvironment["FLIB_SEED_DIR"] = testSeed.path
@@ -30,9 +65,18 @@ final class FintechLibraryUITests: XCTestCase {
 
     /// 滚动直到元素可点（LazyVGrid 惰性实例化，屏外元素不在可达层级中）
     @discardableResult
-    private func scrollTo(_ element: XCUIElement, maxSwipes: Int = 12) -> Bool {
-        for _ in 0..<maxSwipes where !(element.exists && element.isHittable) {
-            app.swipeUp()
+    private func scrollTo(_ element: XCUIElement, in scrollView: XCUIElement? = nil, maxSwipes: Int = 12) -> Bool {
+        if let scrollView {
+            guard scrollView.waitForExistence(timeout: 3) else { return false }
+            for _ in 0..<3 where !(element.exists && element.isHittable) {
+                let start = scrollView.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.82))
+                let end = scrollView.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.18))
+                start.press(forDuration: 0.08, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0.2)
+            }
+        } else {
+            for _ in 0..<maxSwipes where !(element.exists && element.isHittable) {
+                app.swipeUp()
+            }
         }
         return element.exists && element.isHittable
     }
@@ -45,6 +89,54 @@ final class FintechLibraryUITests: XCTestCase {
 
     private func paperCard(_ title: String) -> XCUIElement {
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
+    }
+
+    private func openCachedPaper() {
+        tapTab("搜索")
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 10))
+        search.tap()
+        search.typeText("correlation")
+        usleep(700_000)
+        paperCard("Cleaning Correlation Matrices").tap()
+        XCTAssertTrue(app.staticTexts["文献详情"].waitForExistence(timeout: 5))
+    }
+
+    private func openAIReflow() {
+        let read = app.buttons["读重排版"].firstMatch
+        XCTAssertTrue(read.waitForExistence(timeout: 5))
+        read.tap()
+        XCTAssertTrue(app.buttons["返回"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.webViews.firstMatch.waitForExistence(timeout: 10))
+        usleep(1_500_000)
+    }
+
+    private func hittableButton(_ label: String) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label == %@", label))
+            .allElementsBoundByIndex.first { $0.isHittable } ?? app.buttons[label].firstMatch
+    }
+
+    private func openReaderSettings() {
+        let button = hittableButton("页面设置")
+        XCTAssertTrue(button.waitForExistence(timeout: 5))
+        button.tap()
+        XCTAssertTrue(app.buttons["关闭页面设置"].firstMatch.waitForExistence(timeout: 5))
+    }
+
+    private func closeReaderSettings() {
+        let button = app.buttons["关闭页面设置"].firstMatch
+        XCTAssertTrue(button.waitForExistence(timeout: 5))
+        button.tap()
+        usleep(500_000)
+    }
+
+    private func segmentedOption(_ group: String, _ option: String) -> XCUIElement {
+        let control = app.segmentedControls[group]
+        return control.exists ? control.buttons[option] : app.buttons[option].firstMatch
+    }
+
+    private func translationSwitch() -> XCUIElement {
+        app.switches.matching(identifier: "AI 翻译").firstMatch
     }
 
     private func filterCard(_ section: String, _ title: String) -> XCUIElement {
@@ -73,6 +165,19 @@ final class FintechLibraryUITests: XCTestCase {
     func testBrowseSearchAndDetail() throws {
         XCTAssertTrue(app.navigationBars["书库"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.staticTexts["把值得反复阅读的研究，收进同一间书房。"].exists)
+        // 书库页不再重复展示 logo 与中英文品牌名，也不再提供阅读状态筛选
+        if isCompact {
+            XCTAssertFalse(app.images["学术骇客"].exists)
+            XCTAssertFalse(app.staticTexts["学术骇客"].exists)
+        } else {
+            XCTAssertFalse(app.images["学术骇客"].exists)
+            XCTAssertEqual(app.staticTexts.matching(identifier: "学术骇客").count, 1)
+        }
+        XCTAssertFalse(app.staticTexts["SCHOLAR HACKER"].exists)
+        XCTAssertFalse(app.buttons["全部"].exists)
+        XCTAssertFalse(app.buttons["待读"].exists)
+        XCTAssertFalse(app.buttons["阅读中"].exists)
+        XCTAssertFalse(app.buttons["已读"].exists)
         shot("01-grid")
         tapTab("搜索")
         let search = app.searchFields.firstMatch
@@ -97,99 +202,136 @@ final class FintechLibraryUITests: XCTestCase {
         XCTAssertTrue(app.buttons["AI图书管理员"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["AI重排"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["编辑"].exists)
+        XCTAssertTrue(app.buttons["分享 PDF"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["关闭"].exists)
+        let firstTopic = app.staticTexts["因子模拟组合与风险平价"]
+        let lastTopic = app.staticTexts["动态资产配置策略研究"]
+        XCTAssertTrue(firstTopic.waitForExistence(timeout: 5))
+        XCTAssertTrue(lastTopic.waitForExistence(timeout: 5))
+        XCTAssertGreaterThan(lastTopic.frame.minY, firstTopic.frame.minY + 10, "主题卡片应扩展为多行")
         shot("04-detail")
-        app.buttons["关闭"].tap()
+        let aiAbstract = app.staticTexts["仅用于验证 AI 中文摘要独立显示的测试摘要。"]
+        XCTAssertTrue(aiAbstract.waitForExistence(timeout: 5), "只有 AI 中文摘要时仍应显示摘要内容")
+        XCTAssertFalse(app.staticTexts["暂无摘要，可由 AI图书管理员自动生成。"].exists)
+        app.swipeDown()
         sleep(1)
     }
 
-    func testCachedReaderCollapseAndPDF() throws {
+    func testCachedReaderSettingsAndTranslation() throws {
         XCTAssertTrue(app.navigationBars["书库"].waitForExistence(timeout: 10))
-        tapTab("搜索")
-        let search = app.searchFields.firstMatch
-        XCTAssertTrue(search.waitForExistence(timeout: 10))
-        search.tap()
-        search.typeText("correlation")
-        sleep(1)
-        paperCard("Cleaning Correlation Matrices").tap()
-        XCTAssertTrue(app.staticTexts["文献详情"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["AI重排"].exists)
-        let read = app.buttons["读重排版"].firstMatch
-        XCTAssertTrue(read.waitForExistence(timeout: 5))
-        read.tap()
-        XCTAssertTrue(app.staticTexts["已缓存 · 零 token"].waitForExistence(timeout: 10))
-        sleep(2)
-        shot("05-ai-cached")
+        openCachedPaper()
+        openAIReflow()
+        shot("05-reader-glass")
+
+        let chrome = app.buttons.matching(NSPredicate(format: "label IN %@", ["返回", "页面设置"]))
+        XCTAssertEqual(chrome.count, 2, "阅读顶栏只保留返回和页面设置")
+        XCTAssertFalse(app.buttons["展开顶栏"].exists)
+        XCTAssertFalse(app.buttons["关闭阅读页"].exists)
+        XCTAssertFalse(app.buttons["PDF 原文"].exists)
+        XCTAssertFalse(app.buttons["readerThemeToggle"].exists)
+
+        openReaderSettings()
+        let percent = app.staticTexts["100%"]
+        XCTAssertTrue(percent.waitForExistence(timeout: 5))
+        app.buttons["放大字号"].tap()
+        XCTAssertTrue(app.staticTexts["116%"].waitForExistence(timeout: 3))
+        app.buttons["缩小字号"].tap()
+        XCTAssertTrue(percent.waitForExistence(timeout: 3))
+
+        let comfortable = segmentedOption("页面宽度", "舒适")
+        let wide = segmentedOption("页面宽度", "宽屏")
+        XCTAssertTrue(comfortable.waitForExistence(timeout: 3))
+        XCTAssertTrue(wide.waitForExistence(timeout: 3))
+        comfortable.tap()
+        XCTAssertTrue(comfortable.isSelected)
+        wide.tap()
+        XCTAssertTrue(wide.isSelected)
+
+        app.buttons["纯白"].tap()
+        XCTAssertTrue(app.buttons["纯白"].isSelected)
+        app.buttons["青纸"].tap()
+        XCTAssertTrue(app.buttons["青纸"].isSelected)
+        app.buttons["暖纸"].tap()
+        XCTAssertTrue(app.buttons["暖纸"].isSelected)
+
+        let dark = segmentedOption("外观", "深色")
+        let light = segmentedOption("外观", "浅色")
+        dark.tap()
+        XCTAssertTrue(dark.isSelected)
+        light.tap()
+        XCTAssertTrue(light.isSelected)
+        segmentedOption("外观", "跟随系统").tap()
+
+        let translation = translationSwitch()
+        XCTAssertTrue(translation.waitForExistence(timeout: 5))
+        translation.tap()
+        XCTAssertTrue(app.staticTexts["已缓存 · 零 token"].exists)
+        shot("06-reader-settings")
+        closeReaderSettings()
+
+        let cachedReflowTranslation = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "样本内噪声")).firstMatch
+        XCTAssertTrue(cachedReflowTranslation.waitForExistence(timeout: 10), "AI 重排应注入缓存译文")
+        shot("07-reflow-translation-cached")
+
+        openReaderSettings()
+        translationSwitch().tap()
+        closeReaderSettings()
+        let hidden = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: cachedReflowTranslation)
+        XCTAssertEqual(XCTWaiter.wait(for: [hidden], timeout: 8), .completed, "关闭翻译应恢复纯原文")
+
         app.swipeUp()
-        sleep(1)
-        XCTAssertTrue(app.buttons["展开顶栏"].waitForExistence(timeout: 3), "上滑应自动隐藏顶栏")
-        app.swipeDown()
-        sleep(1)
-        XCTAssertTrue(app.buttons["关闭阅读页"].waitForExistence(timeout: 3), "下滑应自动恢复顶栏")
-        app.swipeUp()
-        sleep(1)
-        shot("05b-math")
-        app.swipeUp()
-        sleep(1)
-        app.swipeUp()
-        sleep(1)
-        shot("05c-figs")
-        let figLink = app.links["原文第 5 页 ↗"].firstMatch
-        XCTAssertTrue(figLink.waitForExistence(timeout: 5), "figure original-page anchor should be injected")
-        // WKWebView exposes off-screen DOM links as existing — scroll until truly on screen.
-        let targetY = app.frame.height * 0.45
-        for _ in 0..<80 where !figLink.isHittable {
-            let frame = figLink.frame
-            readerSwipe(up: frame.isNull || frame.midY >= targetY)
-            usleep(450_000)
-        }
-        XCTAssertTrue(figLink.isHittable, "figure link should be scrolled into view before tap")
-        shot("05d-fig")
-        figLink.tap()
-        XCTAssertTrue(app.staticTexts["PDF 原文 · 6 页"].waitForExistence(timeout: 8))
-        XCTAssertTrue(app.staticTexts["第 5 / 6 页"].waitForExistence(timeout: 5))
-        sleep(1)
-        shot("05e-fig-link-pdf")
-        app.buttons["关闭 PDF 阅读"].tap()
-        sleep(1)
-        if app.buttons["展开顶栏"].exists { app.buttons["展开顶栏"].tap() }
-        sleep(1)
-        if isCompact {
-            app.buttons["更多阅读操作"].firstMatch.tap()
-            app.buttons["收起顶栏，全屏阅读"].tap()
-        } else {
-            app.buttons["收起顶栏，全屏阅读"].tap()
-        }
-        sleep(1)
-        shot("06-ai-collapsed")
-        XCTAssertTrue(app.buttons["展开顶栏"].waitForExistence(timeout: 5))
-        app.buttons["展开顶栏"].tap()
-        sleep(1)
-        let themeToggle = app.buttons["readerThemeToggle"]
-        XCTAssertTrue(themeToggle.waitForExistence(timeout: 5))
-        let initialThemeLabel = themeToggle.label
-        themeToggle.tap()
-        let themeChanged = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "label != %@", initialThemeLabel),
-            object: themeToggle
-        )
-        XCTAssertEqual(XCTWaiter.wait(for: [themeChanged], timeout: 5), .completed,
-                       "阅读器明暗切换应即时更新")
-        shot("07-ai-theme")
-        themeToggle.tap()
-        app.buttons["PDF 原文"].tap()
-        XCTAssertTrue(app.staticTexts["PDF 原文 · 6 页"].waitForExistence(timeout: 8))
-        sleep(2)
-        shot("08-pdf")
+        usleep(900_000)
+        XCTAssertTrue(app.buttons["返回"].firstMatch.waitForExistence(timeout: 3), "自动隐藏后仍保留浮动返回")
+        XCTAssertTrue(app.buttons["页面设置"].firstMatch.waitForExistence(timeout: 3), "自动隐藏后仍保留浮动设置")
+        openReaderSettings()
+        let readPDF = app.buttons["阅读 PDF 原文"]
+        XCTAssertTrue(scrollTo(readPDF, in: app.scrollViews["readerSettingsScroll"]), "页面设置中的 PDF 操作应滚动可达")
+        readPDF.tap()
+        XCTAssertTrue(app.buttons["返回"].firstMatch.waitForExistence(timeout: 8), "应打开 PDF 阅读器")
+        XCTAssertTrue(app.staticTexts["第 1 / 6 页"].waitForExistence(timeout: 5))
+        hittableButton("返回").tap()
+        XCTAssertTrue(app.staticTexts["文献详情"].waitForExistence(timeout: 8), "PDF 返回应回到文献详情")
+    }
+
+    /// 回归：AI 重排里开启翻译后，点「阅读 PDF 原文」不应继承翻译状态
+    func testOriginalPDFDoesNotInheritReflowTranslation() throws {
+        XCTAssertTrue(app.navigationBars["书库"].waitForExistence(timeout: 10))
+        openCachedPaper()
+        openAIReflow()
+        openReaderSettings()
+        translationSwitch().tap()
+        closeReaderSettings()
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "样本内噪声")).firstMatch
+            .waitForExistence(timeout: 10), "AI 重排翻译已开启")
+
+        openReaderSettings()
+        let readPDF = app.buttons["阅读 PDF 原文"]
+        XCTAssertTrue(scrollTo(readPDF, in: app.scrollViews["readerSettingsScroll"]), "PDF 原文入口应滚动可达")
+        readPDF.tap()
+        XCTAssertTrue(app.staticTexts["第 1 / 6 页"].waitForExistence(timeout: 8))
+        openReaderSettings()
+        XCTAssertEqual(translationSwitch().value as? String, "0", "PDF 原文不应继承 AI 重排的翻译开关")
+        closeReaderSettings()
+        hittableButton("返回").tap()
+        XCTAssertTrue(app.staticTexts["文献详情"].waitForExistence(timeout: 8))
+    }
+
+    func testPDFReaderSettingsAndCachedTranslation() throws {
+        XCTAssertTrue(app.navigationBars["书库"].waitForExistence(timeout: 10))
+        openCachedPaper()
+        app.buttons["阅读 PDF"].tap()
+        XCTAssertTrue(app.buttons["返回"].firstMatch.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["第 1 / 6 页"].waitForExistence(timeout: 8))
+
         app.buttons["下一页"].tap()
         XCTAssertTrue(app.staticTexts["第 2 / 6 页"].waitForExistence(timeout: 5))
         app.buttons["下一页"].tap()
         XCTAssertTrue(app.staticTexts["第 3 / 6 页"].waitForExistence(timeout: 5))
-        sleep(1)
-        shot("08b-pdf-page3")
+        shot("08-pdf-page3")
         app.buttons["缩略图 第 5 页"].tap()
         XCTAssertTrue(app.staticTexts["第 5 / 6 页"].waitForExistence(timeout: 5))
-        sleep(1)
-        shot("08c-pdf-thumb5")
+        shot("08b-pdf-thumb5")
+
         if isCompact {
             app.buttons["更多翻页操作"].tap()
             app.buttons["跳转到指定页…"].tap()
@@ -201,52 +343,46 @@ final class FintechLibraryUITests: XCTestCase {
             let jumpField = app.textFields["页码"]
             jumpField.tap()
             jumpField.typeText("2")
-            // numberPad 键盘会盖住底栏的「跳转」，先点 PDF 内容区收起键盘
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
-            sleep(1)
+            usleep(700_000)
             app.buttons["跳转"].tap()
         }
         XCTAssertTrue(app.staticTexts["第 2 / 6 页"].waitForExistence(timeout: 5))
-        app.buttons["AI 对照"].firstMatch.tap()
+
+        openReaderSettings()
+        let translation = translationSwitch()
+        XCTAssertTrue(translation.waitForExistence(timeout: 5))
+        translation.tap()
+        closeReaderSettings()
         let cachedTranslation = "在样本内噪声的影响下，相关矩阵的估计通常会受到干扰。"
         XCTAssertTrue(app.staticTexts[cachedTranslation].waitForExistence(timeout: 10), "第 2 页应读取对照翻译缓存")
         XCTAssertTrue(app.staticTexts["缓存样例 · 3 段 · 已缓存"].exists)
         if isCompact {
             XCTAssertTrue(app.staticTexts["The determination of correlation matrices is typically affected by in-sample noise."].exists, "iPhone 应同时显示本段原文")
         }
-        sleep(1)
-        shot("08d-pdf-translation-cached")
+        shot("08c-pdf-translation-cached")
+
         app.buttons["下一页"].tap()
         XCTAssertTrue(app.staticTexts["第 3 / 6 页"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["本页翻译未完成"].waitForExistence(timeout: 10), "翻页后应同步加载第 3 页")
-        sleep(1)
-        shot("08e-pdf-translation-page3")
+        XCTAssertTrue(app.staticTexts["本页翻译未完成"].waitForExistence(timeout: 10), "无网络测试中未缓存页应显示失败状态")
+        shot("08d-pdf-translation-page3")
         app.buttons["上一页"].tap()
         XCTAssertTrue(app.staticTexts["第 2 / 6 页"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts[cachedTranslation].waitForExistence(timeout: 10), "返回第 2 页应恢复缓存译文")
-        app.buttons["PDF 原文"].firstMatch.tap()
-        app.buttons["关闭 PDF 阅读"].tap()
-        sleep(1)
-        app.buttons["关闭阅读页"].tap()
-        sleep(1)
+
+        openReaderSettings()
+        translationSwitch().tap()
+        closeReaderSettings()
+        XCTAssertTrue(app.otherElements["PDF 原文阅读区"].firstMatch.waitForExistence(timeout: 5),
+                      "关闭翻译应恢复 PDF 原文")
+        hittableButton("返回").tap()
+        XCTAssertTrue(app.staticTexts["文献详情"].waitForExistence(timeout: 8))
     }
 
     func testReaderRestoresProgress() throws {
         XCTAssertTrue(app.navigationBars["书库"].waitForExistence(timeout: 10))
-        tapTab("搜索")
-        let search = app.searchFields.firstMatch
-        XCTAssertTrue(search.waitForExistence(timeout: 10))
-        search.tap()
-        search.typeText("correlation")
-        sleep(1)
-        paperCard("Cleaning Correlation Matrices").tap()
-        XCTAssertTrue(app.staticTexts["文献详情"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["AI重排"].exists)
-        let read = app.buttons["读重排版"].firstMatch
-        XCTAssertTrue(read.waitForExistence(timeout: 5))
-        read.tap()
-        XCTAssertTrue(app.staticTexts["已缓存 · 零 token"].waitForExistence(timeout: 10))
-        sleep(2)
+        openCachedPaper()
+        openAIReflow()
 
         let figLink = app.links["原文第 5 页 ↗"].firstMatch
         XCTAssertTrue(figLink.waitForExistence(timeout: 5))
@@ -256,21 +392,20 @@ final class FintechLibraryUITests: XCTestCase {
         }
         readerSwipe(up: false)
         usleep(700_000)
-        XCTAssertTrue(app.buttons["关闭阅读页"].waitForExistence(timeout: 3))
         let savedY = figLink.frame.midY
-        app.buttons["关闭阅读页"].tap()
-        sleep(1)
+        hittableButton("返回").tap()
+        XCTAssertTrue(app.staticTexts["文献详情"].waitForExistence(timeout: 8))
 
-        paperCard("Cleaning Correlation Matrices").tap()
-        XCTAssertTrue(app.staticTexts["文献详情"].waitForExistence(timeout: 5))
         let reopenedRead = app.buttons["读重排版"].firstMatch
         XCTAssertTrue(reopenedRead.waitForExistence(timeout: 5))
         reopenedRead.tap()
-        XCTAssertTrue(app.staticTexts["已缓存 · 零 token"].waitForExistence(timeout: 10))
-        sleep(2)
+        XCTAssertTrue(app.buttons["返回"].firstMatch.waitForExistence(timeout: 10))
+        usleep(2_000_000)
+        XCTAssertTrue(figLink.waitForExistence(timeout: 5))
         XCTAssertEqual(figLink.frame.midY, savedY, accuracy: app.frame.height * 0.08,
                        "重新打开应恢复到上次阅读位置")
-        app.buttons["关闭阅读页"].tap()
+        hittableButton("返回").tap()
+        XCTAssertTrue(app.staticTexts["文献详情"].waitForExistence(timeout: 8))
     }
 
     func testBulkDeleteUndoAndSavedView() throws {

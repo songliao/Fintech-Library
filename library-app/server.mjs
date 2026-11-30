@@ -37,7 +37,7 @@ function persist() {
 
 function defaultDoc(file) {
   return {
-    title: file.replace(/\.pdf$/i, ''),
+    title: cleanTitle(file.replace(/\.pdf$/i, '')),
     authors: [], year: null, doi: '', publisher: '', publishedDate: '',
     type: 'paper', venue: '', sourceURL: '',
     topics: [], tags: [], keywords: [], abstract: '', abstractZh: '',
@@ -353,27 +353,64 @@ const REFLOW_SYSTEM = [
   '你是专业的学术文献排版引擎。把用户给出的论文文本片段转换为可供直接阅读的语义化 HTML 片段。',
   '要求：1) 忠实保留原文全部实质内容（正文、公式、表格、脚注），不摘要、不省略、不编造、不翻译；',
   '2) 用 h2/h3 恢复章节层级并保留原章节编号；3) 段落用 p，列表用 ul/ol；',
-  '4) 数学公式一律重建为标准 LaTeX：行内公式用 \\( ... \\)，独立公式单独成行用 \\[ ... \\]，公式编号用 \\tag{原编号}；只使用 KaTeX 支持的常见命令（frac、sqrt、sum、int、hat、bar、mathbf、mathrm、mathbb、begin{matrix}/pmatrix/bmatrix/cases/aligned 等），禁止 \\newcommand、\\def 与自定义宏；',
+  '4) 数学公式一律重建为标准 LaTeX：行内公式用 \\( ... \\)，独立公式单独成行用 \\[ ... \\]，公式编号用 \\tag{原编号}；只使用 KaTeX 支持的常见命令（frac、sqrt、sum、int、hat、bar、mathbf、mathrm、mathbb、begin{matrix}/pmatrix/bmatrix/cases/aligned 等），禁止 \\newcommand、\\def 与自定义宏；多行方程组必须写成 \\[ \\begin{aligned} ... \\end{aligned} \\]：每行用 \\\\ 换行（最后一行不加）、用 & 标对齐点，禁止 align / align* / eqnarray / gather / equation 环境，禁止把方程组放进 \\( ... \\)、<pre>、<code> 或裸写 \\begin{aligned}；过长的推导在等号或加号处断行，每行尽量短，避免整组公式宽到需要横向滚动；',
   '5) 表格与可表格化的图表数据一律用 table/thead/tbody/tr/th/td 重建，保留表头与单位，不得把表格写成公式；',
   '6) 原文的插图、曲线图、示意图等视觉图版不是公式：在图题出现处输出 <figure class="ai-figure" data-page="N"><figcaption>图编号与图题（原文 caption）</figcaption><p class="fig-desc">依据正文描述用一两句话说明该图展示的内容与结论，不编造数据</p></figure>，其中 N 为该图所在页码（依据文本中的 [[PAGE n]] 页标记）；不要试图用公式或 ASCII 画模仿图形；',
   '7) 文本中的 [[PAGE n]] 是页码标记：不出现在输出里，仅用于确定 data-page；',
   '8) 清除页眉页脚、页码、行号、断行连字符等排版噪声，把被 PDF 拆断的句子合并回完整段落；',
   '9) 只输出 HTML 片段本身：不要 markdown 代码围栏、不要解释、不要 html/head/body 标签；',
-  '10) 原文语言保持不变（英文论文输出英文内容）。',
+  '10) 原文语言保持不变（英文论文输出英文内容）；',
+  '11) 标题与章节标题末尾的脚注角标（*、†、‡、上标数字、[n]、(n)）以及紧随其后的角标说明文字都是排版噪声，输出时删除，不要并入标题；',
+  '12) 表格、公式与图片不得超出正文宽度，长内容用内部可横向滚动的容器承载，不要让整页出现横向滚动。',
 ].join('\n');
 
 const ANALYSIS_SYSTEM = [
-  '你是学术文献图书管理员。只依据用户提供的 PDF 文本和已有元数据补全馆藏信息，不得猜测或编造。',
+  '你是学术文献库的「AI 文献管理员」（第一层：分类、归档、基本信息提取）。本次调用一并产出第二层「AI 投研」的归纳（摘要、主要内容与结论），两层以字段区分、互不混同。只依据用户提供的 PDF 文本和已有元数据工作，不得猜测或编造。',
   '只输出一个合法 JSON 对象，不要 markdown 代码围栏或解释。每个字段可以是字符串、数组或 null；无法确认的字段必须返回 null 或空数组/空字符串。',
-  '字段：title（论文标题）、authors（作者数组）、year（四位出版年份）、doi（不含 URL 前缀的 DOI）、publisher（出版社）、publishedDate（ISO 日期 YYYY、YYYY-MM 或 YYYY-MM-DD）、venue（来源/期刊/会议）、sourceURL（有把握的官方来源 URL）、type（只能是 paper/slides/poster/article）、topics（研究主题数组）、tags（主题标签数组）、keywords（关键词数组）、abstract（原文摘要）、abstractZh（忠实中文摘要或摘要翻译）。',
+  '字段：title（论文标题，不得包含末尾的脚注角标 *、†、‡、上标数字、[n]、(n)，也不要把角标说明文字并入标题）、authors（作者数组）、year（四位出版年份）、doi（不含 URL 前缀的 DOI）、publisher（出版社）、publishedDate（ISO 日期 YYYY、YYYY-MM 或 YYYY-MM-DD）、venue（来源/期刊/会议）、sourceURL（有把握的官方来源 URL）、type（只能是 paper/slides/poster/article）、topics（研究主题数组）、tags（主题标签数组）、keywords（关键词数组）、abstract（原文摘要）、abstractZh（AI 投研归纳：150～280 字中文，先概括主要内容，再以「核心结论：」分条列出 2～3 条原文明确结论）。',
   'type 中 paper 表示学术论文，slides 表示讲义/幻灯片，poster 表示海报，article 表示行业文章；普通期刊论文仍用 paper。',
   'topics 能明确对应时使用 fmp（因子模拟组合）、rmt（随机矩阵与协方差清洗）、risk（风险平价与分散化）、theory（因子定价理论），否则使用文献中实际出现的中文主题词。',
-  '摘要只概括原文实际内容，不添加外部结论；原文没有摘要时，可依据正文撰写简短摘要并保持事实忠实。未知年份、作者、DOI、出版社、日期、来源或 URL 不要补猜。',
+  '归纳只依据原文实际内容，不添加外部结论；原文没有摘要时，可依据正文撰写并保持事实忠实。未知年份、作者、DOI、出版社、日期、来源或 URL 不要补猜。',
+].join('\n');
+
+// 第二层 · AI投研：只做摘要、主要内容与结论归纳，独立于编目调用
+const RESEARCH_SYSTEM = [
+  '你是学术文献库的「AI 投研」分析师（第二层：摘要、主要内容与结论归纳）。只依据用户提供的 PDF 文本工作，不得猜测或编造。',
+  '只输出一个合法 JSON 对象：{"abstractZh":"…"}，不要 markdown 代码围栏或解释。',
+  '要求：150～280 字中文，先用两到三句概括主要内容（研究对象、数据与方法），再另起一行以「核心结论：」分条列出 2～3 条原文明确给出的结论；只归纳原文，不添加外部观点、不套话。',
 ].join('\n');
 
 function cleanString(value, max = 8000) {
   if (typeof value !== 'string' && typeof value !== 'number') return '';
   return String(value).replace(/\u0000/g, '').trim().slice(0, max);
+}
+
+// 标题末尾的脚注角标（*、†、上标数字、[1] 等）不是标题正文，统一剥离
+function cleanTitle(value) {
+  let s = cleanString(value, 1000)
+    .replace(/<\s*sup\b[^>]*>[\s\S]*?<\s*\/\s*sup\s*>/gi, '')
+    .replace(/<\s*sub\b[^>]*>[\s\S]*?<\s*\/\s*sub\s*>/gi, '')
+    .replace(/<\/?\s*(?:sup|sub)[^>]*>/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const markers = [
+    /\s*[\[(]\d{1,2}[a-z]?[\])]\s*$/i,
+    /\s*[*†‡§¶※∗＊°•]+\s*$/u,
+    /\s*[⁰¹²³⁴⁵⁶⁷⁸⁹ᵃᵇᶜᵈᵉᶠᵍʰⁱʲᵏˡᵐⁿᵒᵖʳˢᵗᵘᵛʷˣʸᶻ]+\s*$/u,
+  ];
+  const trailing = /[\s,;:、，；：]+$/u;
+  for (let i = 0; i < 4; i++) {
+    let next = s.replace(trailing, '').trim();
+    for (const re of markers) next = next.replace(re, '').trim();
+    // PDF 文本常把上标角标拍平成紧跟标题的单个数字：Matrices1 → Matrices
+    if (next.length >= 12 && /\s/.test(next) && /[A-Za-z\u4e00-\u9fff][1-9]$/u.test(next)) {
+      next = next.slice(0, -1).trim();
+    }
+    next = next.replace(trailing, '').trim();
+    if (next === s) break;
+    s = next;
+  }
+  return s.replace(trailing, '').trim();
 }
 
 function normalizeDoi(value) {
@@ -468,7 +505,7 @@ function parseAnalysisJson(content) {
 
 function normalizeAnalysis(raw) {
   return {
-    title: cleanString(raw.title, 1000).replace(/\s+/g, ' '),
+    title: cleanTitle(raw.title),
     authors: normalizeStringList(raw.authors),
     year: normalizeYear(raw.year),
     doi: normalizeDoi(raw.doi),
@@ -739,6 +776,30 @@ const server = http.createServer(async (req, res) => {
       }
       const docs = await scanDocs();
       return json(res, 200, { doc: docs.find(d => d.id === aiId), changed: Object.keys(patch).length });
+    }
+
+    // 第二层 · AI投研：重新归纳主要内容与核心结论，不改动第一层的元数据
+    if (p === '/api/ai/research' && req.method === 'POST') {
+      if (!aiValid) return json(res, 404, { error: 'not found' });
+      const cfg = resolveAiCfg();
+      if (!cfg.token) return json(res, 400, { code: 'no-token', error: '尚未配置 DeepSeek API Token' });
+      const { text } = await extractText(aiFile);
+      if (text.replace(/\[\[PAGE \d+\]\]/g, '').trim().length < 80) return json(res, 422, { error: '未能从 PDF 提取到足够文本，无法归纳' });
+      const excerpt = text.length > 48000
+        ? text.slice(0, 32000) + '\n\n[[RESEARCH EXCERPT TRUNCATED]]\n\n' + text.slice(-16000)
+        : text;
+      const raw = await callDeepSeek(cfg,
+        `请归纳下面文献的主要内容与核心结论。\n\nPDF 文本：\n${excerpt}`,
+        AbortSignal.timeout(240000),
+        { system: RESEARCH_SYSTEM, maxTokens: 1200, json: true });
+      const brief = normalizeAnalysis(parseAnalysisJson(raw)).abstractZh;
+      if (!brief) return json(res, 422, { error: 'AI投研未返回可用归纳' });
+      if (data.docs[aiId]?.deleted) return json(res, 404, { error: 'not found' });
+      const latest = { ...defaultDoc(aiId), ...(data.docs[aiId] || {}) };
+      data.docs[aiId] = { ...latest, abstractZh: brief };
+      persist();
+      const docs = await scanDocs();
+      return json(res, 200, { doc: docs.find(d => d.id === aiId), abstractZh: brief });
     }
 
     if (p === '/api/ai/states' && req.method === 'GET') {

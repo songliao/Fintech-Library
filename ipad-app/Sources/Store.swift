@@ -2,6 +2,7 @@ import Foundation
 import SwiftUI
 import PDFKit
 import Observation
+import CryptoKit
 
 struct Toast: Identifiable {
     let id = UUID()
@@ -21,6 +22,8 @@ final class LibraryStore {
     var browseType = "all"
     var browseTopic = "all"
     var browseTag = "all"
+    /// 从详情页点标签 / 主题跳转时递增，浏览页据此滚动到筛选结果
+    var browseResultFocus = 0
     var sort: SortKey = .openedDesc
     var layout = "grid"
 
@@ -50,6 +53,27 @@ final class LibraryStore {
         bootstrap()
         load()
         prefetchAll()
+        scheduleLibraryReload()
+    }
+
+    /// iCloud 里的 library.json 首次启动可能还是占位符，Data(contentsOf:) 会失败、
+    /// 书库误显示为空。只在本轮确实没读到文献时，等文件落地后重读一次。
+    private func scheduleLibraryReload() {
+        guard data.order.isEmpty else { return }
+        let url = libraryURL
+        let fm = FileManager.default
+        guard fm.isUbiquitousItem(at: url) else { return }
+        try? fm.startDownloadingUbiquitousItem(at: url)
+        Task { @MainActor [weak self] in
+            for _ in 0..<15 {
+                try? await Task.sleep(nanoseconds: 700_000_000)
+                guard let self, self.data.order.isEmpty else { return }
+                try? fm.startDownloadingUbiquitousItem(at: url)
+                guard let raw = try? Data(contentsOf: url), !raw.isEmpty else { continue }
+                self.load()
+                return
+            }
+        }
     }
 
     /// iCloud Drive 的 Library 目录（容器 Documents 下，Files App 可见）
@@ -265,7 +289,6 @@ final class LibraryStore {
         case .title: docs.sort { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
         case .pagesDesc: docs.sort { $0.pages > $1.pages }
         case .sizeDesc: docs.sort { fileSize($0.id) > fileSize($1.id) }
-        case .ratingDesc: docs.sort { $0.rating > $1.rating }
         }
         return docs
     }
@@ -447,26 +470,131 @@ final class LibraryStore {
 
     // MARK: - 导入
 
+    /// iCloud Drive 里的 PDF 经常只是占位符（未下载到本地），直接交给 PDFKit 会返回 nil。
+    /// 先并行触发下载，再异步等待文件落地，避免主线程阻塞或静默报「无法读取 PDF」。
+    func importPDFs(_ urls: [URL], onImported: (([String]) -> Void)? = nil) {
+        let fm = FileManager.default
+        let sources = urls.map { Self.logicalURL(for: $0) }
+        // 立刻取得安全作用域访问权，并在整个异步下载 / 读取过程中保持
+        var scoped: [URL] = []
+        for url in urls where url.startAccessingSecurityScopedResource() { scoped.append(url) }
+        let pending = sources.filter { !Self.isLocalPDF($0) }
+        for url in pending { try? fm.startDownloadingUbiquitousItem(at: url) }
+        if !pending.isEmpty { toast("正在准备 \(pending.count) 个 PDF（iCloud 下载中）…") }
+        Task { @MainActor [weak self] in
+            defer { for url in scoped { url.stopAccessingSecurityScopedResource() } }
+            await self?.importPDFsAsync(sources, onImported: onImported)
+        }
+    }
 
+    /// PDF 首页首行常是 arXiv 编号、期刊页眉或日期，直接拿来当标题会很难看。
+    /// 跳过这类元数据行，并把被 PDF 换行拆开的标题续行拼回去。
+    private static func extractTitle(from text: String, fallback: String) -> String {
+        let lines = text
+            .split(separator: "\n")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        for index in lines.indices.prefix(12) {
+            let line = lines[index]
+            let lower = line.lowercased()
+            let isMeta = lower.hasPrefix("arxiv:") || lower.hasPrefix("doi:")
+                || lower.hasPrefix("http") || lower.hasPrefix("www.")
+                || lower.hasPrefix("issn") || lower.hasPrefix("submitted")
+                || lower.hasPrefix("received") || line.hasPrefix("©")
+            if isMeta || line.count < 8 { continue }
+            var title = String(line.prefix(120))
+            if index + 1 < lines.count {
+                let next = lines[index + 1]
+                if let first = next.first, first.isLowercase,
+                   let last = title.last, !".;:!".contains(last),
+                   next.count > 2, next.count < 80 {
+                    title += " " + next
+                }
+            }
+            return TitleCleanup.clean(title)
+        }
+        return TitleCleanup.clean(fallback)
+    }
 
-    func importPDFs(_ urls: [URL]) {
+    /// 其他 App「用…打开」投递的 PDF 由系统复制到 Documents/Inbox，导入成功后清掉副本
+    private static func cleanupInbox(_ url: URL) {
+        guard url.standardizedFileURL.path.contains("/Documents/Inbox/") else { return }
+        try? FileManager.default.removeItem(at: url)
+    }
+
+    /// 被系统清退的 iCloud 文件会暴露成 `.xxx.pdf.icloud` 占位路径，需换回逻辑路径才能读。
+    private static func logicalURL(for url: URL) -> URL {
+        let name = url.lastPathComponent
+        guard name.hasPrefix("."), url.pathExtension.lowercased() == "icloud" else { return url }
+        let logical = String((name as NSString).deletingPathExtension.dropFirst())
+        guard !logical.isEmpty else { return url }
+        return url.deletingLastPathComponent().appendingPathComponent(logical)
+    }
+
+    private static func isLocalPDF(_ url: URL) -> Bool {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: url.path) else { return false }
+        guard fm.isUbiquitousItem(at: url) else { return true }
+        let values = try? url.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey])
+        guard let status = values?.ubiquitousItemDownloadingStatus else { return true }
+        return status == .current || status == .downloaded
+    }
+
+    /// 被清退的文件会在同目录留下 `.xxx.pdf.icloud` 占位文件，
+    /// 用来识别「不属于本 App 容器、但确实还在 iCloud 上」的文件。
+    private static func hasICloudPlaceholder(for url: URL) -> Bool {
+        let placeholder = url.deletingLastPathComponent()
+            .appendingPathComponent("." + url.lastPathComponent + ".icloud")
+        return FileManager.default.fileExists(atPath: placeholder.path)
+    }
+
+    private func waitForLocalPDF(_ url: URL) async -> Bool {
+        let fm = FileManager.default
+        if Self.isLocalPDF(url) { return true }
+        try? fm.startDownloadingUbiquitousItem(at: url)
+        // 从 Files App 选来的 iCloud 文件不一定属于本 App 的容器，
+        // 因此不只用 isUbiquitousItem 判断；统一等文件真正落地，明显无效的本地路径只短等
+        let onICloud = fm.isUbiquitousItem(at: url) || Self.hasICloudPlaceholder(for: url)
+        let timeout: TimeInterval = onICloud ? 45 : 8
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if Self.isLocalPDF(url) { return true }
+            try? await Task.sleep(nanoseconds: 300_000_000)
+        }
+        return Self.isLocalPDF(url)
+    }
+
+    private func importPDFsAsync(_ sources: [URL], onImported: (([String]) -> Void)?) async {
+        let fm = FileManager.default
+        try? fm.createDirectory(at: pdfsDir, withIntermediateDirectories: true)
         var added = 0
         var addedNames: [String] = []
-        for url in urls {
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            guard let pdf = PDFDocument(url: url) else { continue }
-            var name = url.lastPathComponent
+        var failed = 0
+        for source in sources {
+            guard await waitForLocalPDF(source) else { failed += 1; continue }
+            // 下载刚落地时可能读到半成品，给 PDFKit 几次重试
+            var pdf: PDFDocument?
+            for _ in 0..<3 {
+                pdf = PDFDocument(url: source)
+                if pdf != nil { break }
+                try? await Task.sleep(nanoseconds: 300_000_000)
+            }
+            guard let pdf else { failed += 1; continue }
+            var name = source.lastPathComponent
             if data.docs[name] != nil {
                 name = UUID().uuidString.prefix(8) + "-" + name
             }
             let dest = pdfsDir.appendingPathComponent(name)
             do {
-                try FileManager.default.copyItem(at: url, to: dest)
-            } catch { continue }
+                try fm.copyItem(at: source, to: dest)
+            } catch {
+                // iCloud 文件刚下载完时 copyItem 偶发失败，退回按字节写入
+                guard let raw = try? Data(contentsOf: source) else { failed += 1; continue }
+                do { try raw.write(to: dest, options: .atomic) }
+                catch { failed += 1; continue }
+            }
             let text = (0..<min(2, pdf.pageCount)).compactMap { pdf.page(at: $0)?.string }.joined(separator: "\n")
-            let lines = text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { $0.count > 6 }
-            let title = lines.first.map { String($0.prefix(120)) } ?? name
+            let title = Self.extractTitle(from: text, fallback: name)
             let yearRange = text.range(of: "(19|20)\\d{2}", options: .regularExpression)
             let year = yearRange.flatMap { Int(text[$0]) }
             let doc = Doc(
@@ -478,17 +606,101 @@ final class LibraryStore {
             data.order.insert(name, at: 0)
             addedNames.append(name)
             added += 1
+            Self.cleanupInbox(source)
         }
         if added > 0 {
             persist()
-            toast("已导入 \(added) 篇文献", kind: .success)
+            toast(failed == 0 ? "已导入 \(added) 篇文献"
+                  : "已导入 \(added) 篇，\(failed) 个文件未能读取（iCloud 可能仍在下载）",
+                  kind: failed == 0 ? .success : .info)
+            // 从其他 App「用…打开」进来时，导入完成即打开该文献
+            onImported?(addedNames)
             // AI 立即编目：体裁分类 / 研究主题 / 关键词 / 中文摘要
             Task { @MainActor in
                 await AIService.analyzeBatch(ids: addedNames, store: self)
             }
         } else {
-            toast("导入失败：无法读取 PDF", kind: .danger)
+            toast("导入失败：无法读取 PDF（iCloud 文件可能尚未下载完成，请稍后重试）", kind: .danger)
         }
+    }
+
+    // MARK: - 从网页链接导入
+
+    /// 网页 / 公众号文章保存为文献：文字版 PDF 归档 + 离线阅读 HTML + 本地图片
+    func importWebArticle(_ article: WebArticle, completion: ((String?) -> Void)? = nil) {
+        if let existing = data.docs.values.first(where: { $0.sourceURL == article.url }) {
+            toast("该链接已在书库中：\(existing.title)", kind: .info)
+            completion?(existing.id)
+            return
+        }
+        toast("正在离线保存正文与图片…")
+        Task { @MainActor [weak self] in
+            guard let self else { completion?(nil); return }
+            do {
+                let id = try await self.saveWebArticle(article)
+                completion?(id)
+            } catch {
+                self.toast("导入失败：\(error.localizedDescription)", kind: .danger)
+                completion?(nil)
+            }
+        }
+    }
+
+    /// 稳定 ID：同一链接始终映射到同一文件名
+    private static func webDocID(_ url: String) -> String {
+        let digest = Insecure.MD5.hash(data: Data(url.utf8))
+            .map { String(format: "%02x", $0) }.joined()
+        return "web-" + String(digest.prefix(10)) + ".pdf"
+    }
+
+    private func saveWebArticle(_ article: WebArticle) async throws -> String {
+        let fm = FileManager.default
+        for dir in [pdfsDir, cacheDir, figsDir] {
+            try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        }
+        let id = Self.webDocID(article.url)
+        let localized = await WebImporter.localizeImages(
+            in: article.bodyHTML, id: id, figsDir: figsDir,
+            referer: article.isWeChat ? "https://mp.weixin.qq.com/" : article.url)
+        let (pdf, pages) = try WebImporter.pdfData(article)
+        do { try pdf.write(to: pdfURL(id), options: .atomic) }
+        catch { throw WebImportError.pdf }
+
+        let body = Self.webReadingBody(article: article, html: localized.html)
+        let refs = localized.names.map { AICacheMeta.FigRef(name: $0, w: nil, h: nil) }
+        let meta = AICacheMeta(
+            v: 1, model: "web-import", createdAt: Date().timeIntervalSince1970 * 1000,
+            chunks: 1, pages: pages, chars: article.plainText.count,
+            truncated: false, figs: refs.isEmpty ? [:] : ["1": refs])
+        writeCache(id, html: body, meta: meta)
+
+        var doc = Doc(
+            id: id, title: article.title,
+            authors: article.author.isEmpty ? [] : [article.author],
+            year: article.year, type: "web", venue: article.site,
+            topics: [], tags: [], abstract: String(article.plainText.prefix(400)),
+            status: "unread", rating: 0, favorite: false, notes: "", pages: pages,
+            publisher: article.site, publishedDate: article.publishedDate,
+            sourceURL: article.url
+        )
+        doc.modifiedAt = Date().timeIntervalSince1970 * 1000
+        data.docs[id] = doc
+        data.order.insert(id, at: 0)
+        persist()
+        toast("已保存《\(article.title)》到书库", kind: .success)
+        // 第一层编目 + 第二层归纳沿用现有管线（从归档 PDF 取文本）
+        Task { @MainActor in
+            await AIService.analyzeBatch(ids: [id], store: self)
+        }
+        return id
+    }
+
+    private static func webReadingBody(article: WebArticle, html: String) -> String {
+        let link = article.url
+            .replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "\"", with: "&quot;")
+            .replacingOccurrences(of: "<", with: "&lt;")
+        return html + "<p class=\"web-source\">原文链接：<a href=\"\(link)\">\(link)</a></p>"
     }
 
     // MARK: - AI 缓存

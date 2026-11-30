@@ -2,27 +2,55 @@ import SwiftUI
 import WebKit
 
 enum ReaderPaper: String, Codable, CaseIterable, Identifiable {
+    /// rawValue 保持不变，兼容已保存的用户偏好。
     case warm, white, cool
     var id: String { rawValue }
     var label: String {
         switch self {
-        case .warm: return "暖纸"
+        case .warm: return "雾白"
         case .white: return "纯白"
-        case .cool: return "青纸"
+        case .cool: return "冷灰"
         }
     }
-    func color(_ scheme: ColorScheme) -> Color {
-        let hex: UInt32
+    private func hex(_ scheme: ColorScheme) -> UInt32 {
         switch (self, scheme) {
-        case (.warm, .dark): hex = 0x0f141e
-        case (.warm, .light): hex = 0xf3eee4
-        case (.white, .dark): hex = 0x111827
-        case (.white, .light): hex = 0xffffff
-        case (.cool, .dark): hex = 0x0d1b1e
-        case (.cool, .light): hex = 0xedf4f5
-        @unknown default: hex = 0x0f141e
+        case (.warm, .dark): return 0x0f141e
+        case (.warm, .light): return 0xf7f8fa
+        case (.white, .dark): return 0x111827
+        case (.white, .light): return 0xffffff
+        case (.cool, .dark): return 0x0d1b1e
+        case (.cool, .light): return 0xeef1f6
+        @unknown default: return 0x0f141e
         }
-        return Color(hex: hex)
+    }
+    func color(_ scheme: ColorScheme) -> Color { Color(hex: hex(scheme)) }
+    /// 纸张色直接写进网页的 --page-bg，不再依赖 data-paper + 媒体查询。
+    /// 这样「纸张颜色」在正文、导出 HTML 与对照翻译页都能即时生效。
+    func cssHex(_ scheme: ColorScheme) -> String {
+        let raw = String(hex(scheme), radix: 16)
+        return "#" + String(repeating: "0", count: max(0, 6 - raw.count)) + raw
+    }
+}
+
+/// 阅读正文字体。stack 是 CSS font-family 值，原样传给网页。
+enum ReaderFont: String, Codable, CaseIterable, Identifiable {
+    case system, songti, kaiti, yuanti
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .system: return "系统"
+        case .songti: return "宋体"
+        case .kaiti: return "楷体"
+        case .yuanti: return "圆体"
+        }
+    }
+    var stack: String {
+        switch self {
+        case .system: return "-apple-system, \"PingFang SC\", \"Helvetica Neue\", sans-serif"
+        case .songti: return "\"Songti SC\", \"STSong\", \"Noto Serif SC\", serif"
+        case .kaiti: return "\"Kaiti SC\", \"STKaiti\", \"KaiTi\", serif"
+        case .yuanti: return "\"Yuanti SC\", \"STYuanti\", \"PingFang SC\", sans-serif"
+        }
     }
 }
 
@@ -30,8 +58,11 @@ struct ReaderPrefs: Codable, Equatable {
     var fs: Int = 1
     var wide = false
     var paper: ReaderPaper = .warm
+    var font: ReaderFont = .system
 
     var fontSize: Double { [14.5, 16, 18.5][max(0, min(fs, 2))] }
+    /// 辅助功能用的档位名；界面上只显示三个不同大小的字母 A，不出现「小 / 中 / 大」文字。
+    static let fontSizeLabels = ["小A", "中A", "大A"]
 
     init() {}
     init(from decoder: Decoder) throws {
@@ -39,6 +70,7 @@ struct ReaderPrefs: Codable, Equatable {
         fs = (try? c.decode(Int.self, forKey: .fs)) ?? 1
         wide = (try? c.decode(Bool.self, forKey: .wide)) ?? false
         paper = (try? c.decode(ReaderPaper.self, forKey: .paper)) ?? .warm
+        font = (try? c.decode(ReaderFont.self, forKey: .font)) ?? .system
     }
 
     static func load(defaultWide: Bool = false) -> ReaderPrefs {
@@ -57,65 +89,47 @@ struct ReaderPrefs: Codable, Equatable {
     }
 }
 
-private extension Button {
-    @MainActor
-    @ViewBuilder
-    func readerGlassStyle() -> some View {
-        if #available(iOS 26, *) {
-            self.buttonStyle(.glass)
-        } else {
-            self.buttonStyle(.plain)
-                .background(.ultraThinMaterial, in: Capsule())
-                .overlay(Capsule().strokeBorder(Ink.lineStrong, lineWidth: 1))
-        }
-    }
-}
-
+/// 常驻标题栏：左侧返回、右侧页面设置，中间是文献标题；不随滚动隐藏。
 struct ReaderBar: View {
     let onBack: () -> Void
     let onSettings: () -> Void
-    var floating = false
+    var title = ""
 
     var body: some View {
-        Group {
-            if #available(iOS 26, *) {
-                GlassEffectContainer(spacing: floating ? 4 : 12) {
-                    controls
-                }
-            } else {
-                controls
+        HStack(spacing: 12) {
+            readerButton("chevron.left", label: "返回", action: onBack)
+            Spacer(minLength: 8)
+            if !title.isEmpty {
+                Text(title)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(Ink.inkDim)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
             }
+            Spacer(minLength: 8)
+            readerButton("slider.horizontal.3", label: "页面设置", action: onSettings)
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, floating ? 4 : 6)
+        .padding(.vertical, 6)
+        .background(.bar)
     }
 
-    @ViewBuilder
-    private var controls: some View {
-        HStack(spacing: floating ? 4 : 12) {
-            Button(action: onBack) {
-                Image(systemName: "chevron.left")
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(Ink.inkDim)
-                    .frame(width: Design.minTap, height: Design.minTap)
-            }
-            .readerGlassStyle()
-            .accessibilityLabel("返回")
-            if !floating { Spacer() }
-            Button(action: onSettings) {
-                Image(systemName: "slider.horizontal.3")
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(Ink.inkDim)
-                    .frame(width: Design.minTap, height: Design.minTap)
-            }
-            .readerGlassStyle()
-            .accessibilityLabel("页面设置")
+    /// 44pt 只是命中区，视觉保持系统工具栏的小图标尺寸；
+    /// 不再套 .glass 按钮样式，否则系统会在 44pt 外再加内边距与玻璃圆底。
+    private func readerButton(_ systemName: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: systemName)
+                .font(.body.weight(.semibold))
+                .foregroundStyle(Ink.ink)
+                .frame(width: Design.minTap, height: Design.minTap)
+                .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
     }
 }
 
 struct ReaderSettingsSheet: View {
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage("appTheme") private var themeRaw = ThemeMode.system.rawValue
     @Binding var prefs: ReaderPrefs
@@ -136,26 +150,6 @@ struct ReaderSettingsSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                Text("页面设置")
-                    .font(.title3.weight(.semibold))
-                    .fontDesign(.serif)
-                    .foregroundStyle(Ink.ink)
-                Spacer()
-                Button { dismiss() } label: {
-                    Image(systemName: "xmark")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(Ink.inkDim)
-                        .frame(width: Design.minTap, height: Design.minTap)
-                        .glassSurface(in: Circle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("关闭页面设置")
-            }
-            .padding(.horizontal, 16)
-            .padding(.top, 12)
-            .padding(.bottom, 8)
-
             ScrollView {
                 VStack(spacing: 12) {
                     typographyGroup
@@ -172,6 +166,7 @@ struct ReaderSettingsSheet: View {
                 .frame(maxWidth: 720, alignment: .leading)
                 .frame(maxWidth: .infinity)
                 .padding(.horizontal, 16)
+                .padding(.top, 16)
                 .padding(.bottom, 24)
             }
             .scrollIndicators(.hidden)
@@ -191,28 +186,22 @@ struct ReaderSettingsSheet: View {
                 Text("文字大小")
                     .foregroundStyle(Ink.inkDim)
                 Spacer()
-                Button { prefs.fs = max(0, prefs.fs - 1) } label: {
-                    Image(systemName: "minus")
-                        .font(.body.weight(.semibold))
-                        .frame(width: Design.minTap, height: Design.minTap)
-                        .background(Ink.bg3, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                fontSizeSegments
+            }
+            Divider()
+            HStack {
+                Text("字体")
+                    .foregroundStyle(Ink.inkDim)
+                Spacer()
+                Picker("字体", selection: $prefs.font) {
+                    ForEach(ReaderFont.allCases) { f in
+                        Text(f.label).tag(f)
+                    }
                 }
-                .buttonStyle(.plain)
-                .disabled(prefs.fs == 0)
-                .accessibilityLabel("缩小字号")
-                Text("\(Int((prefs.fontSize / 16 * 100).rounded()))%")
-                    .font(.subheadline.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(Ink.ink)
-                    .frame(width: 52)
-                Button { prefs.fs = min(2, prefs.fs + 1) } label: {
-                    Image(systemName: "plus")
-                        .font(.body.weight(.semibold))
-                        .frame(width: Design.minTap, height: Design.minTap)
-                        .background(Ink.bg3, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                }
-                .buttonStyle(.plain)
-                .disabled(prefs.fs == 2)
-                .accessibilityLabel("放大字号")
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(width: 216)
+                .tint(Ink.gold)
             }
             Divider()
             HStack {
@@ -236,6 +225,38 @@ struct ReaderSettingsSheet: View {
         }
     }
 
+    /// 三档字号沿用系统分段控件的外观，但每段只放一个字母 A，靠字形大小区分档位；
+    /// 小 / 中 / 大 只作为辅助功能标签，不出现在界面上。
+    private var fontSizeSegments: some View {
+        HStack(spacing: 0) {
+            ForEach(0..<3, id: \.self) { index in
+                Button {
+                    withAnimation(.easeInOut(duration: 0.18)) { prefs.fs = index }
+                } label: {
+                    Text("A")
+                        .font(.system(size: [13, 17, 23][index], weight: .medium))
+                        .foregroundStyle(prefs.fs == index ? Ink.ink : Ink.muted)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .contentShape(Rectangle())
+                        .background {
+                            if prefs.fs == index {
+                                Capsule(style: .continuous)
+                                    .fill(Ink.bg1)
+                                    .shadow(color: .black.opacity(colorScheme == .dark ? 0.32 : 0.10),
+                                            radius: 2, y: 1)
+                                    .padding(2)
+                            }
+                        }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(ReaderPrefs.fontSizeLabels[index])
+                .accessibilityAddTraits(prefs.fs == index ? .isSelected : [])
+            }
+        }
+        .frame(width: 168, height: 36)
+        .background(Color(uiColor: .tertiarySystemFill), in: Capsule(style: .continuous))
+    }
+
     private var paperGroup: some View {
         settingsGroup {
             HStack {
@@ -252,7 +273,7 @@ struct ReaderSettingsSheet: View {
                                     if prefs.paper == paper {
                                         Image(systemName: "checkmark")
                                             .font(.caption.weight(.bold))
-                                            .foregroundStyle(prefs.paper == .white && colorScheme == .light ? Ink.ink : .white)
+                                            .foregroundStyle(colorScheme == .light ? Ink.ink : .white)
                                     }
                                 }
                                 Text(paper.label)
@@ -286,7 +307,7 @@ struct ReaderSettingsSheet: View {
         settingsGroup {
             Toggle("AI 翻译", isOn: $translationEnabled)
                 .tint(Ink.gold)
-            Text("在原文段落下显示中文译文；已有缓存不消耗 token。")
+            Text("AI翻译 · 逐段对照：在原文段落下显示中文译文，按页翻译在 PDF 原文中逐段对齐；已有缓存不消耗 token。")
                 .font(.caption)
                 .foregroundStyle(Ink.muted)
                 .padding(.top, 6)
@@ -453,7 +474,6 @@ struct ReaderWebView: UIViewRepresentable {
     var initialOffset: Double?
     var onOffset: (Double) -> Void
     var onProgress: (Double) -> Void = { _ in }
-    var onScrollDirection: (Bool) -> Void
     var onReady: () -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -466,15 +486,16 @@ struct ReaderWebView: UIViewRepresentable {
         let web = WKWebView(frame: .zero, configuration: config)
         web.navigationDelegate = context.coordinator
         web.scrollView.delegate = context.coordinator
-        web.scrollView.panGestureRecognizer.addTarget(
-            context.coordinator,
-            action: #selector(Coordinator.handlePan(_:))
-        )
         web.isOpaque = false
         web.backgroundColor = .clear
         web.scrollView.backgroundColor = .clear
         web.scrollView.indicatorStyle = .default
         web.scrollView.contentInsetAdjustmentBehavior = .never
+        // 正文只允许纵向滚动：禁止横向回弹与方向漂移，表格/公式的横向滚动交给内部容器
+        web.scrollView.alwaysBounceHorizontal = false
+        web.scrollView.showsHorizontalScrollIndicator = false
+        web.scrollView.isDirectionalLockEnabled = true
+        web.scrollView.clipsToBounds = true
         web.overrideUserInterfaceStyle = Self.style(colorScheme)
         web.allowsLinkPreview = false
         context.coordinator.web = web
@@ -494,10 +515,6 @@ struct ReaderWebView: UIViewRepresentable {
 
     static func dismantleUIView(_ web: WKWebView, coordinator: Coordinator) {
         coordinator.reportProgress(force: true)
-        web.scrollView.panGestureRecognizer.removeTarget(
-            coordinator,
-            action: #selector(Coordinator.handlePan(_:))
-        )
         web.scrollView.delegate = nil
         web.navigationDelegate = nil
     }
@@ -517,7 +534,6 @@ struct ReaderWebView: UIViewRepresentable {
         var handler: ReaderSchemeHandler?
         var lastHTML: String?
         private var prefsApplied = false
-        private var lastPanTranslation: CGFloat = 0
         private var lastProgressSave: TimeInterval = 0
 
         init(_ parent: ReaderWebView) { self.parent = parent }
@@ -530,7 +546,19 @@ struct ReaderWebView: UIViewRepresentable {
 
         func applyPrefs() {
             let p = parent.prefs
-            web?.evaluateJavaScript("window.flPrefs && flPrefs(\(p.fs), \(p.wide), \"\(p.paper.rawValue)\")")
+            let scheme = parent.colorScheme ?? .light
+            let bg = p.paper.cssHex(scheme)
+            let font = Self.jsLiteral(p.font.stack)
+            web?.evaluateJavaScript(
+                "window.flPrefs && flPrefs(\(p.fs), \(p.wide), \"\(p.paper.rawValue)\", \"\(bg)\", \(font))"
+            )
+        }
+
+        /// 把 Swift 字符串编码成 JS 字符串字面量（含字体栈里的引号）。
+        private static func jsLiteral(_ s: String) -> String {
+            guard let data = try? JSONEncoder().encode(s),
+                  let out = String(data: data, encoding: .utf8) else { return "\"\"" }
+            return out
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -543,29 +571,15 @@ struct ReaderWebView: UIViewRepresentable {
             parent.onReady()
         }
 
-        @objc func handlePan(_ gesture: UIPanGestureRecognizer) {
-            switch gesture.state {
-            case .began:
-                lastPanTranslation = gesture.translation(in: gesture.view).y
-            case .changed:
-                let translation = gesture.translation(in: gesture.view).y
-                let delta = translation - lastPanTranslation
-                if abs(delta) > 3 {
-                    parent.onScrollDirection(delta < 0)
-                    lastPanTranslation = translation
-                }
-            case .ended, .cancelled, .failed:
-                lastPanTranslation = 0
-            default:
-                break
-            }
-        }
-
         func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
             reportProgress(force: true)
         }
 
         func scrollViewDidScroll(_ scrollView: UIScrollView) {
+            // 主滚动视图永远停在 x=0，任何横向偏移都立即归零，页面不会左右漂移
+            if scrollView.contentOffset.x != 0 {
+                scrollView.contentOffset.x = 0
+            }
             reportProgress()
         }
 
@@ -714,29 +728,29 @@ enum ReaderContent {
         return text.components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }.joined(separator: " ")
     }
 
-    static func lead(_ doc: Doc?) -> String {
-        let title = htmlEscape(doc?.title ?? "AI 重排")
+    static func lead(_ doc: Doc?, kicker: String = "AI REFLOW · 重排阅读版", showAbstract: Bool = true) -> String {
+        let title = htmlEscape(TitleCleanup.clean(doc?.title ?? "AI 重排"))
         let authors = htmlEscape(doc?.authorLine ?? "")
         let venue = htmlEscape(doc?.venue ?? "")
-        var s = "<header class=\"ai-lead\"><div class=\"ai-lead-kicker\">AI REFLOW · 重排阅读版</div><h1>\(title)</h1>"
+        var s = "<header class=\"ai-lead\"><div class=\"ai-lead-kicker\">\(htmlEscape(kicker))</div><h1>\(title)</h1>"
         if !authors.isEmpty { s += "<div class=\"ai-lead-authors\">\(authors)</div>" }
         if !venue.isEmpty { s += "<div class=\"ai-lead-venue\">\(venue)</div>" }
-        if let ab = doc?.abstract, !ab.isEmpty {
+        if showAbstract, let ab = doc?.abstract, !ab.isEmpty {
             s += "<div class=\"ai-lead-abstract\"><b>摘要</b>\(htmlEscape(ab))</div>"
         }
         s += "</header>"
         return s
     }
 
-    static func shell(doc: Doc?, body: String) -> String {
+    static func shell(doc: Doc?, body: String, kicker: String = "AI REFLOW · 重排阅读版", showAbstract: Bool = true) -> String {
         """
         <!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
         <meta name="viewport" content="width=device-width,initial-scale=1">
         <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src flib:; style-src 'unsafe-inline' flib:; img-src flib: data:; font-src flib:; connect-src 'none'">
-        <title>\(htmlEscape(doc?.title ?? "AI 重排"))</title>
+        <title>\(htmlEscape(TitleCleanup.clean(doc?.title ?? "AI 重排")))</title>
         <link rel="stylesheet" href="flib://katex/katex.min.css">
         <style>\(css)</style></head>
-        <body><article id="paper">\(lead(doc))\(body)</article>
+        <body><article id="paper">\(lead(doc, kicker: kicker, showAbstract: showAbstract))\(body)</article>
         <script src="flib://katex/katex.min.js"></script>
         <script src="flib://katex/auto-render.min.js"></script>
         <script src="flib://web/boot.js"></script>
@@ -747,9 +761,10 @@ enum ReaderContent {
     static let css = """
     :root{--fs:16px;--page-bg:#0f141e;--page-ink:#e9e4d8}
     *{box-sizing:border-box}
-    html,body{margin:0;padding:0}
-    body{background:var(--page-bg);color:var(--page-ink);font-family:Georgia,"Songti SC","Noto Serif SC",serif;line-height:1.95;-webkit-text-size-adjust:100%}
-    article{max-width:760px;margin:0 auto;padding:44px 26px 90px;font-size:var(--fs)}
+    html,body{margin:0;padding:0;width:100%;max-width:100%;overflow-x:hidden}
+    body{background:var(--page-bg);color:var(--page-ink);font-family:var(--reader-font,Georgia,"Songti SC",serif);line-height:1.95;-webkit-text-size-adjust:100%}
+    article{max-width:820px;margin:0 auto;padding:44px 26px 90px;font-size:var(--fs);overflow-wrap:break-word}
+    img{max-width:100%;height:auto}
     ::-webkit-scrollbar{width:10px;height:10px}
     ::-webkit-scrollbar-track{background:transparent}
     ::-webkit-scrollbar-thumb{background:rgba(148,163,190,.28);border-radius:6px;border:2px solid var(--page-bg)}
@@ -781,7 +796,7 @@ enum ReaderContent {
     hr{border:0;border-top:1px dashed rgba(148,163,190,.28);margin:2em 0}
     sup,sub{font-size:.7em}
     .katex{font-size:1.06em}
-    .katex-display{margin:1.1em 0;overflow-x:auto;overflow-y:hidden;padding:2px 0}
+    .katex-display{margin:1.1em 0;max-width:100%;overflow-x:auto;overflow-y:hidden;padding:2px 0;-webkit-overflow-scrolling:touch}
     .katex .tag{border:1px solid rgba(215,165,72,.5);background:rgba(215,165,72,.08);padding:2px 9px;border-radius:999px;font-family:Menlo,Consolas,monospace;font-size:11px;color:#d7a548}
     .ai-figure{margin:1.4em 0;padding:14px 16px;border:1px solid rgba(111,185,198,.3);border-radius:12px;background:rgba(111,185,198,.06)}
     .fig-imgs{display:flex;flex-direction:column;gap:10px;margin-bottom:12px}
@@ -801,54 +816,116 @@ enum ReaderContent {
     """
 
     static let lightOverrides = """
-    :root{--page-bg:#f3eee4;--page-ink:#202b33}
+    :root{--page-bg:#f7f8fa;--page-ink:#1c2430}
     html{color-scheme:light}
-    body{background:var(--page-bg);color:#202b33}
+    body{background:var(--page-bg);color:#1c2430}
     body[data-paper="white"]{--page-bg:#ffffff}
-    body[data-paper="cool"]{--page-bg:#edf4f5}
-    body ::-webkit-scrollbar-thumb{background:rgba(108,116,111,.3);border-color:var(--page-bg)}
-    body .ai-lead{border-bottom-color:rgba(117,102,78,.2)}
-    body .ai-lead-kicker{color:#0e7475}
-    body .ai-lead h1,body h1,body h2,body h3,body h4{color:#202b33}
-    body .ai-lead-authors{color:#47535a}
-    body .ai-lead-venue{color:#6c746f}
-    body .ai-lead-abstract{border-left-color:#956512;background:rgba(149,101,18,.08);color:#47535a}
-    body .ai-lead-abstract b{color:#956512}
-    body h2{border-bottom-color:rgba(117,102,78,.2)}
-    body h2::after{background:linear-gradient(90deg,#956512,transparent)}
-    body h3{color:#956512}
+    body[data-paper="cool"]{--page-bg:#eef1f6}
+    body ::-webkit-scrollbar-thumb{background:rgba(60,74,96,.28);border-color:var(--page-bg)}
+    body .ai-lead{border-bottom-color:rgba(60,74,96,.16)}
+    body .ai-lead-kicker{color:#2f5fd0}
+    body .ai-lead h1,body h1,body h2,body h3,body h4{color:#1c2430}
+    body .ai-lead-authors{color:#475569}
+    body .ai-lead-venue{color:#6b7688}
+    body .ai-lead-abstract{border-left-color:#2f5fd0;background:rgba(47,95,208,.07);color:#475569}
+    body .ai-lead-abstract b{color:#2f5fd0}
+    body h2{border-bottom-color:rgba(60,74,96,.16)}
+    body h2::after{background:linear-gradient(90deg,#2f5fd0,transparent)}
+    body h3{color:#2f5fd0}
     body h4{color:#0e7475}
-    body a{color:#3d5f9c}
-    body blockquote{border-left-color:#68539a;background:rgba(104,83,154,.07);color:#47535a}
-    body pre{background:rgba(14,116,117,.05);border-color:rgba(14,116,117,.28);color:#0e7475}
-    body code{color:#0e7475;background:rgba(14,116,117,.08)}
-    body th,body td{border-color:rgba(117,102,78,.28)}
-    body th{background:rgba(149,101,18,.1);color:#956512}
-    body tr:nth-child(even) td{background:rgba(117,102,78,.04)}
-    body hr{border-top-color:rgba(117,102,78,.28)}
-    body .katex .tag{border-color:rgba(149,101,18,.5);background:rgba(149,101,18,.08);color:#956512}
-    body .ai-figure{border-color:rgba(14,116,117,.28);background:rgba(14,116,117,.05)}
-    body .fig-imgs img{border-color:rgba(117,102,78,.25)}
+    body a{color:#2f5fd0}
+    body blockquote{border-left-color:#68539a;background:rgba(104,83,154,.07);color:#475569}
+    body pre{background:rgba(47,95,208,.05);border-color:rgba(47,95,208,.25);color:#24469f}
+    body code{color:#24469f;background:rgba(47,95,208,.08)}
+    body th,body td{border-color:rgba(60,74,96,.22)}
+    body th{background:rgba(47,95,208,.08);color:#24469f}
+    body tr:nth-child(even) td{background:rgba(60,74,96,.04)}
+    body hr{border-top-color:rgba(60,74,96,.22)}
+    body .katex .tag{border-color:rgba(47,95,208,.45);background:rgba(47,95,208,.07);color:#24469f}
+    body .ai-figure{border-color:rgba(14,116,117,.28);background:rgba(47,95,208,.04)}
+    body .fig-imgs img{border-color:rgba(60,74,96,.2)}
     body .ai-figure figcaption{color:#0e7475}
-    body .fig-desc{color:#6c746f}
-    body .fig-src{color:#956512;border-bottom-color:rgba(149,101,18,.5)}
-    body .ai-translation{border-left-color:#0e7475;background:rgba(14,116,117,.06);color:#47535a}
-    body .ai-translation>span{color:#0e7475}
+    body .fig-desc{color:#6b7688}
+    body .fig-src{color:#24469f;border-bottom-color:rgba(47,95,208,.45)}
+    body .ai-translation{border-left-color:#2f5fd0;background:rgba(47,95,208,.05);color:#475569}
+    body .ai-translation>span{color:#2f5fd0}
     """
 
-    static func exportHTML(doc: Doc?, body: String) -> String {
+    /// 从 bundle 读本地 KaTeX 资源；导出的 HTML 不再依赖 CDN，离线也能渲染公式。
+    private static func bundledAsset(_ relative: String) -> Data? {
+        let bundle = Bundle.main.resourceURL ?? Bundle.main.bundleURL
+        let name = (relative as NSString).lastPathComponent
+        let candidates = [
+            bundle.appendingPathComponent("Seed/katex/" + relative),
+            bundle.appendingPathComponent("katex/" + relative),
+            bundle.appendingPathComponent("Seed/katex/" + name),
+            bundle.appendingPathComponent("katex/" + name),
+            bundle.appendingPathComponent(name),
+            bundle.appendingPathComponent("Seed/" + name),
+        ]
+        for c in candidates { if let d = try? Data(contentsOf: c) { return d } }
+        return nil
+    }
+
+    /// 把 KaTeX CSS 的字体改成内联 data URL：数学符号在离线文件里也不会变方框。
+    private static func inlineKatexFonts(_ css: String) -> String {
+        guard let re = try? NSRegularExpression(
+            pattern: "url\\((fonts/[^)]+\\.(?:woff2|woff|ttf))\\)", options: []) else { return css }
+        var out = css
+        let matches = re.matches(in: css, range: NSRange(css.startIndex..., in: css))
+        for m in matches.reversed() {
+            guard let full = Range(m.range, in: out),
+                  let r = Range(m.range(at: 1), in: out) else { continue }
+            let rel = String(out[r])
+            // woff2 内联即可离线显示；woff / ttf 只是老浏览器回退，留 CDN 地址控制文件体积
+            let replacement = (rel.hasSuffix(".woff2") ? bundledAsset(rel) : nil)
+                .map { "url(data:font/woff2;base64,\($0.base64EncodedString()))" }
+                ?? "url(https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/\(rel))"
+            out.replaceSubrange(full, with: replacement)
+        }
+        return out
+    }
+
+    private static func inlineScript(_ js: String) -> String {
+        "<script>" + js.replacingOccurrences(of: "</script", with: "<\\/script", options: [.caseInsensitive]) + "</script>"
+    }
+
+    static func exportHTML(doc: Doc?, body: String, prefs: ReaderPrefs? = nil) -> String {
+        let p = prefs ?? ReaderPrefs()
+        let bg = p.paper.cssHex(.light)
         let base = """
-        body{margin:0;background:#f3eee4;color:#202b33;font-family:Georgia,"Songti SC",serif;line-height:1.95}
-        article{max-width:760px;margin:0 auto;padding:48px 26px 90px;font-size:16px}
+        html,body{overflow-x:hidden;max-width:100%}
+        :root{--fs:\(p.fontSize)px;--reader-font:\(p.font.stack)}
+        body{margin:0;background:\(bg);color:#1c2430;font-family:var(--reader-font,Georgia,"Songti SC",serif);line-height:1.95}
+        article{max-width:760px;margin:0 auto;padding:48px 26px 90px;font-size:var(--fs)}
         """
+        let title = htmlEscape(TitleCleanup.clean(doc?.title ?? "AI 重排"))
+
+        // 与阅读器共用同一套 boot.js：包含公式环境规范化、KaTeX 渲染与超宽方程组自适应。
+        let katexCSS = bundledAsset("katex.min.css").flatMap { String(data: $0, encoding: .utf8) }
+        let katexJS = bundledAsset("katex.min.js").flatMap { String(data: $0, encoding: .utf8) }
+        let autoJS = bundledAsset("auto-render.min.js").flatMap { String(data: $0, encoding: .utf8) }
+        let bootJS = bundledAsset("ReaderBoot.js").flatMap { String(data: $0, encoding: .utf8) }
+
+        let head: String
+        let tail: String
+        if let katexCSS, let katexJS, let autoJS, let bootJS {
+            head = "<style>\(inlineKatexFonts(katexCSS))</style>"
+            tail = inlineScript(katexJS) + inlineScript(autoJS) + inlineScript(bootJS)
+        } else {
+            head = "<link rel=\"stylesheet\" href=\"https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.css\">"
+            tail = """
+            <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.js"></script>
+            <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body,{delimiters:[{left:'\\\\[',right:'\\\\]',display:true},{left:'\\\\(',right:'\\\\)',display:false},{left:'$$',right:'$$',display:true}],throwOnError:false});"></script>
+            """
+        }
         return """
         <!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-        <title>\(htmlEscape(doc?.title ?? "AI 重排")) · AI 重排阅读版</title>
-        <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.css">
-        <style>\(css)\(base)\(lightOverrides)</style></head>
-        <body><article>\(body)</article>
-        <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.js"></script>
-        <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body,{delimiters:[{left:'\\\\[',right:'\\\\]',display:true},{left:'\\\\(',right:'\\\\)',display:false},{left:'$$',right:'$$',display:true}],throwOnError:false});"></script>
+        <title>\(title) · AI 重排阅读版</title>
+        \(head)
+        <style>\(css)\(base)\(lightOverrides)html,body{background:\(bg)}</style></head>
+        <body><article id="paper">\(body)</article>
+        \(tail)
         </body></html>
         """
     }

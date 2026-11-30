@@ -120,14 +120,17 @@ final class FintechLibraryUITests: XCTestCase {
         let button = hittableButton("页面设置")
         XCTAssertTrue(button.waitForExistence(timeout: 5))
         button.tap()
-        XCTAssertTrue(app.buttons["关闭页面设置"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.scrollViews["readerSettingsScroll"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["页面设置"].exists, "设置弹窗不再显示标题")
+        XCTAssertFalse(app.buttons["关闭页面设置"].exists, "设置弹窗不再有 X 按钮")
     }
 
+    /// 无 X 按钮：靠拖拽指示条下滑关闭弹层
     private func closeReaderSettings() {
-        let button = app.buttons["关闭页面设置"].firstMatch
-        XCTAssertTrue(button.waitForExistence(timeout: 5))
-        button.tap()
-        usleep(500_000)
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.53))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95))
+        start.press(forDuration: 0.05, thenDragTo: end)
+        usleep(700_000)
     }
 
     private func segmentedOption(_ group: String, _ option: String) -> XCUIElement {
@@ -199,22 +202,121 @@ final class FintechLibraryUITests: XCTestCase {
         XCTAssertTrue(scrollTo(toolkitCard), "目标文献卡片应滚动可达")
         toolkitCard.tap()
         XCTAssertTrue(app.staticTexts["文献详情"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["AI图书管理员"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["AI文献管理员"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["AI重排"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["编辑"].exists)
         XCTAssertTrue(app.buttons["分享 PDF"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["关闭"].exists)
-        let firstTopic = app.staticTexts["因子模拟组合与风险平价"]
-        let lastTopic = app.staticTexts["动态资产配置策略研究"]
+        let firstTopic = app.buttons["研究主题 因子模拟组合与风险平价"]
+        let lastTopic = app.buttons["研究主题 动态资产配置策略研究"]
         XCTAssertTrue(firstTopic.waitForExistence(timeout: 5))
         XCTAssertTrue(lastTopic.waitForExistence(timeout: 5))
         XCTAssertGreaterThan(lastTopic.frame.minY, firstTopic.frame.minY + 10, "主题卡片应扩展为多行")
         shot("04-detail")
         let aiAbstract = app.staticTexts["仅用于验证 AI 中文摘要独立显示的测试摘要。"]
         XCTAssertTrue(aiAbstract.waitForExistence(timeout: 5), "只有 AI 中文摘要时仍应显示摘要内容")
-        XCTAssertFalse(app.staticTexts["暂无摘要，可由 AI图书管理员自动生成。"].exists)
+        XCTAssertFalse(app.staticTexts["暂无归纳，点「重新归纳」由 AI投研生成主要内容与结论。"].exists)
+        XCTAssertTrue(app.staticTexts["AI投研 · 主要内容与结论"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["AI投研重新归纳"].waitForExistence(timeout: 5))
         app.swipeDown()
         sleep(1)
+    }
+
+    private func openToolKitDetail() {
+        tapTab("搜索")
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 10))
+        search.tap()
+        search.typeText("Tool Kit")
+        usleep(700_000)
+        let card = paperCard("A Tool Kit for Factor-Mimicking Portfolios")
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        card.tap()
+        XCTAssertTrue(app.staticTexts["文献详情"].waitForExistence(timeout: 5))
+    }
+
+    /// 详情页的研究主题 chip：点击筛选同主题文献，而不是原地编辑
+    func testDetailTopicChipFilters() throws {
+        XCTAssertTrue(app.navigationBars["书库"].waitForExistence(timeout: 10))
+        openToolKitDetail()
+        let topicChip = app.buttons["研究主题 因子模拟组合与风险平价"].firstMatch
+        XCTAssertTrue(topicChip.waitForExistence(timeout: 5))
+        XCTAssertTrue(topicChip.isHittable)
+        topicChip.tap()
+        XCTAssertTrue(app.staticTexts["筛选结果"].waitForExistence(timeout: 8), "点击主题应跳到浏览页的筛选结果")
+        XCTAssertTrue(app.buttons["清除筛选"].waitForExistence(timeout: 5), "主题应成为筛选条件")
+        XCTAssertFalse(app.staticTexts["文献详情"].exists, "筛选后详情弹层应关闭")
+        shot("detail-topic-filter")
+    }
+
+    /// 详情页的标签 chip：点击进入筛选结果，不再一点就删除标签
+    func testDetailTagChipFiltersInsteadOfDelete() throws {
+        XCTAssertTrue(app.navigationBars["书库"].waitForExistence(timeout: 10))
+        openToolKitDetail()
+        let tagChip = app.buttons["标签 FMP"].firstMatch
+        XCTAssertTrue(scrollTo(tagChip), "标签 chip 应能滚动到达")
+        shot("detail-tags")
+        tagChip.tap()
+        XCTAssertTrue(app.staticTexts["筛选结果"].waitForExistence(timeout: 8), "点击标签应跳到浏览页的筛选结果")
+        XCTAssertTrue(app.buttons["清除筛选"].waitForExistence(timeout: 5), "标签应成为筛选条件")
+        shot("detail-tag-filter")
+    }
+
+    /// 纸张色 / 字体 / 三档字号确实作用到阅读页（截图留证）
+    func testReaderTypographyAndPaperApply() throws {
+        XCTAssertTrue(app.navigationBars["书库"].waitForExistence(timeout: 10))
+        openCachedPaper()
+        openAIReflow()
+        shot("09-base")
+
+        openReaderSettings()
+        app.buttons["冷灰"].tap()
+        XCTAssertTrue(app.buttons["冷灰"].isSelected)
+        closeReaderSettings()
+        usleep(500_000)
+        shot("09-paper-cool")
+
+        openReaderSettings()
+        app.buttons["大A"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["大A"].firstMatch.isSelected)
+        closeReaderSettings()
+        usleep(700_000)
+        shot("09b-largeA")
+
+        openReaderSettings()
+        app.buttons["小A"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["小A"].firstMatch.isSelected)
+        closeReaderSettings()
+        usleep(700_000)
+        shot("09c-smallA")
+
+        openReaderSettings()
+        let systemFont = app.buttons["系统"].firstMatch
+        XCTAssertTrue(systemFont.waitForExistence(timeout: 5), "字体分段控件应可见")
+        XCTAssertTrue(systemFont.isSelected)
+        let song = app.buttons["宋体"].firstMatch
+        XCTAssertTrue(song.waitForExistence(timeout: 5))
+        song.tap()
+        XCTAssertTrue(song.isSelected)
+        shot("09d-font-control")
+        closeReaderSettings()
+        usleep(700_000)
+        shot("09e-songti")
+    }
+
+    /// PDF 原文页也能被纸张色染上，且文字仍清晰可读
+    func testPDFPaperTint() throws {
+        XCTAssertTrue(app.navigationBars["书库"].waitForExistence(timeout: 10))
+        openCachedPaper()
+        app.buttons["阅读 PDF"].tap()
+        XCTAssertTrue(app.staticTexts["第 1 / 6 页"].waitForExistence(timeout: 8))
+        shot("10-pdf-default")
+        openReaderSettings()
+        app.buttons["冷灰"].tap()
+        XCTAssertTrue(app.buttons["冷灰"].isSelected)
+        closeReaderSettings()
+        usleep(600_000)
+        shot("10b-pdf-cool")
     }
 
     func testCachedReaderSettingsAndTranslation() throws {
@@ -231,12 +333,20 @@ final class FintechLibraryUITests: XCTestCase {
         XCTAssertFalse(app.buttons["readerThemeToggle"].exists)
 
         openReaderSettings()
-        let percent = app.staticTexts["100%"]
-        XCTAssertTrue(percent.waitForExistence(timeout: 5))
-        app.buttons["放大字号"].tap()
-        XCTAssertTrue(app.staticTexts["116%"].waitForExistence(timeout: 3))
-        app.buttons["缩小字号"].tap()
-        XCTAssertTrue(percent.waitForExistence(timeout: 3))
+        XCTAssertFalse(app.staticTexts["100%"].exists, "字号不再用百分比表示")
+        XCTAssertFalse(app.buttons["放大字号"].exists)
+        XCTAssertFalse(app.buttons["缩小字号"].exists)
+        let small = app.buttons["小A"].firstMatch
+        let medium = app.buttons["中A"].firstMatch
+        let large = app.buttons["大A"].firstMatch
+        XCTAssertTrue(medium.waitForExistence(timeout: 5))
+        XCTAssertTrue(medium.isSelected, "默认选中中A")
+        large.tap()
+        XCTAssertTrue(large.isSelected)
+        small.tap()
+        XCTAssertTrue(small.isSelected)
+        medium.tap()
+        XCTAssertTrue(medium.isSelected)
 
         let comfortable = segmentedOption("页面宽度", "舒适")
         let wide = segmentedOption("页面宽度", "宽屏")
@@ -249,10 +359,10 @@ final class FintechLibraryUITests: XCTestCase {
 
         app.buttons["纯白"].tap()
         XCTAssertTrue(app.buttons["纯白"].isSelected)
-        app.buttons["青纸"].tap()
-        XCTAssertTrue(app.buttons["青纸"].isSelected)
-        app.buttons["暖纸"].tap()
-        XCTAssertTrue(app.buttons["暖纸"].isSelected)
+        app.buttons["冷灰"].tap()
+        XCTAssertTrue(app.buttons["冷灰"].isSelected)
+        app.buttons["雾白"].tap()
+        XCTAssertTrue(app.buttons["雾白"].isSelected)
 
         let dark = segmentedOption("外观", "深色")
         let light = segmentedOption("外观", "浅色")
@@ -281,8 +391,9 @@ final class FintechLibraryUITests: XCTestCase {
 
         app.swipeUp()
         usleep(900_000)
-        XCTAssertTrue(app.buttons["返回"].firstMatch.waitForExistence(timeout: 3), "自动隐藏后仍保留浮动返回")
-        XCTAssertTrue(app.buttons["页面设置"].firstMatch.waitForExistence(timeout: 3), "自动隐藏后仍保留浮动设置")
+        XCTAssertTrue(app.buttons["返回"].firstMatch.waitForExistence(timeout: 3), "滚动后返回按钮仍常驻")
+        XCTAssertTrue(app.buttons["返回"].firstMatch.isHittable, "顶栏不再随滚动隐藏")
+        XCTAssertTrue(app.buttons["页面设置"].firstMatch.waitForExistence(timeout: 3), "滚动后设置按钮仍常驻")
         openReaderSettings()
         let readPDF = app.buttons["阅读 PDF 原文"]
         XCTAssertTrue(scrollTo(readPDF, in: app.scrollViews["readerSettingsScroll"]), "页面设置中的 PDF 操作应滚动可达")
@@ -450,10 +561,33 @@ final class FintechLibraryUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["全部文献"].waitForExistence(timeout: 5))
     }
 
+    func testAboutSheetShowsBrandAndSlogan() throws {
+        XCTAssertTrue(app.navigationBars["书库"].waitForExistence(timeout: 10))
+        tapTab("设置")
+        XCTAssertTrue(app.navigationBars["设置"].waitForExistence(timeout: 5))
+        let about = app.buttons["关于"].firstMatch
+        // iPhone 上「关于」在 Form 末尾，屏外 cell 不在可达层级里，先滚到可见
+        if !(about.exists && about.isHittable) {
+            XCTAssertTrue(scrollTo(about), "关于入口应可点")
+        }
+        about.tap()
+        XCTAssertTrue(app.staticTexts["Scholar Hacker"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["Scholar Hacker · 量化金融文献库"].exists)
+        XCTAssertTrue(app.staticTexts["For My Perpetual and Resonant Love"].waitForExistence(timeout: 5))
+        let version = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "版本 ")).firstMatch
+        XCTAssertTrue(version.waitForExistence(timeout: 5))
+        XCTAssertFalse(version.label.contains("("), "版本号不带 build 号")
+        shot("16-about")
+    }
+
     func testSettingsModelCatalogControls() throws {
         XCTAssertTrue(app.navigationBars["书库"].waitForExistence(timeout: 10))
         tapTab("设置")
         XCTAssertTrue(app.navigationBars["设置"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["AI 三个层次"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["AI文献管理员"].exists)
+        XCTAssertTrue(app.staticTexts["AI投研"].exists)
+        XCTAssertTrue(app.staticTexts["AI翻译"].exists)
         let listMode = app.buttons["从列表选择"].firstMatch
         if listMode.waitForExistence(timeout: 2) {
             listMode.tap()
@@ -482,6 +616,90 @@ final class FintechLibraryUITests: XCTestCase {
         sleep(1)
         XCTAssertTrue(app.buttons["获取最新模型"].firstMatch.exists)
         shot("13-settings-provider")
+    }
+
+    private func makeIncomingPDF() throws -> URL {
+        let fm = FileManager.default
+        let testsDir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        let seedPDF = testsDir.deletingLastPathComponent()
+            .appendingPathComponent("Seed/pdfs/1502.06736v2.pdf")
+        let incoming = fm.temporaryDirectory
+            .appendingPathComponent("OpenIn-\(UUID().uuidString).pdf")
+        try fm.copyItem(at: seedPDF, to: incoming)
+        addTeardownBlock { try? fm.removeItem(at: incoming) }
+        return incoming
+    }
+
+    /// 其他 App 选「用…打开」把 PDF 交给本 App：冷启动时自动导入并打开原文
+    func testOpenInFromOtherAppImportsAndOpensPDF() throws {
+        let incoming = try makeIncomingPDF()
+        // DEBUG 下用环境变量模拟系统投递的文件 URL
+        app.terminate()
+        app.launchEnvironment["FLIB_OPEN_IN_PDF"] = incoming.path
+        app.launch()
+
+        XCTAssertTrue(app.otherElements["PDF 原文阅读区"].firstMatch.waitForExistence(timeout: 15),
+                      "Open in 投递的 PDF 应导入后自动打开原文阅读器")
+        shot("16-open-in-reader")
+        app.buttons["返回"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["书库"].waitForExistence(timeout: 8),
+                      "关闭阅读器应回到书库")
+    }
+
+    /// App 已在运行时收到「用…打开」投递的 PDF，同样自动导入并打开原文
+    func testOpenInWhileRunningImportsAndOpensPDF() throws {
+        let incoming = try makeIncomingPDF()
+        app.terminate()
+        app.launchEnvironment["FLIB_OPEN_IN_PDF"] = incoming.path
+        app.launchEnvironment["FLIB_OPEN_IN_DELAY"] = "2"
+        app.launch()
+
+        XCTAssertTrue(app.navigationBars["书库"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.otherElements["PDF 原文阅读区"].firstMatch.waitForExistence(timeout: 15),
+                      "运行中收到 Open in 投递也应自动打开原文阅读器")
+    }
+
+    /// 从公众号 / 网页链接导入：抓取正文 → 文字版 PDF 归档 → 离线阅读缓存 → 文献详情
+    func testImportFromWebLink() throws {
+        let testsDir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        let fixture = testsDir.appendingPathComponent("Fixtures/wechat-article.html")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: fixture.path))
+
+        app.terminate()
+        app.launchEnvironment["FLIB_WEB_IMPORT_FIXTURE"] = fixture.path
+        app.launch()
+
+        XCTAssertTrue(app.navigationBars["书库"].waitForExistence(timeout: 10))
+        app.buttons["添加文献"].firstMatch.tap()
+        let addLink = app.buttons["从网页链接导入"].firstMatch
+        XCTAssertTrue(addLink.waitForExistence(timeout: 5))
+        addLink.tap()
+        XCTAssertTrue(app.navigationBars["从链接导入"].waitForExistence(timeout: 5))
+
+        let title = "雪球期权定价与波动率曲面：一个实证检验"
+        XCTAssertTrue(app.staticTexts[title].firstMatch.waitForExistence(timeout: 15),
+                      "应解析出公众号文章标题与正文预览")
+        shot("17-add-link-preview")
+        app.buttons["保存到书库"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["文献详情"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts[title].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["阅读正文"].exists, "网页文献应可直接阅读离线正文")
+        XCTAssertTrue(app.buttons["打开原文"].exists || app.links["打开原文"].exists,
+                      "详情页应保留原文链接")
+        shot("17-web-import-detail")
+
+        app.buttons["阅读 PDF"].firstMatch.tap()
+        XCTAssertTrue(app.otherElements["PDF 原文阅读区"].firstMatch.waitForExistence(timeout: 10),
+                      "文字版 PDF 归档应能被 PDFKit 打开")
+        shot("17-web-import-pdf")
+
+        app.buttons["返回"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["文献详情"].waitForExistence(timeout: 8))
+        app.buttons["阅读正文"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["返回"].firstMatch.waitForExistence(timeout: 10),
+                      "离线正文应能在阅读器中打开")
+        sleep(2)
+        shot("17-web-import-reader")
     }
 
     func testDarkThemeLibraryAndBrowse() throws {

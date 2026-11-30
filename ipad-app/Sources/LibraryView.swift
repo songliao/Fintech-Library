@@ -32,16 +32,22 @@ struct LibraryView: View {
     @State private var pdfTarget: PDFTarget?
     @State private var aiTarget: AITarget?
     @State private var showImporter = false
+    @State private var showAddLink = false
+    @State private var inbox = IncomingPDFs.shared
 
     var body: some View {
         @Bindable var store = store
         root
+            .onOpenURL { url in inbox.accept([url]) }
+            .task { consumeIncomingPDFs() }
+            .onChange(of: inbox.pending.count) { _, _ in consumeIncomingPDFs() }
             .sheet(item: $detailTarget) { target in
                 DetailView(
                     id: target.id,
                     onPDF: { id, page in openPDF(id, page: page) },
                     onAI: { id in openAI(id) },
-                    onReflow: { id in openAI(id, reformat: true) }
+                    onReflow: { id in openAI(id, reformat: true) },
+                    onFilter: { kind, value in applyDetailFilter(kind, value: value) }
                 )
             }
             .fullScreenCover(item: $pdfTarget) { target in
@@ -61,6 +67,15 @@ struct LibraryView: View {
             ) { result in
                 if case .success(let urls) = result { store.importPDFs(urls) }
             }
+            .sheet(isPresented: $showAddLink) {
+                AddLinkView(onSaved: { id in
+                    showAddLink = false
+                    Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: 600_000_000)
+                        detailTarget = DetailTarget(id: id)
+                    }
+                })
+            }
     }
 
     @ViewBuilder
@@ -73,11 +88,11 @@ struct LibraryView: View {
     }
 
     private var phoneRoot: some View {
-        TabView {
-            libraryTab.tabItem { Label("书库", systemImage: "books.vertical.fill") }
-            browseTab.tabItem { Label("浏览", systemImage: "rectangle.grid.2x2") }
-            searchTab.tabItem { Label("搜索", systemImage: "magnifyingglass") }
-            settingsTab.tabItem { Label("设置", systemImage: "gearshape") }
+        TabView(selection: $section) {
+            libraryTab.tabItem { Label("书库", systemImage: "books.vertical.fill") }.tag(AppSection.library)
+            browseTab.tabItem { Label("浏览", systemImage: "rectangle.grid.2x2") }.tag(AppSection.browse)
+            searchTab.tabItem { Label("搜索", systemImage: "magnifyingglass") }.tag(AppSection.search)
+            settingsTab.tabItem { Label("设置", systemImage: "gearshape") }.tag(AppSection.settings)
         }
         .tint(Ink.gold)
     }
@@ -105,7 +120,7 @@ struct LibraryView: View {
                         .font(.headline)
                         .fontDesign(.serif)
                         .foregroundStyle(Ink.ink)
-                    Text("Scholar Hacker · 量化金融文献库")
+                    Text("Scholar Hacker")
                         .font(.caption)
                         .foregroundStyle(Ink.muted)
                 }
@@ -165,7 +180,8 @@ struct LibraryView: View {
                         onOpenDetail: { detailTarget = DetailTarget(id: $0) },
                         onOpenPDF: { id, page in pdfTarget = PDFTarget(id: id, page: page) },
                         onOpenAI: { aiTarget = AITarget(id: $0) },
-                        onImport: { showImporter = true }
+                        onImport: { showImporter = true },
+                        onAddLink: { showAddLink = true }
                     )
                     .navigationTitle("书库")
                     .navigationBarTitleDisplayMode(.inline)
@@ -214,7 +230,8 @@ struct LibraryView: View {
                     onOpenDetail: { detailTarget = DetailTarget(id: $0) },
                     onOpenPDF: { id, page in pdfTarget = PDFTarget(id: id, page: page) },
                     onOpenAI: { aiTarget = AITarget(id: $0) },
-                    onImport: { showImporter = true }
+                    onImport: { showImporter = true },
+                    onAddLink: { showAddLink = true }
                 )
                 .navigationTitle("书库")
                 .navigationBarTitleDisplayMode(.inline)
@@ -292,8 +309,13 @@ struct LibraryView: View {
                 Image(systemName: store.selecting ? "checkmark.circle.fill" : "checkmark.circle")
             }
             .accessibilityLabel("批量选择")
-            Button { showImporter = true } label: { Image(systemName: "plus") }
-                .accessibilityLabel("导入 PDF")
+            Menu {
+                Button { showImporter = true } label: { Label("导入 PDF 文件", systemImage: "doc.richtext") }
+                Button { showAddLink = true } label: { Label("从网页链接导入", systemImage: "link") }
+            } label: {
+                Image(systemName: "plus")
+            }
+            .accessibilityLabel("添加文献")
         }
     }
 
@@ -311,6 +333,32 @@ struct LibraryView: View {
             if store.hasBrowseFilter {
                 Button { store.clearBrowseFilters() } label: { Label("清除筛选", systemImage: "xmark.circle") }
             }
+        }
+    }
+
+    /// 详情页点标签 / 研究主题：清空其他条件，只保留该维度，跳到浏览页的筛选结果
+    private func applyDetailFilter(_ kind: DetailFilterKind, value: String) {
+        store.clearSearch()
+        store.clearLibraryFilter()
+        store.clearBrowseFilters()
+        switch kind {
+        case .topic: store.browseTopic = value
+        case .tag: store.browseTag = value
+        }
+        store.browseResultFocus += 1
+        section = .browse
+        detailTarget = nil
+    }
+
+    /// 其他 App 选「用…打开」送来的 PDF：导入后自动在本 App 内打开原文。
+    /// pending 是队列，冷启动时系统可能在视图出现前就投递，因此 .task 与 onChange 各兜一次。
+    private func consumeIncomingPDFs() {
+        let urls = inbox.drain()
+        guard !urls.isEmpty else { return }
+        section = .library
+        store.importPDFs(urls) { [self] ids in
+            guard let id = ids.first else { return }
+            openPDF(id)
         }
     }
 

@@ -33,11 +33,10 @@ struct AIReaderView: View {
     @State private var translationBusy = false
     @State private var translationError: String?
     @State private var generationStart: Date?
-    @State private var headHeight: CGFloat = 58
-    @State private var chromeHidden = false
-    @State private var lastChromeChange: Date = .distantPast
 
     private var doc: Doc? { store.data.docs[id] }
+    /// 网页 / 公众号导入的文献：正文是抓取的原文，不是 AI 重排产物
+    private var isWebImport: Bool { store.aiMeta[id]?.model == "web-import" }
     /// 与 PDF 阅读器分开存储：AI 重排里开过翻译，不应让「PDF 原文」自动进入对照模式
     private var translationKey: String { "readerTranslation.reflow.\(id)" }
     private var displayBodyHTML: String? {
@@ -54,43 +53,39 @@ struct AIReaderView: View {
         return UserDefaults.standard.object(forKey: progressKey) as? Double
     }
     private var shellHTML: String {
-        ReaderShellBridge.shell(doc: doc, body: displayBodyHTML ?? "")
+        ReaderShellBridge.shell(
+            doc: doc, body: displayBodyHTML ?? "",
+            kicker: isWebImport ? "WEB ARCHIVE · 网页原文" : "AI REFLOW · 重排阅读版",
+            showAbstract: !isWebImport
+        )
     }
 
     var body: some View {
-        ZStack(alignment: .topLeading) {
-            VStack(spacing: 0) {
-                head
-                ZStack {
-                    if bodyHTML != nil {
-                        ReaderWebView(
-                            html: shellHTML,
-                            prefs: prefs,
-                            figsRoot: store.figsDir,
-                            onOpenPDF: { pid, page in pdfTarget = PDFTarget(id: pid, page: page, originalOnly: true) },
-                            colorScheme: colorScheme,
-                            initialOffset: restoreOffset,
-                            onOffset: saveOffset,
-                            onProgress: { store.setProgress(id, $0) },
-                            onScrollDirection: handleScrollDirection,
-                            onReady: { webReady = true }
-                        )
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .ignoresSafeArea(edges: chromeHidden ? [.top, .bottom] : [.bottom])
-                        .onChange(of: shellHTML) { _, _ in webReady = false }
-                    } else {
-                        ReaderShellBridge.placeholder(doc: doc, paper: prefs.paper, colorScheme: colorScheme)
-                    }
-                    if bodyHTML != nil && !webReady { readerLoading }
-                    if generating { progressCard }
-                    if job.phase == .failed { errorCard }
-                    if translationBusy { translationProgress }
+        VStack(spacing: 0) {
+            head
+            ZStack {
+                if bodyHTML != nil {
+                    ReaderWebView(
+                        html: shellHTML,
+                        prefs: prefs,
+                        figsRoot: store.figsDir,
+                        onOpenPDF: { pid, page in pdfTarget = PDFTarget(id: pid, page: page, originalOnly: true) },
+                        colorScheme: colorScheme,
+                        initialOffset: restoreOffset,
+                        onOffset: saveOffset,
+                        onProgress: { store.setProgress(id, $0) },
+                        onReady: { webReady = true }
+                    )
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .ignoresSafeArea(edges: .bottom)
+                    .onChange(of: shellHTML) { _, _ in webReady = false }
+                } else {
+                    ReaderShellBridge.placeholder(doc: doc, paper: prefs.paper, colorScheme: colorScheme)
                 }
-            }
-            if chromeHidden {
-                ReaderBar(onBack: closeReader, onSettings: { showSettings = true }, floating: true)
-                    .padding(.top, 12)
-                    .transition(.move(edge: .top).combined(with: .opacity))
+                if bodyHTML != nil && !webReady { readerLoading }
+                if generating { progressCard }
+                if job.phase == .failed { errorCard }
+                if translationBusy { translationProgress }
             }
         }
         .background(prefs.paper.color(colorScheme))
@@ -113,10 +108,6 @@ struct AIReaderView: View {
                 translationError = nil
             }
         }
-        .onKeyPress(.init("h")) {
-            setChromeHidden(!chromeHidden)
-            return .handled
-        }
         .fullScreenCover(item: $pdfTarget) { t in
             PDFReaderView(target: t, onBackToDetail: onBackToDetail)
         }
@@ -126,10 +117,11 @@ struct AIReaderView: View {
                 translationEnabled: $translationEnabled,
                 translationBusy: translationBusy,
                 translationError: translationError,
-                cacheStatus: cached && !generating ? "已缓存 · 零 token" : nil,
+                cacheStatus: isWebImport ? "网页原文 · 离线可读"
+                    : (cached && !generating ? "已缓存 · 零 token" : nil),
                 onTranslationRetry: { startTranslation(force: true) },
                 onReadPDF: openOriginalPDF,
-                onRegenerate: requestRegeneration,
+                onRegenerate: isWebImport ? nil : { requestRegeneration() },
                 shareTitle: "分享 HTML",
                 onShare: shareFromSettings
             )
@@ -200,17 +192,6 @@ struct AIReaderView: View {
                 store.toast("重排完成，已缓存到本机", kind: .success)
             }
         }
-    }
-
-    private func setChromeHidden(_ hidden: Bool) {
-        guard chromeHidden != hidden else { return }
-        lastChromeChange = Date()
-        withAnimation(.easeInOut(duration: 0.32)) { chromeHidden = hidden }
-    }
-
-    private func handleScrollDirection(_ scrollingUp: Bool) {
-        guard Date().timeIntervalSince(lastChromeChange) > 0.6 else { return }
-        setChromeHidden(scrollingUp)
     }
 
     private func saveOffset(_ value: Double) {
@@ -306,17 +287,11 @@ struct AIReaderView: View {
     // MARK: - 顶栏
 
     private var head: some View {
-        ReaderBar(onBack: closeReader, onSettings: { showSettings = true })
-            .background(
-                GeometryReader { proxy in
-                    Color.clear.preference(key: HeadHeightKey.self, value: proxy.size.height)
-                }
-            )
-            .onPreferenceChange(HeadHeightKey.self) { headHeight = $0 }
-            .frame(height: chromeHidden ? 0 : headHeight)
-            .opacity(chromeHidden ? 0 : 1)
-            .clipped()
-            .accessibilityHidden(chromeHidden)
+        ReaderBar(
+            onBack: closeReader,
+            onSettings: { showSettings = true },
+            title: TitleCleanup.clean(doc?.title ?? "")
+        )
     }
 
     private var readerLoading: some View {
@@ -429,7 +404,7 @@ struct AIReaderView: View {
 
     private func exportShare() {
         guard let bodyHTML else { return }
-        let html = ReaderContent.exportHTML(doc: doc, body: bodyHTML)
+        let html = ReaderContent.exportHTML(doc: doc, body: bodyHTML, prefs: prefs)
         let name = (doc?.title ?? "paper").replacingOccurrences(of: "[/\\\\:*?\"<>|]", with: "_", options: .regularExpression)
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(name + "-AI重排.html")
         try? html.write(to: url, atomically: true, encoding: .utf8)
@@ -438,8 +413,9 @@ struct AIReaderView: View {
 }
 
 enum ReaderShellBridge {
-    static func shell(doc: Doc?, body: String) -> String {
-        ReaderContent.shell(doc: doc, body: body)
+    static func shell(doc: Doc?, body: String,
+                      kicker: String = "AI REFLOW · 重排阅读版", showAbstract: Bool = true) -> String {
+        ReaderContent.shell(doc: doc, body: body, kicker: kicker, showAbstract: showAbstract)
     }
     static func placeholder(doc: Doc?, paper: ReaderPaper, colorScheme: ColorScheme) -> some View {
         ScrollView {
@@ -466,9 +442,3 @@ enum ReaderShellBridge {
     }
 }
 
-struct HeadHeightKey: PreferenceKey {
-    static var defaultValue: CGFloat = 110
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = max(value, nextValue())
-    }
-}

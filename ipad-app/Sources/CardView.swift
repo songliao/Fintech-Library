@@ -12,21 +12,6 @@ struct TypeBadge: View {
     }
 }
 
-struct Stars: View {
-    let rating: Int
-    var size: CGFloat = 11
-    var body: some View {
-        HStack(spacing: 2) {
-            ForEach(1...5, id: \.self) { i in
-                Image(systemName: i <= rating ? "star.fill" : "star")
-                    .font(.system(size: size))
-                    .foregroundStyle(i <= rating ? Ink.gold : Ink.faint.opacity(0.55))
-            }
-        }
-        .accessibilityLabel("评分 \(rating) 星")
-    }
-}
-
 struct StatusDot: View {
     let status: String
     var body: some View {
@@ -183,7 +168,6 @@ struct CardView: View {
             HStack(spacing: 8) {
                 StatusDot(status: doc.readState.rawValue)
                 Spacer()
-                if doc.rating > 0 { Stars(rating: doc.rating) }
                 Text("\(doc.pages) 页")
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(Ink.faint)
@@ -243,7 +227,6 @@ struct RowView: View {
                         .font(.caption)
                         .foregroundStyle(Ink.gold)
                 }
-                if doc.rating > 0 { Stars(rating: doc.rating) }
             }
             StatusDot(status: doc.readState.rawValue)
             if selecting {

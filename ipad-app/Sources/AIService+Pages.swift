@@ -65,7 +65,7 @@ extension AIService {
     }
 
     static let reflowTranslationPrompt = [
-        "你是专业的学术文献翻译引擎。用户会给出带 id 的文本块数组，请逐块翻译为简体中文。",
+        "你是「AI 翻译」引擎（第三层：逐段翻译）。用户会给出带 id 的文本块数组，请逐块翻译为简体中文。",
         "输出严格 JSON：{\"segments\":[{\"id\":1,\"orig\":\"原文本\",\"trans\":\"中文译文\"},…]}。",
         "每个 id 必须原样返回，orig 必须与输入完全一致，segments 数量与输入相同，不得遗漏或合并。",
         "数学公式、LaTeX、代码、URL、参考文献编号原样保留；专业术语首次出现可写作中文（English）。",

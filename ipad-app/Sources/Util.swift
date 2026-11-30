@@ -1,6 +1,44 @@
 import SwiftUI
 import UIKit
 
+/// 标题清理：PDF 文本与 AI 编目结果常把标题后的脚注角标（*、†、上标数字、[1] 等）
+/// 一起当成标题正文，统一在这里剥掉。
+enum TitleCleanup {
+    private static let trailing = CharacterSet(charactersIn: ",;:、，；： ")
+
+    static func clean(_ raw: String) -> String {
+        var s = raw
+            .replacingOccurrences(of: "<\\s*sup\\b[^>]*>[\\s\\S]*?<\\s*/\\s*sup\\s*>", with: "", options: [.regularExpression, .caseInsensitive])
+            .replacingOccurrences(of: "<\\s*sub\\b[^>]*>[\\s\\S]*?<\\s*/\\s*sub\\s*>", with: "", options: [.regularExpression, .caseInsensitive])
+            .replacingOccurrences(of: "<\\s*/?\\s*(?:sup|sub)[^>]*>", with: "", options: [.regularExpression, .caseInsensitive])
+            .replacingOccurrences(of: "[\\u{00A0}\\u{200B}\\u{FEFF}]", with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let markers = [
+            "\\s*[\\[(]\\d{1,2}[a-z]?[\\])]\\s*$",
+            "\\s*[*†‡§¶※∗＊°•]+\\s*$",
+            "\\s*[⁰¹²³⁴⁵⁶⁷⁸⁹ᵃᵇᶜᵈᵉᶠᵍʰⁱʲᵏˡᵐⁿᵒᵖʳˢᵗᵘᵛʷˣʸᶻ]+\\s*$",
+        ]
+        for _ in 0..<4 {
+            var next = s.trimmingCharacters(in: trailing)
+            for pattern in markers {
+                next = next.replacingOccurrences(of: pattern, with: "", options: .regularExpression)
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            // PDF 文本常把上标角标拍平成紧跟标题的单个数字：Matrices1 → Matrices
+            if next.count >= 12, next.contains(" "),
+               let last = next.last, last.isNumber, last != "0",
+               let prev = next.index(next.endIndex, offsetBy: -2, limitedBy: next.startIndex),
+               next[prev].isLetter {
+                next.removeLast()
+            }
+            next = next.trimmingCharacters(in: trailing)
+            if next == s { break }
+            s = next
+        }
+        return s.trimmingCharacters(in: trailing)
+    }
+}
+
 struct ShareSheet: UIViewControllerRepresentable {
     let items: [Any]
     func makeUIViewController(context: Context) -> UIActivityViewController {

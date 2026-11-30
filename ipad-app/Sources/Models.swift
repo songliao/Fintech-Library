@@ -12,6 +12,7 @@ struct Doc: Codable, Identifiable, Hashable {
     var tags: [String]
     var abstract: String
     var status: String
+    /// 已弃用：星级评分功能已移除，保留编解码仅为兼容旧数据
     var rating: Int
     var favorite: Bool
     var notes: String
@@ -21,7 +22,7 @@ struct Doc: Codable, Identifiable, Hashable {
     var lastOpenedAt: Double?
     /// 已读比例 0...1，取阅读过程中的最大值
     var progress: Double?
-    /// AI 生成的中文摘要
+    /// 第二层 AI投研 生成的中文归纳（主要内容 + 核心结论）
     var abstractZh: String?
     var doi: String?
     var publisher: String?
@@ -199,7 +200,6 @@ enum SortKey: String, CaseIterable, Identifiable {
     case title = "title"
     case pagesDesc = "pages-desc"
     case sizeDesc = "size-desc"
-    case ratingDesc = "rating-desc"
     var id: String { rawValue }
     var label: String {
         switch self {
@@ -211,7 +211,6 @@ enum SortKey: String, CaseIterable, Identifiable {
         case .title: return "标题 A→Z"
         case .pagesDesc: return "页数最多"
         case .sizeDesc: return "文件最大"
-        case .ratingDesc: return "评分最高"
         }
     }
 }

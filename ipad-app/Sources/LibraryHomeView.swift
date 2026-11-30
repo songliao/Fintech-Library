@@ -7,6 +7,7 @@ struct LibraryHomeView: View {
     var onOpenPDF: (String, Int) -> Void
     var onOpenAI: (String) -> Void
     var onImport: () -> Void
+    var onAddLink: () -> Void = {}
 
     private var compact: Bool { hSize == .compact }
     private var documents: [Doc] { store.libraryDocuments }
@@ -142,13 +143,18 @@ struct LibraryHomeView: View {
                 .font(.title3.weight(.semibold))
                 .fontDesign(.serif)
                 .foregroundStyle(Ink.inkDim)
-            Text(store.data.order.isEmpty ? "导入 PDF，开始建立你的研究书库。" : "换一个体裁筛选试试。")
+            Text(store.data.order.isEmpty ? "导入 PDF 或粘贴网页链接，开始建立你的研究书库。" : "换一个体裁筛选试试。")
                 .font(.subheadline)
                 .foregroundStyle(Ink.muted)
                 .multilineTextAlignment(.center)
             if store.data.order.isEmpty {
-                Button("导入 PDF", action: onImport)
-                    .appProminentAction()
+                VStack(spacing: 10) {
+                    Button("导入 PDF", action: onImport)
+                        .appProminentAction()
+                    Button("从网页链接导入", action: onAddLink)
+                        .buttonStyle(.bordered)
+                        .tint(Ink.gold)
+                }
             } else {
                 Button("显示全部文献") { store.clearLibraryFilter() }
                     .buttonStyle(CyanButtonStyle())

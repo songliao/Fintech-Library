@@ -33,6 +33,12 @@ struct BrowseView: View {
             }
             .scrollIndicators(.automatic)
             .background(Ink.bg0)
+            // 从文献详情页点标签 / 主题跳转过来时，直接把筛选结果带到眼前
+            .task(id: store.browseResultFocus) {
+                guard store.hasBrowseFilter else { return }
+                try? await Task.sleep(nanoseconds: 220_000_000)
+                withAnimation(.easeOut(duration: 0.3)) { proxy.scrollTo("browse-results", anchor: .top) }
+            }
         }
     }
 

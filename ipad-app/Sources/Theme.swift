@@ -74,11 +74,13 @@ enum Ink {
     static let muted = Color.secondary
     static let faint = Color(uiColor: .tertiaryLabel)
 
-    static let gold = dynamic(dark: 0xe0b35b, light: 0x956512)
+    /// 主强调色：浅色改用冷调靛蓝（去掉旧式暖金纸感），深色沿用品牌金。
+    /// 名称沿用旧色板，避免全工程机械改名。
+    static let gold = dynamic(dark: 0xe0b35b, light: 0x2f5fd0)
     /// 主要按钮填充色：两种外观下与白色文字均满足 4.5:1 对比度
-    static let goldFill = dynamic(dark: 0x8a5e16, light: 0x956512)
-    static let goldDeep = dynamic(dark: 0xc7973e, light: 0x7d5310)
-    static let goldSoft = dynamic(dark: 0xe0b35b, light: 0x956512).opacity(0.12)
+    static let goldFill = dynamic(dark: 0x8a5e16, light: 0x2b52bd)
+    static let goldDeep = dynamic(dark: 0xc7973e, light: 0x24469f)
+    static let goldSoft = dynamic(dark: 0xe0b35b, light: 0x2f5fd0).opacity(0.12)
 
     static let cyan = dynamic(dark: 0x70c5c2, light: 0x0e7475)
     static let blue = dynamic(dark: 0x8aa9de, light: 0x3d5f9c)

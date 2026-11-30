@@ -37,7 +37,6 @@
         <option value="title">标题 A→Z</option>
         <option value="pages-desc">页数最多</option>
         <option value="size-desc">文件最大</option>
-        <option value="rating-desc">评分最高</option>
       </select>
     </label>
     <div class="layout-toggle" role="group" aria-label="布局切换">
@@ -179,7 +178,7 @@
 <div id="aiSetModal" class="modal-scrim" hidden>
   <div class="modal-card ai-set-card">
     <h3>AI 设置</h3>
-    <p>用于 AI图书管理员与全文重排。Token 仅保存在本机 library-app/ai-config.json；留空则回退读取环境变量 DEEPSEEK_API_KEY。</p>
+    <p>AI 分三个层次：① AI文献管理员（分类归档、基本信息提取）② AI投研（摘要、主要内容与结论归纳）③ AI翻译（逐段对照，iOS 阅读器内开启）。AI 重排只是排版管线，不占一层。Token 仅保存在本机 library-app/ai-config.json；留空则回退读取环境变量 DEEPSEEK_API_KEY。</p>
     <div class="ef-field"><label>API Token</label><input id="aiTokenInput" type="password" autocomplete="off" placeholder="sk-…"></div>
     <div class="ef-field"><label>接口地址 Base URL</label><input id="aiBaseInput" autocomplete="off" placeholder="https://api.deepseek.com/v1"></div>
     <div class="ef-field"><label>模型 Model</label><input id="aiModelInput" autocomplete="off" placeholder="deepseek-flash"></div>

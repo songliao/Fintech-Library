@@ -4,6 +4,7 @@ struct SettingsView: View {
     @Environment(LibraryStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @Environment(\.horizontalSizeClass) private var hSize
+    @Environment(\.colorScheme) private var colorScheme
     var showsDone = true
     @AppStorage("appTheme") private var themeRaw = ThemeMode.system.rawValue
 
@@ -18,6 +19,7 @@ struct SettingsView: View {
     @State private var testResult: (ok: Bool, msg: String)?
     @State private var modelResult: (ok: Bool, msg: String)?
     @State private var modelTask: Task<Void, Never>?
+    @State private var showAbout = false
 
     private var modelIDs: [String] {
         models.isEmpty ? provider.fallbackModels : models.map(\.id)
@@ -28,6 +30,7 @@ struct SettingsView: View {
             Form {
                 appearanceSection
                 providerSection
+                aiLayersSection
                 storageSection
                 aboutSection
             }
@@ -58,6 +61,37 @@ struct SettingsView: View {
         } footer: {
             Text("书库、筛选卡片与阅读器会同步适配浅色与深色主题。")
         }
+    }
+
+    /// 软件总体层面的 AI 分层：三层各自独立，AI 重排只是排版管线，不占一层。
+    private var aiLayersSection: some View {
+        Section {
+            aiLayerRow("01", name: "AI文献管理员", detail: "分类、归档、基本信息提取")
+            aiLayerRow("02", name: "AI投研", detail: "摘要、主要内容与结论归纳")
+            aiLayerRow("03", name: "AI翻译", detail: "逐段对照翻译")
+        } header: {
+            Text("AI 三个层次")
+        } footer: {
+            Text("导入 PDF 自动完成第一、二层；阅读时按需开启第三层。AI 重排是排版管线，不占一层。")
+        }
+    }
+
+    private func aiLayerRow(_ number: String, name: String, detail: String) -> some View {
+        HStack(spacing: 12) {
+            Text(number)
+                .font(.caption.monospacedDigit().weight(.semibold))
+                .foregroundStyle(Ink.gold)
+                .frame(width: 24, alignment: .leading)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(Ink.ink)
+                Text(detail)
+                    .font(.caption)
+                    .foregroundStyle(Ink.muted)
+            }
+        }
+        .padding(.vertical, 2)
     }
 
     private var providerSection: some View {
@@ -307,22 +341,66 @@ struct SettingsView: View {
 
     private var aboutSection: some View {
         Section {
-            HStack {
-                Text("版本")
-                Spacer()
-                Text(Self.versionString)
-                    .foregroundStyle(Ink.muted)
-                    .font(.subheadline.monospacedDigit())
+            Button { showAbout = true } label: {
+                HStack(spacing: 11) {
+                    Image(systemName: "info.circle.fill")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(Ink.cyan)
+                        .frame(width: 24)
+                    Text("关于")
+                        .font(.body.weight(.medium))
+                        .foregroundStyle(Ink.ink)
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(Ink.faint)
+                }
+                .frame(minHeight: Design.minTap)
+                .contentShape(Rectangle())
             }
-            HStack {
-                Text("App")
-                Spacer()
-                Text("Scholar Hacker · 学术骇客")
-                    .foregroundStyle(Ink.muted)
-            }
-        } header: {
-            Text("关于")
+            .buttonStyle(.plain)
+            .accessibilityLabel("关于")
+            .sheet(isPresented: $showAbout) { aboutSheet }
         }
+    }
+
+    private var aboutSheet: some View {
+        VStack(spacing: 20) {
+            Spacer(minLength: 0)
+
+            Image("BrandLogo")
+                .resizable()
+                .scaledToFit()
+                .frame(width: 84, height: 84)
+                .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .shadow(color: .black.opacity(colorScheme == .dark ? 0.35 : 0.12), radius: 12, y: 6)
+
+            VStack(spacing: 8) {
+                Text("学术骇客")
+                    .font(.system(.title, design: .serif).weight(.bold))
+                    .foregroundStyle(Ink.ink)
+                Text("Scholar Hacker")
+                    .font(.body)
+                    .foregroundStyle(Ink.muted)
+            }
+
+            Text("版本 \(Self.versionString)")
+                .font(.footnote.monospacedDigit())
+                .foregroundStyle(Ink.faint)
+
+            Text("For My Perpetual & Resonant Love")
+                .font(.custom("SnellRoundhand", size: 18, relativeTo: .body))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .foregroundStyle(Ink.muted)
+                .accessibilityLabel("For My Perpetual and Resonant Love")
+
+            Spacer(minLength: 0)
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity)
+        .presentationDetents([.height(340)])
+        .presentationDragIndicator(.visible)
     }
 
     static func savedModels(for provider: AIProvider) -> [AIModelOption] {
@@ -332,8 +410,6 @@ struct SettingsView: View {
     }
 
     static var versionString: String {
-        let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
-        let b = Bundle.main.object(forInfoDictionaryKey: "CFBundleBuildVersion") as? String ?? "?"
-        return "\(v) (\(b))"
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
     }
 }

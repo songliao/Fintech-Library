@@ -59,13 +59,15 @@ enum AIService {
         "你是专业的学术文献排版引擎。把用户给出的论文文本片段转换为可供直接阅读的语义化 HTML 片段。",
         "要求：1) 忠实保留原文全部实质内容（正文、公式、表格、脚注），不摘要、不省略、不编造、不翻译；",
         "2) 用 h2/h3 恢复章节层级并保留原章节编号；3) 段落用 p，列表用 ul/ol；",
-        "4) 数学公式一律重建为标准 LaTeX：行内公式用 \\( ... \\)，独立公式单独成行用 \\[ ... \\]，公式编号用 \\tag{原编号}；只使用 KaTeX 支持的常见命令（frac、sqrt、sum、int、hat、bar、mathbf、mathrm、mathbb、begin{matrix}/pmatrix/bmatrix/cases/aligned 等），禁止 \\newcommand、\\def 与自定义宏；",
+        "4) 数学公式一律重建为标准 LaTeX：行内公式用 \\( ... \\)，独立公式单独成行用 \\[ ... \\]，公式编号用 \\tag{原编号}；只使用 KaTeX 支持的常见命令（frac、sqrt、sum、int、hat、bar、mathbf、mathrm、mathbb、begin{matrix}/pmatrix/bmatrix/cases/aligned 等），禁止 \\newcommand、\\def 与自定义宏；多行方程组必须写成 \\[ \\begin{aligned} ... \\end{aligned} \\]：每行用 \\\\ 换行（最后一行不加）、用 & 标对齐点，禁止 align / align* / eqnarray / gather / equation 环境，禁止把方程组放进 \\( ... \\)、<pre>、<code> 或裸写 \\begin{aligned}；过长的推导在等号或加号处断行，每行尽量短，避免整组公式宽到需要横向滚动；",
         "5) 表格与可表格化的图表数据一律用 table/thead/tbody/tr/th/td 重建，保留表头与单位，不得把表格写成公式；",
         "6) 原文的插图、曲线图、示意图等视觉图版不是公式：在图题出现处输出 <figure class=\"ai-figure\" data-page=\"N\"><figcaption>图编号与图题（原文 caption）</figcaption><p class=\"fig-desc\">依据正文描述用一两句话说明该图展示的内容与结论，不编造数据</p></figure>，其中 N 为该图所在页码（依据文本中的 [[PAGE n]] 页标记）；不要试图用公式或 ASCII 画模仿图形；",
         "7) 文本中的 [[PAGE n]] 是页码标记：不出现在输出里，仅用于确定 data-page；",
         "8) 清除页眉页脚、页码、行号、断行连字符等排版噪声，把被 PDF 拆断的句子合并回完整段落；",
         "9) 只输出 HTML 片段本身：不要 markdown 代码围栏、不要解释、不要 html/head/body 标签；",
-        "10) 原文语言保持不变（英文论文输出英文内容）。",
+        "10) 原文语言保持不变（英文论文输出英文内容）；",
+        "11) 标题与章节标题末尾的脚注角标（*、†、‡、上标数字、[n]、(n)）以及紧随其后的角标说明文字都是排版噪声，输出时删除，不要并入标题；",
+        "12) 生成的表格、公式与图片不得超出正文宽度，长内容用内部可横向滚动的容器承载，不要让整页出现横向滚动。",
     ].joined(separator: "\n")
 
     static var provider: AIProvider { .current }
@@ -310,14 +312,14 @@ enum MetadataError: LocalizedError {
 
 extension AIService {
     static let analyzePrompt = [
-        "你是学术文献管理库的分类编目专家。阅读给出的文献开头文本，输出严格的 JSON 对象（不要任何解释、不要 markdown 围栏）：",
+        "你是学术文献库的「AI 文献管理员」（第一层：分类、归档、基本信息提取）。本次调用一并产出第二层「AI 投研」的归纳（摘要、主要内容与结论），两层以字段区分、互不混同。阅读给出的文献开头文本，输出严格的 JSON 对象（不要任何解释、不要 markdown 围栏）：",
         "{\"title\":\"…\",\"authors\":[\"…\"],\"year\":2024,\"doi\":\"…\",\"publisher\":\"…\",\"publishedDate\":\"YYYY-MM-DD\",\"venue\":\"…\",\"sourceURL\":\"…\",\"type\":\"…\",\"topics\":[\"…\"],\"keywords\":[\"…\"],\"abstractZh\":\"…\"}",
         "字段要求：",
-        "0) 先补全文献元数据：title 为准确标题；authors 为作者数组，保留原文姓名与顺序；year 为出版年份；doi 只填纯 DOI（不要 https://doi.org/ 前缀）；publisher 为出版方或机构；publishedDate 优先填完整日期，信息不足时填年份或年月；venue 为期刊、会议、出版社或发布站点；sourceURL 填 DOI 链接、出版社、期刊或官方来源链接。只在原文或高置信度公开来源中能够确认时填写，无法确认的字符串字段填空、year 填 null，严禁猜测或编造。",
+        "0) 先补全文献元数据：title 为准确标题，不得包含标题末尾的脚注角标（*、†、‡、上标数字、[n]、(n)），也不要把角标对应的脚注说明文字并入标题；authors 为作者数组，保留原文姓名与顺序；year 为出版年份；doi 只填纯 DOI（不要 https://doi.org/ 前缀）；publisher 为出版方或机构；publishedDate 优先填完整日期，信息不足时填年份或年月；venue 为期刊、会议、出版社或发布站点；sourceURL 填 DOI 链接、出版社、期刊或官方来源链接。只在原文或高置信度公开来源中能够确认时填写，无法确认的字符串字段填空、year 填 null，严禁猜测或编造。",
         "1) type：文献体裁，只能取以下之一 —— paper（学术论文）、book（书籍/专著/教材章节）、lecture（讲义/课程笔记）、slides（幻灯片/演示）、web（网页文章/博客）、poster（海报）、article（行业文章/评论）。依据文本风格判断：公式与参考文献密集为论文；连续教程式叙述、章末习题为书籍/讲义；大量项目符号与提纲为幻灯片；口语化营销叙述为网页/行业文章。",
         "2) topics：必填。从文本中提炼 1～3 个研究主题（中文，简洁具体，反映核心研究对象或方法，如\"因子模拟组合\"、\"随机矩阵\"、\"波动率预测\"），不要套用泛化词，不要留空数组。",
         "3) keywords：3～6 个关键词（保留原文语言，专业术语保持英文原样）。",
-        "4) abstractZh：120～250 字的中文内容摘要，概括研究对象、方法与核心结论，不要套话。",
+        "4) abstractZh（AI 投研归纳）：150～280 字中文，先用两到三句概括主要内容（研究对象、数据与方法），再另起一行以「核心结论：」分条列出 2～3 条原文明确给出的结论；只归纳原文，不添加外部观点、不套话。",
     ].joined(separator: "\n")
 
     /// 非流式调用，返回 assistant 文本
@@ -452,7 +454,7 @@ extension AIService {
             topics = Array(keywords.prefix(2))
         }
         let abstractZh = (obj["abstractZh"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let title = (obj["title"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = TitleCleanup.clean(obj["title"] as? String ?? "")
         let rawAuthors: [String]
         if let list = obj["authors"] as? [String] {
             rawAuthors = list
@@ -529,10 +531,44 @@ extension AIService {
             }
         }
         if failed == 0 {
-            store.toast("AI 图书管理员已完成：补全来源、分类并生成中文摘要", kind: .success)
+            store.toast("AI文献管理员已完成：分类归档、补全来源与基本信息", kind: .success)
         } else {
-            store.toast("AI 图书管理员处理完成，\(failed)/\(ids.count) 篇失败（可在详情页重试）", kind: .danger)
+            store.toast("AI文献管理员处理完成，\(failed)/\(ids.count) 篇失败（可在详情页重试）", kind: .danger)
         }
+    }
+
+    // MARK: - 第二层 · AI投研（独立的归纳能力）
+
+    static let researchPrompt = [
+        "你是学术文献库的「AI 投研」分析师（第二层：摘要、主要内容与结论归纳）。阅读给出的文献开头文本，输出严格的 JSON 对象（不要任何解释、不要 markdown 围栏）：",
+        "{\"abstractZh\":\"…\"}",
+        "要求：150～280 字中文，先用两到三句概括主要内容（研究对象、数据与方法），再另起一行以「核心结论：」分条列出 2～3 条原文明确给出的结论；只归纳原文，不添加外部观点、不套话。",
+    ].joined(separator: "\n")
+
+    /// 只重做第二层归纳，不触碰第一层的元数据字段；由详情页「重新归纳」主动触发。
+    @MainActor
+    static func researchBrief(id: String, store: LibraryStore) async throws {
+        guard let token = AIService.currentToken else { throw AIError.noToken }
+        guard store.data.docs[id] != nil,
+              let pdf = PDFDocument(url: store.pdfURL(id)) else { throw AIError.noPDF }
+        var sample = ""
+        var extracted = ""
+        for i in 0..<min(8, pdf.pageCount) {
+            let pageText = pdf.page(at: i)?.string ?? ""
+            extracted += pageText + "\n"
+            sample += "[[PAGE \(i + 1)]]\n" + pageText + "\n"
+        }
+        guard extracted.trimmingCharacters(in: .whitespacesAndNewlines).count >= 80 else { throw MetadataError.noText }
+        if sample.count > 12000 { sample = String(sample.prefix(12000)) }
+
+        let raw = try await jsonCall(token: token, system: researchPrompt, user: sample, maxTokens: 900)
+        let cleaned = stripJSONFence(raw)
+        guard let obj = try? JSONSerialization.jsonObject(with: Data(cleaned.utf8)) as? [String: Any],
+              let brief = (obj["abstractZh"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !brief.isEmpty else {
+            throw MetadataError.badJSON(String(cleaned.prefix(120)))
+        }
+        store.update(id) { $0.abstractZh = brief }
     }
 }
 
@@ -540,7 +576,7 @@ extension AIService {
 
 extension AIService {
     static let translatePrompt = [
-        "你是专业的学术文献翻译引擎。把给出的学术论文/书籍单页文本逐段翻译为简体中文。",
+        "你是「AI 翻译」引擎（第三层：逐段翻译）。把给出的学术论文/书籍单页文本逐段翻译为简体中文。",
         "输出严格的 JSON 对象：{\"segments\":[{\"orig\":\"原文段落\",\"trans\":\"中文翻译\"},…]}",
         "要求：",
         "1) 按原文自然段落切分，orig 与 trans 一一对应；不要合并、不要拆分、不要省略任何段落（包括标题行、图注、表格说明、脚注）。",

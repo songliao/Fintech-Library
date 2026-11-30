@@ -217,11 +217,23 @@ struct PDFReaderView: View {
         )
         .frame(maxWidth: prefs.wide ? .infinity : 820)
         .frame(maxHeight: .infinity)
+        // PDF 页面本身是白色，用正片叠底把所选纸张色染上去，浅色外观下才启用
+        .overlay {
+            if colorScheme == .light {
+                prefs.paper.color(.light)
+                    .blendMode(.multiply)
+                    .allowsHitTesting(false)
+            }
+        }
         .accessibilityLabel("PDF 原文阅读区")
     }
 
     private var head: some View {
-        ReaderBar(onBack: closeReader, onSettings: { showSettings = true })
+        ReaderBar(
+            onBack: closeReader,
+            onSettings: { showSettings = true },
+            title: TitleCleanup.clean(doc?.title ?? "")
+        )
     }
 
     private func closeReader() {

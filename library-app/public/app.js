@@ -20,6 +20,7 @@ const state = {
   pdfId: null,
   aiCache: {},
   analysis: { pendingConfig: false, states: new Map() },
+  researching: new Set(),
   ai: {
     id: null, es: null, generating: false, cached: false, meta: null, total: 0,
     follow: true, pendingConfig: false, session: 0, headOff: false,
@@ -74,11 +75,6 @@ function hl(text) {
   return out + esc(raw.slice(pos));
 }
 function topicColor(doc) { return TOPICS[doc.topics?.[0]]?.hex || '#d7a548'; }
-function starsHtml(rating) {
-  let h = '<span class="stars">';
-  for (let i = 1; i <= 5; i++) h += `<span class="${i <= rating ? 'on' : 'off'}">★</span>`;
-  return h + '</span>';
-}
 
 async function api(method, url, body) {
   const res = await fetch(url, {
@@ -139,7 +135,6 @@ function filtered() {
     'title': (a, b) => a.title.localeCompare(b.title, 'zh-Hans-CN'),
     'pages-desc': (a, b) => (b.pages || 0) - (a.pages || 0),
     'size-desc': (a, b) => b.size - a.size,
-    'rating-desc': (a, b) => b.rating - a.rating,
   }[state.sort];
   if (by) list = [...list].sort(by);
   return list;
@@ -292,7 +287,6 @@ function cardHtml(d, i) {
     <div class="card-foot">
       <span class="meta">${d.pages ? d.pages + ' 页' : '页数未知'} · ${fmtSize(d.size)}</span>
       <span class="status-pill st-${d.status}">${STATUS[d.status]}</span>
-      ${d.rating ? starsHtml(d.rating) : ''}
     </div>
   </article>`;
 }
@@ -312,7 +306,6 @@ function rowHtml(d, i) {
     <span class="meta col-year">${d.year || '—'}</span>
     <span class="meta col-pages">${d.pages ? d.pages + 'p' : '—'}</span>
     <span class="status-pill st-${d.status}">${STATUS[d.status]}</span>
-    <span class="col-rating">${d.rating ? starsHtml(d.rating) : '<span class="meta">未评分</span>'}</span>
     <span class="row-acts">
       ${state.aiCache[d.id] ? `<button class="mini-ico ai-btn" title="读重排版 · 已缓存，不消耗 token" data-ai="${esc(d.id)}">${ICON.spark}</button>` : ''}
       <button class="mini-ico fav-btn ${d.favorite ? 'on' : ''}" title="收藏" data-fav="${esc(d.id)}">${d.favorite ? ICON.star : ICON.starO}</button>
@@ -338,7 +331,7 @@ function renderContent() {
     box.innerHTML = `<div class="grid">${list.map(cardHtml).join('')}</div>`;
   } else {
     box.innerHTML = `
-    <div class="list-head"><span></span><span>标题 / 作者</span><span class="col-topics">主题 / 类型</span><span class="col-year">年份</span><span class="col-pages">页数</span><span>状态</span><span class="col-rating">评分</span><span></span></div>
+    <div class="list-head"><span></span><span>标题 / 作者</span><span class="col-topics">主题 / 类型</span><span class="col-year">年份</span><span class="col-pages">页数</span><span>状态</span><span></span></div>
     <div class="list">${list.map(rowHtml).join('')}</div>`;
   }
 }
@@ -384,7 +377,7 @@ function renderDrawer() {
   <div class="drawer-body">
     <div class="d-actions">
       <button class="btn-gold" data-act="open-pdf">${ICON.read} 阅读 PDF</button>
-      <button class="btn-ai" data-act="librarian" ${analyzing ? 'disabled aria-busy="true"' : ''} title="用 AI 补全元数据、摘要、主题、体裁、关键词与来源">${ICON.spark} ${analyzing ? '补全中…' : 'AI图书管理员'}</button>
+      <button class="btn-ai" data-act="librarian" ${analyzing ? 'disabled aria-busy="true"' : ''} title="第一层 AI文献管理员：分类归档、基本信息提取">${ICON.spark} ${analyzing ? '补全中…' : 'AI文献管理员'}</button>
       <button class="btn-ai" data-act="reflow" title="调用 AI 将全文重排为 HTML；成功后才替换旧缓存">${ICON.spark} AI重排</button>
       ${cm ? `<button class="btn-ai cached" data-act="read-reflow" title="直接阅读已重排的 HTML，不调用 AI、不消耗 token">${ICON.spark} 读重排版<i class="cache-dot"></i></button>` : ''}
       <a class="btn-ghost" href="/pdf/${enc(d.file)}?download=1" download>${ICON.dl} 下载</a>
@@ -400,10 +393,8 @@ function renderDrawer() {
         `<button data-status-set="${k}" class="${d.status === k ? 'on-' + k : ''}">${v}</button>`).join('')}</div>
     </div>
     <div class="d-section">
-      <h5>评分与收藏</h5>
+      <h5>收藏</h5>
       <div class="rate-row">
-        <div class="rate-stars">${[1, 2, 3, 4, 5].map(n =>
-          `<button class="star-btn ${n <= d.rating ? 'on' : ''}" data-rate="${n}" title="${n} 星">★</button>`).join('')}</div>
         <button class="btn-ghost fav-toggle ${d.favorite ? 'on' : ''}" data-act="fav">${d.favorite ? ICON.star : ICON.starO} ${d.favorite ? '已收藏' : '收藏'}</button>
       </div>
     </div>
@@ -413,7 +404,6 @@ function renderDrawer() {
         <div class="mg"><div class="k">页数</div><div class="v">${d.pages ?? '未知'}</div></div>
         <div class="mg"><div class="k">大小</div><div class="v">${fmtSize(d.size)}</div></div>
         <div class="mg"><div class="k">添加时间</div><div class="v">${fmtDate(d.addedAt)}</div></div>
-        <div class="mg"><div class="k">评分</div><div class="v">${d.rating ? d.rating + ' / 5' : '未评分'}</div></div>
         <div class="mg wide"><div class="k">DOI</div><div class="v">${d.doi ? `<a href="${doiUrl}" target="_blank" rel="noopener noreferrer">${esc(d.doi)}</a>` : '—'}</div></div>
         <div class="mg"><div class="k">出版社</div><div class="v">${esc(d.publisher || '—')}</div></div>
         <div class="mg"><div class="k">出版日期</div><div class="v">${esc(d.publishedDate || '—')}</div></div>
@@ -431,8 +421,11 @@ function renderDrawer() {
       </div>
     </div>
     <div class="d-section">
-      <h5>摘要</h5>
-      <p class="d-abstract">${esc(d.abstractZh || d.abstract || '暂无摘要，点「AI图书管理员」补全。')}</p>
+      <div class="d-section-head">
+        <h5>AI投研 · 主要内容与结论</h5>
+        <button class="btn-ghost btn-xs" data-act="research" ${state.researching.has(d.id) ? 'disabled aria-busy="true"' : ''} title="第二层 AI投研：重新归纳主要内容与结论（会消耗 token）">${state.researching.has(d.id) ? '归纳中…' : '重新归纳'}</button>
+      </div>
+      <p class="d-abstract">${esc(d.abstractZh || d.abstract || '暂无归纳，点「重新归纳」由 AI投研生成主要内容与结论。')}</p>
     </div>
     <div class="d-section">
       <h5>我的笔记</h5>
@@ -445,7 +438,7 @@ function renderDrawer() {
   </div>`;
 }
 
-/* ---------- AI 图书管理员 ---------- */
+/* ---------- 第一层：AI文献管理员（分类 / 归档 / 基本信息提取） ---------- */
 async function analyzeDocument(id, { automatic = false } = {}) {
   const existing = state.analysis.states.get(id);
   if (existing?.loading || !state.docs.some(d => d.id === id)) return;
@@ -467,12 +460,39 @@ async function analyzeDocument(id, { automatic = false } = {}) {
     state.docs[index] = doc;
     render();
     if (state.drawerId === id) renderDrawer();
-    if (!automatic) toast(changed ? `AI图书管理员已补全 ${changed} 项信息` : 'AI 检查完成，已有信息保持不变');
+    if (!automatic) toast(changed ? `AI文献管理员已补全 ${changed} 项信息` : 'AI 检查完成，已有信息保持不变');
   } catch (err) {
     status.error = err.message || 'AI 元数据补全失败';
     if (automatic) toast(`文献已导入，AI 自动补全失败：${status.error}`, { type: 'danger', duration: 7000 });
   } finally {
     status.loading = false;
+    if (state.drawerId === id) renderDrawer();
+  }
+}
+
+/* ---------- 第二层：AI投研（摘要、主要内容与结论归纳） ---------- */
+async function researchDocument(id) {
+  if (state.researching.has(id)) return;
+  state.researching.add(id);
+  if (state.drawerId === id) renderDrawer();
+  try {
+    const cfg = await api('GET', '/api/ai/config');
+    if (!cfg.hasToken) {
+      openAiSettings(true, true);
+      toast('请先配置 DeepSeek Token', { type: 'danger' });
+      return;
+    }
+    const { doc } = await api('POST', `/api/ai/research?id=${enc(id)}`);
+    const index = state.docs.findIndex(d => d.id === id);
+    if (index < 0 || !doc) return;
+    state.docs[index] = doc;
+    render();
+    if (state.drawerId === id) renderDrawer();
+    toast('AI投研已完成：主要内容与核心结论已更新');
+  } catch (err) {
+    toast(`AI投研归纳失败：${err.message}`, { type: 'danger', duration: 7000 });
+  } finally {
+    state.researching.delete(id);
     if (state.drawerId === id) renderDrawer();
   }
 }
@@ -678,9 +698,54 @@ function appendAiHtml(html, animate) {
   if (follow) scrollAiProgrammatically(scroll.scrollHeight);
 }
 
+/* ---------- 公式修补：AI 偶尔把方程组写成 KaTeX 渲染不了的形式 ---------- */
+function flFixMathText(s) {
+  s = s.replace(/\\(begin|end)\{(?:align|align\*|alignat|alignedat|gather|gathered|eqnarray|eqnarray\*|split|multline|multline\*|flalign|flalign\*)\}/g,
+    (m, kind) => '\\' + kind + '{aligned}');
+  s = s.replace(/\\begin\{equation\*?\}/g, '\\[').replace(/\\end\{equation\*?\}/g, '\\]');
+  s = s.replace(/\\\\\s*\\end\{aligned\}/g, '\\end{aligned}');
+  s = s.replace(/\\\(([\s\S]*?)\\\)/g,
+    (m, inner) => inner.indexOf('\\begin{aligned}') >= 0 ? '\\[' + inner + '\\]' : m);
+  if (s.indexOf('\\begin{aligned}') >= 0 && s.indexOf('\\[') < 0 && s.indexOf('$$') < 0) {
+    s = s.replace(/(\\begin\{aligned\}[\s\S]*?\\end\{aligned\})/g, '\\[$1\\]');
+  }
+  return s;
+}
+
+function flNormalizeMath(root) {
+  if (!root || !root.ownerDocument) return;
+  const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT, null, false);
+  const nodes = [];
+  let n;
+  while ((n = walker.nextNode())) {
+    const p = n.parentElement;
+    if (p && p.closest && p.closest('.katex')) continue;
+    if (n.nodeValue.indexOf('\\begin') >= 0 || n.nodeValue.indexOf('\\(') >= 0) nodes.push(n);
+  }
+  for (const node of nodes) {
+    const fixed = flFixMathText(node.nodeValue);
+    if (fixed !== node.nodeValue) node.nodeValue = fixed;
+  }
+}
+
+function flFitMath(root) {
+  const list = root.querySelectorAll ? root.querySelectorAll('.katex-display') : [];
+  for (const box of list) {
+    const k = box.querySelector('.katex');
+    if (!k) continue;
+    k.style.zoom = '';
+    box.style.overflowX = 'auto';
+    if (box.scrollWidth - box.clientWidth > 6) {
+      const ratio = box.clientWidth / box.scrollWidth;
+      if (ratio >= 0.62) { k.style.zoom = ratio; box.style.overflowX = 'hidden'; }
+    }
+  }
+}
+
 function renderMathIn(el) {
   if (!window.renderMathInElement) return;
   try {
+    flNormalizeMath(el);
     renderMathInElement(el, {
       delimiters: [
         { left: '\\[', right: '\\]', display: true },
@@ -689,6 +754,10 @@ function renderMathIn(el) {
       ],
       throwOnError: false, errorColor: '#ff8f8f', strict: false, trust: false,
     });
+    flFitMath(el);
+    if (document.fonts && document.fonts.ready && document.fonts.ready.then) {
+      document.fonts.ready.then(() => flFitMath(el), () => {});
+    }
   } catch {}
 }
 
@@ -931,7 +1000,7 @@ tr:nth-child(even) td{background:rgba(90,70,30,.05)}
 hr{border:0;border-top:1px dashed rgba(90,70,30,.3);margin:2em 0}
 sup,sub{font-size:.7em}
 .katex{font-size:1.06em}
-.katex-display{margin:1.1em 0;overflow-x:auto;overflow-y:hidden;padding:2px 0}
+.katex-display{margin:1.1em 0;max-width:100%;overflow-x:auto;overflow-y:hidden;padding:2px 0;-webkit-overflow-scrolling:touch}
 .ai-figure{margin:1.4em 0;padding:14px 16px;border:1px solid rgba(14,124,134,.3);border-radius:12px;background:rgba(14,124,134,.06)}
 .fig-imgs{display:flex;flex-direction:column;gap:10px;margin-bottom:12px}
 .fig-imgs img{max-width:100%;height:auto;border-radius:8px;background:#fff;padding:6px;border:1px solid rgba(90,70,30,.25)}
@@ -1252,18 +1321,13 @@ function bind() {
     if (act === 'librarian') { analyzeDocument(d.id); return; }
     if (act === 'analysis-retry') { analyzeDocument(d.id); return; }
     if (act === 'analysis-config') { openAiSettings(true, true); return; }
+    if (act === 'research') { researchDocument(d.id); return; }
     if (act === 'reflow') { openAi(d, { reformat: true }); return; }
     if (act === 'read-reflow') { openAi(d); return; }
     if (act === 'fav') { patchDoc(d.id, { favorite: !d.favorite }); renderDrawer(); return; }
     if (act === 'delete') { deleteDocs([d.id]); return; }
     const st = e.target.closest('[data-status-set]');
     if (st) { patchDoc(d.id, { status: st.dataset.statusSet }); renderDrawer(); return; }
-    const rate = e.target.closest('[data-rate]');
-    if (rate) {
-      const n = +rate.dataset.rate;
-      patchDoc(d.id, { rating: d.rating === n ? 0 : n });
-      renderDrawer(); return;
-    }
     const tagDel = e.target.closest('[data-tag-del]');
     if (tagDel) { patchDoc(d.id, { tags: (d.tags || []).filter(t => t !== tagDel.dataset.tagDel) }); renderDrawer(); return; }
   });

@@ -1,5 +1,10 @@
 import SwiftUI
 
+/// 详情页 chip 跳转的筛选维度
+enum DetailFilterKind {
+    case topic, tag
+}
+
 struct DetailView: View {
     @Environment(LibraryStore.self) private var store
     @Environment(\.dismiss) private var dismiss
@@ -8,10 +13,13 @@ struct DetailView: View {
     var onPDF: (String, Int) -> Void
     var onAI: (String) -> Void
     var onReflow: (String) -> Void
+    /// 点标签 / 研究主题 → 回到书库筛选同类文献
+    var onFilter: (DetailFilterKind, String) -> Void
 
     @State private var newTag = ""
     @State private var showShare = false
     @State private var confirmDelete = false
+    @State private var researching = false
 
     private var doc: Doc? { store.data.docs[id] }
     private var compact: Bool { hSize == .compact }
@@ -87,18 +95,14 @@ struct DetailView: View {
                 .foregroundStyle(Ink.inkDim)
             LazyVGrid(columns: [GridItem(.adaptive(minimum: compact ? 132 : 148), spacing: 8)], alignment: .leading, spacing: 8) {
                 ForEach(doc.topics, id: \.self) { t in
-                    HStack(spacing: 7) {
-                        Circle().fill(TopicMeta.color(t)).frame(width: 7, height: 7)
-                        Text(t)
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(Ink.inkDim)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .multilineTextAlignment(.leading)
+                    Button {
+                        onFilter(.topic, t)
+                    } label: {
+                        DetailChip(text: t, tint: TopicMeta.color(t), fill: true)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 11)
-                    .padding(.vertical, 9)
-                    .background(Ink.bg2, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("研究主题 \(t)")
+                    .accessibilityHint("筛选同主题文献")
                 }
             }
         }
@@ -111,30 +115,38 @@ struct DetailView: View {
             } label: {
                 Label("阅读 PDF", systemImage: "doc.richtext")
             }
-            .appProminentAction()
+            .buttonStyle(DetailActionStyle(kind: .primary))
             Button {
                 Task { @MainActor in
                     await AIService.analyzeBatch(ids: [id], store: store)
                 }
             } label: {
-                Label(store.aiAnalyzing.contains(id) ? "AI 图书管理员识别中…" : "AI图书管理员",
+                Label(store.aiAnalyzing.contains(id) ? "AI文献管理员识别中…" : "AI文献管理员",
                       systemImage: "doc.text.magnifyingglass")
             }
-            .buttonStyle(CyanButtonStyle())
+            .buttonStyle(DetailActionStyle(kind: .accent))
             .disabled(store.aiAnalyzing.contains(id))
             Button {
                 onReflow(id)
             } label: {
                 Label("AI重排", systemImage: "sparkles")
             }
-            .buttonStyle(QuietButtonStyle())
+            .buttonStyle(DetailActionStyle())
             if store.aiMeta[id] != nil {
                 Button {
                     onAI(id)
                 } label: {
-                    Label("读重排版", systemImage: "book")
+                    Label(store.aiMeta[id]?.model == "web-import" ? "阅读正文" : "读重排版",
+                          systemImage: "book")
                 }
-                .buttonStyle(QuietButtonStyle())
+                .buttonStyle(DetailActionStyle())
+            }
+            if let raw = doc.sourceURL, !raw.isEmpty,
+               let url = URL(string: raw), url.scheme?.hasPrefix("http") == true {
+                Link(destination: url) {
+                    Label("打开原文", systemImage: "safari")
+                }
+                .buttonStyle(DetailActionStyle())
             }
         }
     }
@@ -150,24 +162,11 @@ struct DetailView: View {
                     Label(doc.readState == .read ? "取消已读" : "标记已读",
                           systemImage: doc.readState == .read ? "checkmark.circle.fill" : "checkmark.circle")
                 }
-                .buttonStyle(QuietButtonStyle())
+                .buttonStyle(DetailActionStyle())
             }
             ReadingProgress(doc: doc)
                 .frame(maxWidth: compact ? .infinity : 320)
-            HStack(spacing: 3) {
-                ForEach(1...5, id: \.self) { i in
-                    Button {
-                        store.update(id) { $0.rating = $0.rating == i ? 0 : i }
-                    } label: {
-                        Image(systemName: i <= doc.rating ? "star.fill" : "star")
-                            .font(.title3)
-                            .foregroundStyle(i <= doc.rating ? Ink.gold : Ink.faint)
-                            .frame(width: Design.minTap, height: Design.minTap)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("评分 \(i) 星")
-                }
+            HStack {
                 Spacer()
                 Button {
                     store.update(id) { $0.favorite.toggle() }
@@ -191,10 +190,13 @@ struct DetailView: View {
                 .foregroundStyle(Ink.cyan)
             VStack(alignment: .leading, spacing: 3) {
                 if let meta = store.aiMeta[id] {
-                    Text("重排缓存 · \(meta.model)")
+                    let webImport = meta.model == "web-import"
+                    Text(webImport ? "网页原文 · 已离线保存" : "重排缓存 · \(meta.model)")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Ink.ink)
-                    Text("\(meta.chunks) 段 · \(fmtDate(meta.createdDate)) · KaTeX 公式 · 仅保留最新版本")
+                    Text(webImport
+                         ? "\(meta.chars) 字 · \(fmtDate(meta.createdDate)) · 图片已存入本机"
+                         : "\(meta.chunks) 段 · \(fmtDate(meta.createdDate)) · KaTeX 公式 · 仅保留最新版本")
                         .font(.caption)
                         .foregroundStyle(Ink.muted)
                 } else {
@@ -247,26 +249,28 @@ struct DetailView: View {
     private func tagsSection(_ doc: Doc) -> some View {
         VStack(alignment: .leading, spacing: 9) {
             sectionTitle("标签")
-            FlowLayout(spacing: 6) {
+            FlowLayout(spacing: 8) {
                 ForEach(doc.tags, id: \.self) { tag in
                     Button {
-                        store.update(id) { $0.tags.removeAll { $0 == tag } }
+                        onFilter(.tag, tag)
                     } label: {
-                        HStack(spacing: 6) {
-                            Text(tag)
-                                .font(.caption.weight(.medium))
-                            Image(systemName: "xmark")
-                                .font(.caption2.weight(.bold))
-                        }
-                        .foregroundStyle(Ink.inkDim)
-                        .padding(.horizontal, 12)
-                        .frame(minHeight: Design.minTap)
-                        .background(Ink.bg2, in: Capsule())
+                        DetailChip(text: tag, tint: Ink.gold, icon: "number", fill: false)
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("移除标签 \(tag)")
+                    .contextMenu {
+                        Button(role: .destructive) {
+                            store.update(id) { $0.tags.removeAll { $0 == tag } }
+                        } label: {
+                            Label("移除标签", systemImage: "trash")
+                        }
+                    }
+                    .accessibilityLabel("标签 \(tag)")
+                    .accessibilityHint("筛选同标签文献，长按可移除")
                 }
             }
+            Text("点按标签或研究主题可筛选同类文献；长按标签可移除。")
+                .font(.caption2)
+                .foregroundStyle(Ink.faint)
             HStack(spacing: 8) {
                 TextField("添加标签…", text: $newTag)
                     .textFieldStyle(.plain)
@@ -277,7 +281,7 @@ struct DetailView: View {
                     .background(Ink.bg2, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     .onSubmit(addTag)
                 Button("添加", action: addTag)
-                    .buttonStyle(QuietButtonStyle())
+                    .buttonStyle(DetailActionStyle())
                     .disabled(newTag.trimmingCharacters(in: .whitespaces).isEmpty)
             }
         }
@@ -313,7 +317,30 @@ struct DetailView: View {
         let translatedAbstract = doc.abstractZh?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let originalAbstract = doc.abstract.trimmingCharacters(in: .whitespacesAndNewlines)
         return VStack(alignment: .leading, spacing: 9) {
-            sectionTitle(translatedAbstract.isEmpty ? "摘要" : "中文摘要（AI）")
+            HStack(spacing: 10) {
+                sectionTitle("AI投研 · 主要内容与结论")
+                Spacer(minLength: 8)
+                Button {
+                    Task { @MainActor in
+                        researching = true
+                        defer { researching = false }
+                        do {
+                            try await AIService.researchBrief(id: id, store: store)
+                            store.toast("AI投研已完成：主要内容与核心结论已更新", kind: .success)
+                        } catch {
+                            store.toast("AI投研归纳失败：\(error.localizedDescription)", kind: .danger)
+                        }
+                    }
+                } label: {
+                    Label(researching ? "归纳中…" : "重新归纳", systemImage: "arrow.clockwise")
+                        .font(.caption)
+                        .foregroundStyle(Ink.gold)
+                }
+                .buttonStyle(.plain)
+                .frame(minHeight: Design.minTap)
+                .disabled(researching)
+                .accessibilityLabel("AI投研重新归纳")
+            }
             if !translatedAbstract.isEmpty {
                 Text(translatedAbstract)
                     .font(.subheadline)
@@ -325,7 +352,7 @@ struct DetailView: View {
                     .background(Ink.goldSoft, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
             if originalAbstract.isEmpty && translatedAbstract.isEmpty {
-                Text("暂无摘要，可由 AI图书管理员自动生成。")
+                Text("暂无归纳，点「重新归纳」由 AI投研生成主要内容与结论。")
                     .font(.subheadline)
                     .foregroundStyle(Ink.faint)
             } else if !originalAbstract.isEmpty {
@@ -347,7 +374,7 @@ struct DetailView: View {
         } label: {
             Label("删除这篇文献", systemImage: "trash")
         }
-        .buttonStyle(QuietButtonStyle(tint: Ink.red))
+        .buttonStyle(DetailActionStyle(kind: .danger))
         .padding(.top, 6)
     }
 
@@ -356,5 +383,86 @@ struct DetailView: View {
             .font(.caption.weight(.semibold).smallCaps())
             .tracking(1.4)
             .foregroundStyle(Ink.faint)
+    }
+}
+
+// MARK: - 详情页圆角矩形 chip
+
+/// 标签与研究主题统一用圆角矩形承载，右侧箭头提示「可前往筛选」。
+private struct DetailChip: View {
+    let text: String
+    let tint: Color
+    var icon: String? = nil
+    var fill: Bool = false
+
+    var body: some View {
+        HStack(spacing: 7) {
+            if let icon {
+                Image(systemName: icon)
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(tint)
+            } else {
+                Circle().fill(tint).frame(width: 7, height: 7)
+            }
+            Text(text)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(Ink.ink)
+                .fixedSize(horizontal: false, vertical: true)
+                .multilineTextAlignment(.leading)
+            if fill { Spacer(minLength: 3) }
+            Image(systemName: "chevron.right")
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(Ink.faint)
+        }
+        .padding(.horizontal, 11)
+        .frame(minWidth: 0, maxWidth: fill ? .infinity : nil, minHeight: Design.minTap, alignment: .leading)
+        .background(Ink.bg3, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(tint.opacity(0.32), lineWidth: 0.75)
+        )
+        .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+}
+
+// MARK: - 详情页操作按钮（无玻璃材质）
+
+private enum DetailActionKind { case primary, accent, quiet, danger }
+
+/// 详情页在 sheet 里，不再叠加 Liquid Glass；统一为轻填充 + 细描边的圆角矩形。
+private struct DetailActionStyle: ButtonStyle {
+    var kind: DetailActionKind = .quiet
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(foreground)
+            .padding(.horizontal, 16)
+            .frame(minHeight: Design.minTap)
+            .background(background, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .strokeBorder(kind == .primary ? Color.clear : Ink.lineStrong.opacity(0.55), lineWidth: 0.5)
+            )
+            .opacity(configuration.isPressed ? 0.7 : 1)
+            .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+    }
+
+    private var foreground: Color {
+        switch kind {
+        case .primary: return .white
+        case .accent: return Ink.cyan
+        case .quiet: return Ink.inkDim
+        case .danger: return Ink.red
+        }
+    }
+
+    private var background: Color {
+        switch kind {
+        case .primary: return Ink.goldFill
+        case .accent: return Ink.cyan.opacity(0.12)
+        case .quiet: return Ink.bg3
+        case .danger: return Ink.bg3
+        }
     }
 }

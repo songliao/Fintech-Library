@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>V3 研究工作台</title>
+<link rel="stylesheet" href="shared.css">
+<style>
+/* ───────── V3 研究工作台：知识库优先，玻璃浮层悬在知识地图与资料之上 ───────── */
+.screen { --tint: #5e5ce6; --tint-soft: rgba(94,92,230,.13); --canvas: #f4f5fa; --dotc: rgba(60,60,90,.13); }
+.screen.dark { --tint: #7d7aff; --tint-soft: rgba(125,122,255,.2); --canvas: #0d0d12; --dotc: rgba(200,200,255,.09); }
+.v3 { position: absolute; inset: 0; background: var(--canvas); }
+.canvas { position: absolute; inset: 0; background-image: radial-gradient(var(--dotc) 1.2px, transparent 1.2px); background-size: 22px 22px; overflow: hidden; }
+.edge { stroke: var(--label3); stroke-width: 1.4; fill: none; }
+.edge.cite { stroke-dasharray: 4 4; }
+.edge.on { stroke: var(--tint); stroke-width: 2.4; }
+.tnode { position: absolute; transform: translate(-50%, -50%); border-radius: 999px; padding: 12px 20px; font-weight: 700; font-size: 16px; color: #fff; white-space: nowrap; box-shadow: 0 8px 24px rgba(0,0,0,.18); display: flex; align-items: center; gap: 8px; }
+.tnode small { font-weight: 600; opacity: .8; font-size: 12px; }
+.pnode { position: absolute; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 5px; transition: transform .2s; }
+.pnode .lbl { font-size: 11.5px; font-weight: 600; background: var(--cell); padding: 2px 7px; border-radius: 6px; white-space: nowrap; box-shadow: 0 1px 3px rgba(0,0,0,.1); }
+.pnode.on { transform: translate(-50%, -50%) scale(1.12); }
+.pnode.on .lbl { background: var(--tint); color: #fff; }
+.pnode.dim { opacity: .35; }
+.panel { position: absolute; border-radius: 26px; z-index: 10; }
+.fl-side { left: 14px; top: 46px; bottom: 96px; width: 280px; padding: 16px 12px; display: flex; flex-direction: column; }
+.fl-side .it { display: flex; align-items: center; gap: 10px; height: 38px; padding: 0 10px; border-radius: 12px; font-size: 15px; }
+.fl-side .it.on { background: var(--tint-soft); color: var(--tint); font-weight: 600; }
+.fl-side .it .n { margin-left: auto; font-size: 13px; color: var(--label2); }
+.fl-insp { right: 14px; top: 46px; width: 360px; padding: 18px; max-height: 860px; }
+.dock { position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%); height: 56px; border-radius: 28px; display: flex; align-items: center; gap: 6px; padding: 0 8px; z-index: 12; }
+.dock .seg { height: 40px; border-radius: 20px; }
+.dock .seg span { border-radius: 18px; padding: 0 16px; font-size: 14px; }
+.sugg { border-radius: 16px; padding: 12px; background: var(--tint-soft); margin-top: 10px; }
+.rel { display: flex; gap: 10px; align-items: center; padding: 7px 0; font-size: 14px; }
+/* 矩阵 */
+.mx-wrap { position: absolute; inset: 0; padding: 104px 28px 96px 308px; }
+.mx { border-radius: 20px; background: var(--cell); box-shadow: 0 1px 3px rgba(0,0,0,.06); overflow: hidden; }
+.mx table { border-collapse: collapse; width: 100%; font-size: 13.5px; line-height: 1.45; table-layout: fixed; }
+.mx th { text-align: left; font-size: 12px; color: var(--label2); font-weight: 600; padding: 12px 14px; background: var(--fill4); border-bottom: .5px solid var(--sep); position: relative; }
+.mx th .badge-ai { margin-left: 4px; }
+.mx td { padding: 12px 14px; vertical-align: top; border-bottom: .5px solid var(--sep); }
+.mx td + td, .mx th + th { border-left: .5px solid var(--sep); }
+.mx td .src { color: var(--tint); font-size: 11px; font-weight: 600; margin-left: 4px; }
+.mx tr.hov td { background: var(--tint-soft); }
+.mx td.new { animation: cellIn .5s ease both; }
+@keyframes cellIn { from { background: var(--tint-soft); opacity: 0; } }
+.mx-top { z-index: 5; position: absolute; top: 46px; left: 308px; right: 28px; height: 50px; display: flex; align-items: center; gap: 10px; }
+/* 问书库 */
+.ask-wrap { position: absolute; inset: 0; display: grid; grid-template-columns: 1fr 520px; }
+.chat { position: relative; padding: 96px 60px 130px 308px; }
+.msg-u { align-self: flex-end; max-width: 72%; background: var(--tint); color: #fff; padding: 12px 16px; border-radius: 20px 20px 6px 20px; font-size: 16px; margin-left: auto; }
+.msg-a { font-size: 16px; line-height: 1.7; margin-top: 20px; }
+.cite { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; border-radius: 6px; background: var(--tint-soft); color: var(--tint); font-size: 12px; font-weight: 700; padding: 0 5px; margin: 0 2px; vertical-align: 2px; }
+.cite.on { background: var(--tint); color: #fff; }
+.srcpane { position: relative; border-left: .5px solid var(--sep); background: var(--bg); padding: 96px 34px 40px; }
+.srcpane .pg { font-family: var(--serif); font-size: 16px; line-height: 1.7; }
+.srcpane mark { background: var(--hl-yellow); color: inherit; border-radius: 3px; padding: 1px 0; }
+.composer { position: absolute; left: 308px; right: 60px; bottom: 30px; height: 56px; border-radius: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 18px; z-index: 12; font-size: 16px; color: var(--label2); }
+.scope { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+/* 读写分屏 */
+.rw { position: absolute; inset: 0; display: grid; grid-template-columns: 1fr 470px; }
+.rw-doc { position: relative; padding: 100px 60px 60px; background: var(--bg); font-family: var(--serif); font-size: 18px; line-height: 1.7; }
+.rw-doc p { position: relative; margin: 0 0 16px; padding: 4px 8px; margin-left: -8px; border-radius: 8px; }
+.rw-doc p:hover { background: var(--fill4); }
+.rw-doc p .grip { position: absolute; left: -26px; top: 6px; color: var(--label3); font-size: 16px; }
+.rw-note { position: relative; border-left: .5px solid var(--sep); background: var(--bg2); padding: 96px 24px 40px; }
+.kcard { border-radius: 16px; background: var(--cell); padding: 14px 16px; margin-bottom: 10px; box-shadow: 0 1px 2px rgba(0,0,0,.05); font-size: 14.5px; line-height: 1.55; }
+.kcard .from { font-size: 11.5px; color: var(--label2); margin-top: 8px; display: flex; gap: 6px; align-items: center; }
+.kcard.new { animation: dropIn .5s cubic-bezier(.2,.9,.3,1.3); box-shadow: 0 0 0 2px var(--tint); }
+@keyframes dropIn { from { transform: translateX(-120px) scale(.9); opacity: 0; } }
+/* iPhone */
+.ph { position: absolute; inset: 0; background: var(--canvas); }
+.ph-tabbar { position: absolute; left: 16px; right: 16px; bottom: 26px; display: flex; gap: 10px; z-index: 20; }
+.ph-tabbar .tabs { flex: 1; height: 62px; border-radius: 31px; display: flex; align-items: center; padding: 0 6px; }
+.ph-tabbar .tab { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 10px; font-weight: 600; height: 52px; justify-content: center; border-radius: 26px; position: relative; }
+.ph-tabbar .tab .ico { font-size: 23px; }
+.ph-tabbar .tab.on { color: var(--tint); background: var(--fill3); }
+.ph-tabbar .tab .bdg { position: absolute; top: 4px; right: 18px; background: var(--red); color: #fff; font-size: 10px; min-width: 17px; height: 17px; border-radius: 9px; display: grid; place-items: center; }
+.ph-tabbar .fab { width: 62px; height: 62px; border-radius: 31px; display: grid; place-items: center; font-size: 24px; flex: none; }
+.stack { position: relative; height: 520px; margin: 8px 18px 0; }
+.tcard { position: absolute; inset: 0; border-radius: 30px; background: var(--cell); box-shadow: 0 14px 40px rgba(0,0,0,.12); padding: 20px; display: flex; flex-direction: column; transition: transform .45s cubic-bezier(.2,.9,.3,1), opacity .45s; }
+.tcard.back1 { transform: translateY(16px) scale(.95); opacity: .7; }
+.tcard.back2 { transform: translateY(30px) scale(.9); opacity: .4; }
+.tcard.goR { transform: translateX(460px) rotate(14deg); opacity: 0; }
+.tcard.goL { transform: translateX(-460px) rotate(-14deg); opacity: 0; }
+.stamp { position: absolute; top: 26px; right: 22px; border: 3px solid var(--green); color: var(--green); font-weight: 800; padding: 4px 10px; border-radius: 10px; transform: rotate(10deg); font-size: 18px; }
+.trow { display: flex; justify-content: center; gap: 22px; margin-top: 22px; }
+.trow .rb { width: 64px; height: 64px; border-radius: 32px; display: grid; place-items: center; font-size: 26px; }
+.cmpcard { border-radius: 20px; background: var(--cell); padding: 14px 16px; margin: 0 16px 10px; }
+.ph-chat { position: absolute; inset: 0; padding: 104px 18px 120px; }
+.ph-composer { position: absolute; left: 12px; right: 12px; bottom: 26px; height: 54px; border-radius: 27px; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 16px; z-index: 20; font-size: 16px; color: var(--label2); }
+.sheet { position: absolute; left: 6px; right: 6px; bottom: 6px; height: 440px; border-radius: 38px 38px 50px 50px; z-index: 30; padding: 10px 22px 24px; }
+.sheet .grab { width: 38px; height: 5px; border-radius: 3px; background: var(--label3); margin: 0 auto 10px; }
+</style>
+</head>
+<body>
+<script src="shared.js"></script>
+<script>
+const { icon: I, cover, PAPERS, TOPICS, READER, byId, topic } = FL;
+
+// 知识地图坐标（iPad 画布）
+const TPOS = { factor: [540, 290], mimic: [430, 640], rmt: [840, 630], rp: [880, 340], ml: [640, 870] };
+const PPOS = { ff93: [420, 450], gkx20: [630, 480], hlz16: [480, 140], jt93: [390, 810], lw04: [740, 480], bbp17: [920, 800], mrt10: [910, 150], lp16: [740, 230] };
+const CITES = [['gkx20', 'ff93'], ['hlz16', 'ff93'], ['lp16', 'lw04'], ['bbp17', 'lw04'], ['lp16', 'mrt10']];
+const rel = id => ({ cites: CITES.filter(c => c[0] === id).map(c => c[1]), citedBy: CITES.filter(c => c[1] === id).map(c => c[0]) });
+
+function sidePanel(v, on) {
+  return `<aside class="panel glass fl-side">
+    <div style="display:flex;align-items:center;gap:10px;padding:0 6px 12px"><div style="width:34px;height:34px;border-radius:10px;background:linear-gradient(135deg,#5e5ce6,#30b0c7);color:#fff;display:grid;place-items:center;font-weight:800">学</div><div><div class="b t-sub">研究工作台</div><div class="t-cap c2">8 篇 · 5 个主题 · 41 张知识卡</div></div></div>
+    <div class="search" style="margin:0 4px 10px;font-size:15px">${I('search')} 搜索文献、概念、摘录</div>
+    ${[['atlas', 'graph', '知识地图'], ['matrix', 'table', '文献矩阵'], ['ask', 'bubble', '问书库'], ['reader', 'split', '读写分屏']].map(([k, ic, n]) => `<div class="it ${on === k ? 'on' : ''}" data-act="go" data-v="${k}">${I(ic)} ${n}</div>`).join('')}
+    <div class="it" data-act="inbox" style="margin-top:4px">${I('tray')} 待整理 <span class="n" style="background:var(--red);color:#fff;border-radius:9px;padding:0 7px">2</span></div>
+    <div class="t-foot c2 b" style="padding:16px 10px 6px">研究主题</div>
+    ${TOPICS.map(t => `<div class="it ${v.topic === t.id ? 'on' : ''}" data-act="topic" data-v="${t.id}"><i class="dot" style="background:${t.color};width:10px;height:10px"></i><span class="ellip">${t.name}</span><span class="n">${PAPERS.filter(p => p.topics.includes(t.id)).length}</span></div>`).join('')}
+    <div style="margin-top:auto;display:flex;gap:8px;padding:0 6px"><span class="btn" style="flex:1" data-act="toast" data-v="导入 PDF · 链接 · 用学术骇客打开">${I('plus')} 导入</span><span class="ibtn sm" style="background:var(--fill3)">${I('gear')}</span></div></aside>`;
+}
+
+/* ───── iPad · 知识地图 ───── */
+function ipadAtlas(v) {
+  const sel = byId[v.node], r = rel(v.node);
+  const isOn = (a, b) => a === v.node || b === v.node;
+  const edges = PAPERS.flatMap(p => p.topics.map(t => `<line class="edge ${p.id === v.node ? 'on' : ''}" x1="${PPOS[p.id][0]}" y1="${PPOS[p.id][1]}" x2="${TPOS[t][0]}" y2="${TPOS[t][1]}"/>`)).join('')
+    + CITES.map(([a, b]) => `<path class="edge cite ${isOn(a, b) ? 'on' : ''}" d="M${PPOS[a][0]} ${PPOS[a][1]} Q ${(PPOS[a][0] + PPOS[b][0]) / 2} ${(PPOS[a][1] + PPOS[b][1]) / 2 - 60} ${PPOS[b][0]} ${PPOS[b][1]}"/>`).join('');
+  const focus = v.topic ? PAPERS.filter(p => p.topics.includes(v.topic)).map(p => p.id) : null;
+  const insp = v.inbox ? inboxPanel(v) : `<aside class="panel glass fl-insp fade-in">
+    <div style="display:flex;gap:14px">${cover(sel, 70, { color: 1 })}<div style="min-width:0"><div class="t-cap c2">${sel.venue} · ${sel.year}</div><div class="serif b" style="font-size:18px;line-height:1.22;margin:3px 0">${sel.title}</div></div></div>
+    <div class="ai-card" style="margin-top:14px;border-radius:16px;padding:12px;background:var(--fill4)"><span class="badge-ai">${I('sparkles')} 一句话</span><div class="t-sub" style="margin-top:6px;line-height:1.55">${sel.tldr}</div></div>
+    <div class="t-foot b c2" style="margin:14px 0 4px">关系</div>
+    ${r.cites.map(id => `<div class="rel" data-act="node" data-v="${id}">${I('arrowup')} 引用 <b>${byId[id].short}</b></div>`).join('')}
+    ${r.citedBy.map(id => `<div class="rel" data-act="node" data-v="${id}"><span style="transform:rotate(180deg);display:inline-flex">${I('arrowup')}</span> 被 <b>${byId[id].short}</b> 引用</div>`).join('')}
+    ${sel.topics.map(t => `<div class="rel"><i class="dot" style="background:${topic(t).color}"></i> 属于主题 <b>${topic(t).name}</b></div>`).join('')}
+    <div class="t-foot b c2" style="margin:12px 0 6px">我的知识卡 · ${sel.notes}</div>
+    ${sel.id === 'ff93' ? `<div class="kcard" style="background:var(--fill4)">SMB/HML 是“模拟组合”，用可交易多空组合代理不可观测风险。<div class="from">${I('link')} 第 9 页 · 关联 HLZ16</div></div>` : `<div class="t-sub c2">还没有知识卡。在读写分屏里把段落拖到右侧即可创建。</div>`}
+    <div style="display:flex;gap:8px;margin-top:14px"><span class="btn fill" style="flex:1" data-act="go" data-v="reader">${I('book')} 阅读</span><span class="btn" data-act="go" data-v="ask">${I('bubble')} 问它</span></div></aside>`;
+  return `<div class="v3"><div class="canvas">
+    <svg width="1376" height="1032" style="position:absolute;inset:0">${edges}</svg>
+    ${TOPICS.map(t => `<div class="tnode" data-act="topic" data-v="${t.id}" style="left:${TPOS[t.id][0]}px;top:${TPOS[t.id][1]}px;background:${t.color};${v.topic && v.topic !== t.id ? 'opacity:.35' : ''}">${t.name}<small>${PAPERS.filter(p => p.topics.includes(t.id)).length}</small></div>`).join('')}
+    ${PAPERS.map(p => `<div class="pnode ${p.id === v.node ? 'on' : ''} ${focus && !focus.includes(p.id) ? 'dim' : ''}" data-act="node" data-v="${p.id}" style="left:${PPOS[p.id][0]}px;top:${PPOS[p.id][1]}px">${cover(p, 38)}<span class="lbl">${p.short.replace(/ & .*? (\d{4})/, ' 等 $1')}</span></div>`).join('')}
+    </div>${sidePanel(v, 'atlas')}${insp}
+    <div class="dock glass"><span class="ibtn sm">${I('search')}</span><div class="seg"><span class="on">全部关系</span><span>引用</span><span>同方法</span><span>我的笔记</span></div><span class="ibtn sm" data-act="toast" data-v="缩放：双指捏合；双击节点聚焦">${I('plus')}</span></div></div>`;
+}
+function inboxPanel(v) {
+  const items = [['mrt10', 'rp', 92], ['lp16', 'rp', 88]].filter(([id]) => !v.filed.includes(id));
+  return `<aside class="panel glass fl-insp fade-in"><div style="display:flex;justify-content:space-between;align-items:center"><div class="t-head">待整理 · ${items.length}</div><span class="ibtn sm" style="background:var(--fill3)" data-act="inbox">${I('x')}</span></div>
+    <div class="t-foot c2" style="margin:4px 0 8px">新导入的文献已由 AI 文献管理员编目，确认归档位置即可。</div>
+    ${items.length ? items.map(([id, t, c]) => `<div class="sugg"><div style="display:flex;gap:10px">${cover(byId[id], 40)}<div style="min-width:0"><div class="serif b" style="font-size:14.5px;line-height:1.25">${byId[id].title}</div><div class="t-cap c2" style="margin-top:3px">${byId[id].short}</div></div></div>
+      <div class="t-foot" style="margin:10px 0 8px">${I('sparkles')} 建议归入 <b style="color:${topic(t).color}">${topic(t).name}</b> · 置信度 ${c}%<br><span class="c2">理由：研究对象为风险贡献与分散化配置；与 ${id === 'lp16' ? 'LW04 协方差估计' : 'HRP'} 强相关</span></div>
+      <div style="display:flex;gap:8px"><span class="btn fill" style="height:32px;font-size:14px" data-act="file" data-v="${id}">${I('check')} 接受</span><span class="btn" style="height:32px;font-size:14px">换主题…</span><span class="btn" style="height:32px;font-size:14px">稍后</span></div></div>`).join('') : `<div class="t-sub c2" style="padding:30px 0;text-align:center">${I('checkf')} 全部整理完毕</div>`}</aside>`;
+}
+
+/* ───── iPhone · 收件箱整理（滑卡） ───── */
+function phoneAtlas(v) {
+  const queue = ['lp16', 'mrt10', 'hlz16'].filter(id => !v.filed.includes(id));
+  return `<div class="ph"><div style="position:absolute;inset:0;padding:58px 0 110px">
+    <div style="display:flex;justify-content:space-between;align-items:flex-end;padding:0 20px"><div><div class="t-foot c2">AI 已编目 · 待你确认</div><div class="t-large">待整理 <span class="ct">${queue.length}</span></div></div><span class="ibtn glass">${I('graph')}</span></div>
+    <div class="stack">${queue.length ? queue.slice(0, 3).reverse().map((id, i, arr) => { const depth = arr.length - 1 - i, p = byId[id], t = topic(id === 'hlz16' ? 'factor' : 'rp'); return `
+      <div class="tcard ${depth === 1 ? 'back1' : depth === 2 ? 'back2' : ''} ${depth === 0 && v.fly ? v.fly : ''}">
+        ${depth === 0 && v.fly === 'goR' ? '<div class="stamp">已归档</div>' : ''}
+        <div style="display:flex;gap:14px">${cover(p, 84, { color: 1 })}<div style="min-width:0"><div class="t-cap c2">${p.type} · ${p.venue}</div><div class="serif b" style="font-size:19px;line-height:1.22;margin:4px 0">${p.title}</div><div class="t-foot c2">${p.authors.join('，')} · ${p.year}</div></div></div>
+        <div class="ai-card" style="margin-top:16px;border-radius:18px;padding:14px;background:var(--fill4)"><span class="badge-ai">${I('sparkles')} AI 速览</span><div class="t-sub" style="margin-top:6px;line-height:1.55">${p.tldr}</div></div>
+        <div style="margin-top:auto;border-radius:18px;padding:12px 14px;background:var(--tint-soft)"><div class="t-foot">${I('folder')} 建议归入 <b style="color:${t.color}">${t.name}</b> · ${id === 'lp16' ? 88 : id === 'mrt10' ? 92 : 81}%</div><div class="t-cap c2" style="margin-top:3px">右滑接受 · 左滑稍后 · 上滑立即阅读</div></div></div>`; }).join('') : `<div class="tcard" style="align-items:center;justify-content:center;text-align:center"><div style="font-size:54px;color:var(--green)">${I('checkf')}</div><div class="t-title3" style="margin-top:10px">收件箱清空</div><div class="t-sub c2" style="margin-top:6px">3 篇文献已归入主题，知识地图已更新</div><span class="btn" style="margin-top:16px" data-act="reset">再演示一次</span></div>`}</div>
+    ${queue.length ? `<div class="trow"><span class="rb glass" style="color:var(--orange)" data-act="swipe" data-v="goL">${I('clock')}</span><span class="rb glass" style="color:var(--tint)" data-act="go" data-v="reader">${I('book')}</span><span class="rb glass" style="color:var(--green)" data-act="swipe" data-v="goR">${I('check')}</span></div>` : ''}
+  </div>${phoneTabs(0)}</div>`;
+}
+function phoneTabs(on) {
+  return `<div class="ph-tabbar"><div class="tabs glass">${[['tray', '整理', 'atlas', 2], ['table', '比较', 'matrix'], ['books', '书库', 'reader']].map(([ic, n, g, b], i) => `<div class="tab ${i === on ? 'on' : ''}" data-act="go" data-v="${g}">${I(ic)}<span>${n}</span>${b ? `<span class="bdg">${b}</span>` : ''}</div>`).join('')}</div>
+    <div class="fab glass tinted" data-act="go" data-v="ask">${I('sparkles')}</div></div>`;
+}
+
+/* ───── 文献矩阵 ───── */
+const COLS = [['method', '方法'], ['data', '数据与样本'], ['finding', '核心结论']];
+function ipadMatrix(v) {
+  const t = v.topic || 'rp';
+  const rows = PAPERS.filter(p => p.topics.includes(t) || (t === 'rp' && p.id === 'lw04'));
+  const extra = { lp16: '模拟数据，无真实区间', mrt10: '1990s–2009 全球指数', lw04: '1983–2002 月度', bbp17: '2000s 日度', ff93: '1963–1991', gkx20: '1957–2016', hlz16: '1967–2012 文献', jt93: '1965–1989' };
+  return `<div class="v3">${sidePanel(v, 'matrix')}
+    <div class="mx-top"><div><div class="t-title2">文献矩阵 · <span style="color:${topic(t).color}">${topic(t).name}</span></div><div class="t-foot c2">AI 从每篇文献抽取同一组维度，便于横向比较；每格都带原文页码</div></div><span style="flex:1"></span>
+      <span class="btn" data-act="addcol">${I('plus')} 添加维度</span><span class="btn" data-act="toast" data-v="已导出 CSV / Markdown 表格">${I('share')} 导出</span></div>
+    <div class="mx-wrap scroll" data-keep="mx"><div class="mx"><table>
+      <colgroup><col style="width:220px">${COLS.map(() => '<col>').join('')}${v.extraCol ? '<col style="width:150px">' : ''}</colgroup>
+      <tr><th>文献</th>${COLS.map(([, n]) => `<th>${n}<span class="badge-ai">AI</span></th>`).join('')}${v.extraCol ? `<th class="fade-in">样本区间<span class="badge-ai">AI</span></th>` : ''}</tr>
+      ${rows.map((p, ri) => `<tr class="${v.hov === p.id ? 'hov' : ''}" data-act="hov" data-v="${p.id}"><td><div style="display:flex;gap:10px">${cover(p, 32)}<div><div class="b" style="font-size:13.5px">${p.short}</div><div class="t-cap c2 clamp2">${p.title}</div></div></div></td>
+        ${COLS.map(([k], ci) => `<td>${p[k]}<span class="src">p.${[4, 9, 18][ci] + ri * 3}</span></td>`).join('')}${v.extraCol ? `<td class="new" style="animation-delay:${ri * .18}s">${extra[p.id]}<span class="src">p.${5 + ri}</span></td>` : ''}</tr>`).join('')}
+    </table></div>
+    <div class="ai-card" style="margin-top:16px;background:var(--cell);border-radius:20px"><h4><span class="badge-ai">${I('sparkles')} 横向综述</span><span class="t-cap c2" style="font-weight:400">基于上表 ${rows.length} 篇，不引入外部观点</span></h4>
+      <div class="t-sub" style="line-height:1.65">三篇配置类文献都在回避“对协方差矩阵求逆”带来的不稳定：ERC 只用风险贡献约束 <span class="cite">MRT10</span>，HRP 用层次聚类绕开求逆 <span class="cite">LP16</span>，而 LW04 从估计端降低误差 <span class="cite">LW04</span>。两条路线可以组合：先收缩或清洗协方差，再做 ERC/HRP。</div></div></div></div>`;
+}
+function phoneMatrix(v) {
+  const rows = PAPERS.filter(p => p.topics.includes('rp') || p.id === 'lw04');
+  const k = v.dim;
+  return `<div class="ph"><div class="scroll" style="position:absolute;inset:0;padding:58px 0 110px" data-keep="pmx">
+    <div style="padding:0 20px"><div class="t-foot c2">风险平价与分散化 · ${rows.length} 篇</div><div class="t-large">比较</div></div>
+    <div style="padding:12px 16px"><div class="seg" style="width:100%">${COLS.map(([kk, n]) => `<span style="flex:1;justify-content:center" class="${k === kk ? 'on' : ''}" data-act="dim" data-v="${kk}">${n}</span>`).join('')}</div></div>
+    ${rows.map(p => `<div class="cmpcard fade-in"><div style="display:flex;gap:10px;align-items:center">${cover(p, 30)}<div class="b t-sub">${p.short}</div><span class="badge-ai" style="margin-left:auto">AI</span></div><div class="t-sub" style="margin-top:8px;line-height:1.55">${p[k]} <span class="ct t-cap">p.${p.pages % 17 + 3}</span></div></div>`).join('')}
+    <div class="cmpcard" style="background:var(--tint-soft)"><div class="t-foot b ct">${I('sparkles')} 一句话比较</div><div class="t-sub" style="margin-top:6px">${k === 'method' ? 'ERC 用风险贡献约束、HRP 用聚类绕开求逆、LW04 从估计端降误差。' : k === 'data' ? '仅 MRT10 用真实多资产数据；HRP 只有模拟证据，需自行回测。' : '共同结论：降低协方差估计误差的影响，比追求理论最优更能改善样本外表现。'}</div></div>
+  </div>${phoneTabs(1)}</div>`;
+}
+
+/* ───── 问书库 ───── */
+const ANSWER = [
+  ['影响很大，而且主要来自协方差矩阵的估计误差。资产数接近样本长度时，样本协方差会系统性地高估最大特征值、低估最小特征值', 'lw04', 4],
+  ['；对依赖求逆的优化（如均值方差）冲击最大，ERC 因只用到风险贡献而相对稳健', 'mrt10', 6],
+  ['。实证上，先用旋转不变估计清洗相关矩阵能显著降低样本外实现风险', 'bbp17', 37],
+  ['；如果不想估计逆矩阵，HRP 用层次聚类分配权重，样本外方差低于 CLA', 'lp16', 8],
+];
+const SRC = {
+  lw04: { p: 4, text: 'When the number of assets is large relative to the number of observations, the sample covariance matrix is estimated with a lot of error; <mark>its largest eigenvalues are biased upward and its smallest eigenvalues downward</mark>, exactly the directions an optimizer exploits.' },
+  mrt10: { p: 6, text: 'Because ERC portfolios only require the covariance matrix and not expected returns, and do not invert it, <mark>they are less sensitive to estimation error than mean-variance portfolios</mark>.' },
+  bbp17: { p: 37, text: 'Across our empirical tests, <mark>rotationally invariant estimators deliver the lowest out-of-sample realized risk</mark>, ahead of eigenvalue clipping and linear shrinkage.' },
+  lp16: { p: 8, text: 'HRP does not require the covariance matrix to be invertible; in Monte Carlo experiments <mark>its out-of-sample variance is lower than that of CLA</mark>.' },
+};
+function answerHTML(v) {
+  let out = '', budget = v.typing ? v.typed : 1e9;
+  ANSWER.forEach(([t, id], i) => {
+    if (budget <= 0) return; const s = t.slice(0, budget); budget -= t.length;
+    out += s + (budget >= 0 ? `<span class="cite ${v.cite === id ? 'on' : ''}" data-act="cite" data-v="${id}">${i + 1}</span>` : '');
+  });
+  return out + (v.typing ? '<span class="typing"></span>' : '。');
+}
+function ipadAsk(v) {
+  const s = SRC[v.cite], p = byId[v.cite];
+  return `<div class="v3"><div class="ask-wrap"><div class="chat scroll" data-keep="chat">
+    <div class="t-cap c2" style="text-align:center;margin-bottom:16px">范围：风险平价与分散化 + 随机矩阵 · 6 篇 · 只依据书库原文作答</div>
+    <div class="msg-u">协方差矩阵的估计误差，对风险平价组合有多大影响？有什么办法缓解？</div>
+    <div class="msg-a"><span class="badge-ai">${I('sparkles')} 回答 · 引用 4 篇</span><div style="margin-top:8px">${answerHTML(v)}</div>
+      ${v.typing ? '' : `<div style="display:flex;gap:8px;margin-top:14px"><span class="btn" data-act="savecard">${I('note')} 存为知识卡</span><span class="btn" data-act="go" data-v="matrix">${I('table')} 生成对比矩阵</span><span class="btn">${I('quote')} 复制（含引用）</span></div>`}</div>
+    <div class="t-foot c2 b" style="margin-top:26px">继续追问</div><div class="scope">${['HRP 与 ERC 在 A 股回测上有差异吗？', 'RIE 具体怎么实现？', '哪些文献反对这个结论？'].map(q => `<span class="chip">${q}</span>`).join('')}</div>
+  </div>
+  <div class="srcpane scroll"><div class="t-cap c2" style="letter-spacing:.06em">来源 ${Object.keys(SRC).indexOf(v.cite) + 1} · 第 ${s.p} 页</div>
+    <div style="display:flex;gap:12px;align-items:center;margin:10px 0 18px">${cover(p, 44, { color: 1 })}<div><div class="serif b" style="font-size:17px;line-height:1.25">${p.title}</div><div class="t-cap c2">${p.short} · ${p.venue}</div></div></div>
+    <div class="pg">${s.text}</div><div class="t-foot c3" style="margin-top:14px">— 示例原文段落（界面演示用改写）</div>
+    <div style="display:flex;gap:8px;margin-top:18px"><span class="btn fill" data-act="go" data-v="reader">${I('book')} 在原文中打开</span><span class="btn" data-act="toast" data-v="已加入摘录">${I('hl')} 摘录</span></div></div></div>
+  ${sidePanel(v, 'ask')}
+  <div class="composer glass" style="right:580px">${I('sparkles')}<span style="flex:1">问你的书库…</span><span class="chip">${I('layers')} 2 个主题</span><span class="ibtn sm tint">${I('mic')}</span><span class="ibtn sm" style="background:var(--tint);color:#fff">${I('arrowup')}</span></div></div>`;
+}
+function phoneAsk(v) {
+  const s = SRC[v.cite], p = byId[v.cite];
+  return `<div class="ph" style="background:var(--bg)">
+    <div style="position:absolute;top:54px;left:12px;right:12px;display:flex;justify-content:space-between;align-items:center;z-index:10"><span class="ibtn glass" data-act="go" data-v="atlas">${I('back')}</span><div class="glass" style="border-radius:22px;height:40px;display:flex;align-items:center;padding:0 14px;font-size:14px;font-weight:600">${I('layers')}&nbsp;问书库 · 6 篇</div><span class="ibtn glass">${I('more')}</span></div>
+    <div class="ph-chat scroll" data-keep="pchat"><div class="msg-u" style="max-width:86%">协方差估计误差对风险平价影响有多大？怎么缓解？</div>
+      <div class="msg-a" style="font-size:16px"><span class="badge-ai">${I('sparkles')} 引用 4 篇</span><div style="margin-top:6px">${answerHTML(v)}</div>
+      ${v.typing ? '' : `<div class="hscroll" style="gap:8px;margin-top:12px">${Object.keys(SRC).map((id, i) => `<span class="chip" data-act="citesheet" data-v="${id}"><span class="cite" style="margin:0">${i + 1}</span>${byId[id].short.split(' ')[0]} p.${SRC[id].p}</span>`).join('')}</div>
+      <div style="display:flex;gap:8px;margin-top:12px"><span class="btn" data-act="savecard">${I('note')} 存为知识卡</span><span class="btn" data-act="go" data-v="matrix">${I('table')} 对比</span></div>`}</div></div>
+    <div class="ph-composer glass">${I('sparkles')}<span style="flex:1">继续追问…</span><span class="ibtn sm tint">${I('mic')}</span><span class="ibtn sm" style="background:var(--tint);color:#fff">${I('arrowup')}</span></div>
+    ${v.sheet ? `<div style="position:absolute;inset:0;z-index:25;background:rgba(0,0,0,.2)" data-act="citesheet" data-v=""></div><div class="sheet glass"><div class="grab"></div>
+      <div style="display:flex;gap:12px;align-items:center">${cover(p, 40, { color: 1 })}<div style="min-width:0"><div class="serif b" style="font-size:16px;line-height:1.25">${p.title}</div><div class="t-cap c2">${p.short} · 第 ${s.p} 页</div></div></div>
+      <div class="serif" style="font-size:17px;line-height:1.65;margin-top:16px">${s.text.replace('<mark>', '<mark style="background:var(--hl-yellow);color:inherit">')}</div>
+      <div style="display:flex;gap:8px;margin-top:18px"><span class="btn fill" style="flex:1" data-act="go" data-v="reader">${I('book')} 打开原文第 ${s.p} 页</span><span class="btn">${I('hl')} 摘录</span></div></div>` : ''}
+  </div>`;
+}
+
+/* ───── 读写分屏：阅读时把段落拖进主题笔记 ───── */
+function ipadReader(v) {
+  const paras = READER.paras.filter(x => x.en);
+  return `<div class="v3"><div class="rw"><div class="rw-doc scroll" data-keep="rwd">
+      <div class="t-cap c2" style="font-family:var(--font);letter-spacing:.06em">${I('book')} Fama & French 1993 · AI 重排 · 第 3 页</div>
+      <h2 style="font-size:24px;margin:10px 0 16px">1. Introduction</h2>
+      ${paras.map((x, i) => `<p data-act="capture" data-v="${i}" style="${v.captured.includes(i) ? 'box-shadow:inset 3px 0 0 var(--tint);background:var(--tint-soft)' : ''}"><span class="grip">${I('hand')}</span>${x.en.join(' ')}</p>`).join('')}
+    </div>
+    <div class="rw-note scroll" data-keep="rwn"><div style="display:flex;align-items:center;gap:8px"><i class="dot" style="background:${topic('factor').color};width:10px;height:10px"></i><div class="t-head">因子定价理论 · 主题笔记</div></div>
+      <div class="t-foot c2" style="margin:4px 0 14px">拖入段落自动生成知识卡：原句 + AI 一句话解读 + 来源页码</div>
+      ${v.captured.slice().reverse().map((i, k) => `<div class="kcard ${k === 0 && v.justCap ? 'new' : ''}"><div class="serif" style="font-size:14px;color:var(--label2)">“${paras[i].en[0]}”</div><div style="margin-top:8px">${I('sparkles')} ${paras[i].zh.split('。')[0]}。</div><div class="from">${I('link')} FF93 · 第 ${3 + i} 页 · <span class="ct">#${['共同因子', '2×3 分组', 'SMB/HML', '时间序列回归', '风险解释'][i]}</span></div></div>`).join('')}
+      <div class="kcard"><b>概念：模拟组合（factor-mimicking portfolio）</b><div style="margin-top:6px" class="c2">用按特征分组的多空组合收益代理不可观测风险因子。</div><div class="from">${I('link')} 出现在 FF93、JT93、GKX20</div></div>
+      <div class="kcard"><b>问题：</b>A 股复现时小盘组受壳价值污染，如何处理？<div class="from">${I('clock')} 待办 · 来自 FF93 批注</div></div>
+    </div></div>
+    <div class="dock glass" style="left:calc(50% - 235px)"><span class="ibtn sm" data-act="go" data-v="atlas">${I('back')}</span><div class="seg"><span>原文</span><span class="on">重排</span><span>对照</span></div><span class="ibtn sm">${I('textsize')}</span><span class="ibtn sm tint">${I('sparkles')}</span></div></div>`;
+}
+function phoneReader(v) {
+  const paras = READER.paras.filter(x => x.en);
+  return `<div class="ph" style="background:var(--bg)"><div class="scroll" style="position:absolute;inset:0;padding:110px 22px 130px;font-family:var(--serif);font-size:18px;line-height:1.65" data-keep="prw">
+    <h2 style="font-size:23px;margin:0 0 12px">1. Introduction</h2>${paras.map((x, i) => `<p data-act="capture" data-v="${i}" style="margin:0 0 14px;border-radius:8px;padding:2px 6px;margin-left:-6px;${v.captured.includes(i) ? 'box-shadow:inset 3px 0 0 var(--tint);background:var(--tint-soft)' : ''}">${x.en.join(' ')}</p>`).join('')}</div>
+    <div style="position:absolute;top:54px;left:12px;right:12px;display:flex;justify-content:space-between;z-index:10"><span class="ibtn glass" data-act="go" data-v="atlas">${I('back')}</span><div class="glass" style="border-radius:22px;height:44px;display:flex;align-items:center;padding:0 14px;font-size:14px;font-weight:600">FF93 · p.3</div><span class="ibtn glass">${I('textsize')}</span></div>
+    <div class="ph-composer glass" style="justify-content:space-between;padding:0 8px"><span class="ibtn">${I('translate')}</span><span class="ibtn">${I('hl')}</span><span class="btn fill" style="height:40px" data-act="toast" data-v="轻点段落即可收进知识卡">${I('note')} 收进知识卡 · ${v.captured.length}</span><span class="ibtn tint" data-act="go" data-v="ask">${I('sparkles')}</span></div></div>`;
+}
+
+FL.mount({
+  title: 'V3 研究工作台', subtitle: 'Research Atlas · 知识库优先', accent: '#5e5ce6',
+  screens: [{ id: 'atlas', label: '知识地图 · 整理' }, { id: 'reader', label: '读写分屏' }, { id: 'matrix', label: '文献矩阵' }, { id: 'ask', label: '问书库' }],
+  state: { node: 'ff93', topic: null, inbox: false, filed: [], fly: null, extraCol: false, hov: null, dim: 'method', cite: 'lw04', typing: false, typed: 0, sheet: false, captured: [0], justCap: false },
+  render: { ipad: { atlas: ipadAtlas, matrix: ipadMatrix, ask: ipadAsk, reader: ipadReader }, iphone: { atlas: phoneAtlas, matrix: phoneMatrix, ask: phoneAsk, reader: phoneReader } },
+  onAction(act, el, v, api, dev) {
+    const d = el.dataset.v;
+    if (act === 'node') { v.node = d; v.inbox = false; }
+    else if (act === 'topic') { v.topic = v.topic === d ? null : d; }
+    else if (act === 'inbox') v.inbox = !v.inbox;
+    else if (act === 'file') { v.filed.push(d); api.render(); return api.toast(`${I('checkf')} 已归入「风险平价与分散化」，地图已更新`, dev); }
+    else if (act === 'swipe') { v.fly = d; api.render(); setTimeout(() => { const q = ['lp16', 'mrt10', 'hlz16'].find(id => !v.filed.includes(id)); v.filed.push(q); v.fly = null; api.render(); }, 450); return; }
+    else if (act === 'reset') v.filed = [];
+    else if (act === 'go') { v.sheet = false; if (d === 'ask' && !v.asked) { v.asked = true; v.typing = true; v.typed = 0; api.go(d); const total = ANSWER.reduce((a, x) => a + x[0].length, 0); clearInterval(window._t); window._t = setInterval(() => { v.typed += 3; if (v.typed >= total) { v.typing = false; clearInterval(window._t); } api.render(); }, 30); return; } return api.go(d); }
+    else if (act === 'addcol') { v.extraCol = true; api.render(); return api.toast(`${I('sparkles')} AI 正在为 4 篇文献抽取「样本区间」`); }
+    else if (act === 'hov') v.hov = d;
+    else if (act === 'dim') v.dim = d;
+    else if (act === 'cite') v.cite = d;
+    else if (act === 'citesheet') { v.sheet = !!d; if (d) v.cite = d; }
+    else if (act === 'savecard') return api.toast(`${I('note')} 已存为知识卡 → 风险平价与分散化`, dev);
+    else if (act === 'capture') { const i = +d; if (!v.captured.includes(i)) { v.captured.push(i); v.justCap = true; } api.render(); v.justCap = false; return api.toast(`${I('note')} 已生成知识卡（原句 + AI 解读 + 页码）`, dev); }
+    else if (act === 'toast') return api.toast(d, dev);
+    api.render();
+  },
+  concept: `<p><b>一句话：</b>文献不是终点，知识才是。把“书库”升级为“研究工作台”：整理靠 AI 建议 + 一键确认，理解靠跨文献的矩阵和问答，沉淀靠知识卡和知识地图。</p>
+  <ul><li><b>Liquid Glass 用在最合适的地方</b>：侧栏、检查器、底部 Dock 都是悬浮在知识地图和资料上的玻璃面板，内容透出来又不抢戏。</li>
+  <li><b>AI 从单篇走向跨篇</b>：现状三层 AI（编目/投研/翻译）都只作用于单篇。V3 新增矩阵抽取、跨文献问答（带页码引用）、主题综述。</li>
+  <li><b>iPad = 工作台</b>：地图、矩阵、问答、读写分屏，适合深度研究和台前调度（Stage Manager）多窗口。</li>
+  <li><b>iPhone = 收件箱 + 口袋助理</b>：碎片时间滑卡确认归档，随时问书库，看引用原文。</li>
+  <li>数据层需要新增：Highlight、KnowledgeCard、Relation（引用/同方法）、Collection；AI 结果按维度缓存，避免重复消耗 token。</li></ul>`,
+  notes: {
+    atlas: `<div class="kicker">iPad · 知识地图</div><ol>
+      <li><b>主题与文献构成一张图</b>：实线表示「属于主题」，虚线表示「引用关系」（AI 从参考文献中解析）。点节点，右侧玻璃检查器给出一句话速览、引用关系和你的知识卡。</li>
+      <li>点侧栏或地图上的主题，聚焦该主题，其余节点淡出。</li>
+      <li><b>待整理</b>：新导入的文献由 AI 文献管理员给出归档建议和置信度、理由，点「接受」就整理完成。现状编目后主题仍要手动补。</li>
+      <li>底部 Dock 切换关系类型：全部 / 引用 / 同方法 / 我的笔记。</li></ol>
+      <div class="kicker">iPhone · 滑卡整理</div><ol>
+      <li><b>收件箱卡片</b>：每张卡有 AI 速览和建议主题。<b>右滑接受、左滑稍后、上滑立即阅读</b>（这里点下方三个按钮演示）。</li>
+      <li>标签栏：整理 / 比较 / 书库，右侧 ✨ 是「问书库」的常驻入口。</li></ol>
+      <div class="hint">试试：点 Gu, Kelly 等节点 → 点「待整理」→ 接受建议；iPhone 连按 ✓ 清空收件箱。</div>`,
+    reader: `<ol><li><b>边读边建知识库</b>：左边阅读，右边是当前主题的笔记。<b>点（实际为拖拽）任一段落</b>，就生成一张知识卡：原句 + AI 一句话解读 + 来源页码 + 自动标签。</li>
+      <li>知识卡可以是摘录、概念或待办问题；概念卡会显示它出现在哪些文献里，自动和别的文献连起来。</li>
+      <li>iPad 上使用系统拖放（.draggable / .dropDestination），可以拖进另一个窗口（台前调度），也可以拖进 Notes。</li>
+      <li>iPhone 上轻点段落收进卡片，底部按钮显示已收集数量。</li></ol>
+      <div class="hint">试试：点左侧任意段落，看右侧弹入新卡片。</div>`,
+    matrix: `<ol><li><b>文献矩阵</b>：AI 按统一维度（方法 / 数据 / 结论）抽取每篇文献，每格都附原文页码。这是做文献综述最费时的一步。</li>
+      <li><b>添加维度</b>：输入任意问题（例如「样本区间」），AI 为整列补全，逐格出现。</li>
+      <li>表格下方有基于本表的<b>横向综述</b>，引用可点。</li>
+      <li>iPhone 屏幕放不下宽表，改为「按维度比较」：分段控件切换维度，每篇一张卡纵向排开，最后给一句话比较。</li></ol>
+      <div class="hint">试试：点「添加维度」；切换侧栏主题；iPhone 切换「数据与样本」。</div>`,
+    ask: `<ol><li><b>问书库（RAG）</b>：只依据你书库里的原文回答，每句话后面都有编号引用。<b>点引用编号</b>，右侧显示对应原文段落并高亮，可直接跳到 PDF 对应页。</li>
+      <li>可以限定提问范围（按主题或合集），也可以把回答存为知识卡、生成对比矩阵，或连同引用一起复制。</li>
+      <li>iPhone 上点底部的引用标签，弹出底部表单显示原文，表单内可直接「打开原文第 N 页」。</li>
+      <li>合规：回答注明「只依据书库原文」；没有依据时直接说找不到，不编造。</li></ol>
+      <div class="hint">试试：等回答流式输出完，点编号 2、3 切换来源；iPhone 点引用标签。</div>`,
+  },
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>学术骇客 V3 研究工作台 · 设计规格（M0）</title>
+<style>
+:root { --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif; --ink: #1d1d1f; --ink2: #6e6e73; --line: rgba(0,0,0,.1); --bg: #fbfbfd; --tint: #5e5ce6; }
+* { box-sizing: border-box; }
+body { margin: 0; font-family: var(--font); color: var(--ink); background: var(--bg); line-height: 1.6; -webkit-font-smoothing: antialiased; }
+.wrap { max-width: 1200px; margin: 0 auto; padding: 0 32px; }
+header { padding: 56px 0 34px; background: linear-gradient(180deg, #eeeefc, var(--bg)); border-bottom: 1px solid var(--line); }
+.k { font-size: 13px; font-weight: 600; letter-spacing: .08em; color: var(--tint); }
+h1 { font-size: 42px; line-height: 1.15; margin: 10px 0 12px; }
+header p { font-size: 18px; color: var(--ink2); max-width: 860px; margin: 0 0 22px; }
+.cta { display: inline-flex; align-items: center; gap: 8px; background: var(--tint); color: #fff; text-decoration: none; font-weight: 600; padding: 12px 22px; border-radius: 24px; font-size: 16px; }
+.kpis { display: flex; gap: 14px; margin-top: 22px; flex-wrap: wrap; }
+.kpi { background: #fff; border-radius: 18px; padding: 14px 18px; box-shadow: 0 0 0 1px var(--line); min-width: 170px; }
+.kpi b { display: block; font-size: 26px; }
+.kpi span { font-size: 13px; color: var(--ink2); }
+nav.toc { position: sticky; top: 0; z-index: 5; background: rgba(251,251,253,.85); backdrop-filter: blur(20px) saturate(180%); border-bottom: 1px solid var(--line); }
+nav.toc .wrap { display: flex; gap: 22px; height: 46px; align-items: center; font-size: 14px; overflow-x: auto; }
+nav.toc a { color: var(--ink2); text-decoration: none; white-space: nowrap; }
+section { padding: 46px 0 8px; }
+h2 { font-size: 28px; margin: 0 0 6px; }
+.lead { color: var(--ink2); margin: 0 0 20px; }
+table { width: 100%; border-collapse: collapse; font-size: 14px; background: #fff; border-radius: 16px; overflow: hidden; box-shadow: 0 0 0 1px var(--line); }
+th, td { text-align: left; padding: 11px 13px; vertical-align: top; border-bottom: 1px solid var(--line); }
+th { background: #f5f5f7; font-size: 12.5px; color: var(--ink2); }
+tr:last-child td { border-bottom: 0; }
+td a { color: var(--tint); text-decoration: none; white-space: nowrap; }
+code { font-family: "SF Mono", Menlo, monospace; font-size: 12px; background: rgba(0,0,0,.05); padding: 1px 6px; border-radius: 6px; }
+.grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+.shot { background: #fff; border-radius: 14px; box-shadow: 0 0 0 1px var(--line); overflow: hidden; cursor: zoom-in; }
+.shot img { width: 100%; display: block; aspect-ratio: 4/3; object-fit: contain; background: #f2f2f5; }
+.shot div { font-size: 12px; padding: 8px 10px; color: var(--ink2); word-break: break-all; }
+.filters { display: flex; gap: 8px; margin: 0 0 14px; flex-wrap: wrap; }
+.filters button { border: 0; background: rgba(120,120,128,.14); padding: 6px 14px; border-radius: 16px; font: inherit; font-size: 13px; cursor: pointer; }
+.filters button.on { background: var(--tint); color: #fff; }
+.how { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+.how div { background: #fff; border-radius: 18px; padding: 18px; box-shadow: 0 0 0 1px var(--line); font-size: 14.5px; }
+.how b { display: block; margin-bottom: 4px; font-size: 16px; }
+.ok { color: #248a3d; font-weight: 700; }
+#lb { position: fixed; inset: 0; background: rgba(0,0,0,.8); display: none; align-items: center; justify-content: center; z-index: 50; cursor: zoom-out; }
+#lb img { max-width: 94vw; max-height: 90vh; border-radius: 12px; }
+#lb span { position: absolute; bottom: 20px; color: #fff; font-size: 14px; }
+footer { padding: 40px 0 70px; color: var(--ink2); font-size: 13px; }
+@media (max-width: 900px) { .how { grid-template-columns: 1fr; } h1 { font-size: 32px; } }
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <div class="k">学术骇客 Scholar Hacker · V3 研究工作台 · 设计规格 M0 · 2026-12-12</div>
+  <h1>V3 研究工作台 · 可交互原型与设计基线</h1>
+  <p>这是 V3 方案的唯一设计依据。M0 在冻结的初版原型上，按推荐方案补齐了 34 个原型未定义的缺口（竖屏、空状态、加载、失败、无 API Key、离线、设置、导入、搜索、各类菜单与表单），并重新生成了逐像素基线。开发实现必须与本页的原型和基线一致。</p>
+  <a class="cta" href="v3-atlas.html">打开可交互原型 →</a>
+  <div class="kpis">
+    <div class="kpi"><b>34 / 34</b><span>原型缺口已补齐</span></div>
+    <div class="kpi"><b class="ok">50 / 50</b><span>交互自测通过</span></div>
+    <div class="kpi"><b>119</b><span>基线截图（1:1、无损）</span></div>
+    <div class="kpi"><b>5 × 3 × 6</b><span>屏 × 设备 × 状态，全部可切换</span></div>
+  </div>
+</div></header>
+<nav class="toc"><div class="wrap"><a href="#how">怎么看原型</a><a href="#dec">决策</a><a href="#gaps">缺口补法</a><a href="#gallery">基线截图</a><a href="#tests">自测</a><a href="#log">变更记录</a></div></nav>
+<main class="wrap">
+<section id="how"><h2>怎么看原型</h2><p class="lead">原型顶部有四组切换，右侧是每屏的交互说明（可用「说明」收起）。</p>
+  <div class="how">
+    <div><b>屏</b>知识地图 · 整理、读写分屏、文献矩阵、问书库、书库 · 搜索。</div>
+    <div><b>设备</b>iPad 横屏、iPad 竖屏、iPhone，或 iPad 与 iPhone 并排。</div>
+    <div><b>状态</b>正常、空书库、AI 生成中、失败、无 API Key、离线。</div>
+    <div><b>深色 / 玻璃</b>切换深色外观；关闭「玻璃」等同于系统「降低透明度」。</div>
+    <div><b>交互</b>原型里能点的都能点：节点、待整理、换主题、稍后、引用编号、追问、添加维度、单元格、段落收集、长按（右键）菜单等。</div>
+    <div><b>示例数据</b>8 篇量化金融经典论文；摘要与原文段落为界面演示用的概述性改写，不是原文。</div>
+  </div>
+</section>
+
+<section id="dec"><h2>决策（已按推荐方案采用）</h2>
+<table><tr><th style="width:70px">ID</th><th>问题</th><th>采用</th></tr>
+<tr><td>D-1</td><td>最低系统版本</td><td>保持 iOS / iPadOS 17；iOS 26 显示真 Liquid Glass，旧系统自动回退为材质模糊</td></tr>
+<tr><td>D-2</td><td>问书库的向量检索</td><td>本机 NLContextualEmbedding + SQLite FTS5 混合检索，离线、免费，数据不出设备；智谱 embedding-3 作为可选增强</td></tr>
+<tr><td>D-3</td><td>引用关系解析</td><td>导入编目后自动解析，只处理参考文献页</td></tr>
+<tr><td>D-4</td><td>旧「浏览 / 搜索」页</td><td>移除，由侧栏主题与搜索替代</td></tr>
+<tr><td>D-5</td><td>发布策略</td><td>TestFlight 先发 V3 独立构建，验收后替换</td></tr></table></section>
+
+<section id="gaps"><h2>缺口补法</h2><p class="lead">每一项都已写入原型；点「查看」直接打开对应的屏、设备和状态。</p>
+<table id="gapTable"><tr><th style="width:62px">ID</th><th style="width:22%">缺口</th><th>补法</th><th style="width:70px"></th></tr></table></section>
+
+<section id="gallery"><h2>基线截图</h2><p class="lead">1:1 原尺寸、无损 WebP。实现阶段的截图对比以这些图为准（布局允许 ±2pt）。点图放大。</p>
+<div class="filters" id="flt"></div><div class="grid" id="grid"></div></section>
+
+<section id="tests"><h2>自测</h2><p class="lead">原型交互自测脚本 <code>design/v3/tests/e2e-v3.cjs</code>：8 条基线交互不回归 + 39 条缺口交互 + 3 条反向检查（演示内容不得出现），共 50 条，全部通过。实现阶段逐条改写为 XCUITest。</p>
+<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(300px,1fr));font-size:14px" id="testList"></div></section>
+
+<section id="log"><h2>变更记录</h2>
+<table><tr><th style="width:110px">日期</th><th>变更</th></tr>
+<tr><td>2026-12-12</td><td>初版冻结基线：V3 原型 v1（SHA-256 <code>61eef3c5…17aa</code>），4 屏 × 2 设备。</td></tr>
+<tr><td>2026-12-12</td><td>M0：补齐 G-01…G-34；新增 iPad 竖屏与 6 种状态；基线扩为 119 张。与初版逐像素对比，差异只在：作者简称统一（G-34）、iPad 问书库「历史 / ＋」（G-28）、读写分屏右栏「⌄ / ＋」（G-14、G-16）、iPhone 整理卡建议条「›」（G-08）、iPhone 比较页头「⌄」（G-22）、iPhone 书库标签进入书库页（G-03）、移除演示专用内容。</td></tr></table></section>
+</main>
+<footer><div class="wrap">学术骇客 · V3 设计规格。原型用浏览器 backdrop-filter 模拟 Liquid Glass，真机效果以系统实现为准。</div></footer>
+<div id="lb"><img alt=""><span></span></div>
+<script>
+const GAPS = [
+  ['G-01', 'iPad 竖屏与台前调度', '竖屏侧栏收起为左上按钮、点开为浮层；地图检查器移到底部分两列；其余屏左缘让出 74pt。', 's=atlas&d=ipadp'],
+  ['G-02', 'iPad 分屏 1/3、1/2', 'compact 宽度一律使用 iPhone 布局。', 's=atlas&d=iphone'],
+  ['G-03', 'iPhone 书库标签', '大标题 + 搜索 + 主题筛选 + 文献列表；右上为导入、设置。', 's=library&d=iphone'],
+  ['G-04', 'iPhone 地图入口', '整理页右上按钮打开简化知识地图，点节点弹出底部表单（阅读 / 问它）。', 's=atlas&d=iphone'],
+  ['G-05', '设置入口', 'iPad 侧栏齿轮 → 居中表单；iPhone 书库页齿轮 → 底部表单。', 's=atlas&d=ipad'],
+  ['G-06', '导入菜单', '导入 PDF / 从链接导入，并说明「用学术骇客打开」。', 's=atlas&d=ipad'],
+  ['G-07', '搜索结果', '结果分文献 / 知识卡 / 原文段落三组，命中词高亮。', 's=library&d=ipad'],
+  ['G-08', '换主题', '主题列表 + 新建主题；选择后建议卡显示「手动选择」。', 's=atlas&d=ipad'],
+  ['G-09', '「稍后」', '移到「稍后再看」分组，不计入角标，可移回；iPhone 左滑盖橙色印章。', 's=atlas&d=both'],
+  ['G-10', '「问它」单篇范围', '范围说明与 chip 显示单篇文献。', 's=atlas&d=ipad'],
+  ['G-11', 'Dock 筛选', '引用 / 同方法（按方法标签连线）/ 我的笔记（显示卡片数）。', 's=atlas&d=ipad'],
+  ['G-12', '地图布局与聚合', '力导向、主题内聚、避开两侧面板；超过 12 篇折叠为「+n 篇」。', 's=atlas&d=ipad'],
+  ['G-13', '收集方式', 'iPad 拖放 + 长按菜单；iPhone 轻点收集，提示条可撤销。', 's=reader&d=both'],
+  ['G-14', '概念卡 / 问题卡', '右栏「＋」新建；点卡片打开编辑表单（类型、内容、主题、关联文献、删除）。', 's=reader&d=ipad'],
+  ['G-15', 'PDF 原文收集', '选中文字后编辑菜单含「收进知识卡」。', 's=reader&d=ipad'],
+  ['G-16', '切换主题笔记', '点右栏标题打开主题菜单。', 's=reader&d=ipad'],
+  ['G-17', 'iPhone 高亮', '高亮模式：轻点段落标黄，不生成知识卡。', 's=reader&d=iphone'],
+  ['G-18', '矩阵页码去向', '单元格菜单「在原文中查看」进入读写分屏。', 's=matrix&d=ipad'],
+  ['G-19', '添加维度', '输入框 + 常用维度 + 说明；未输入时不可添加。', 's=matrix&d=ipad'],
+  ['G-20', '导出', 'Markdown 表格 / CSV / 分享。', 's=matrix&d=ipad'],
+  ['G-21', '单元格修改', '可编辑，标「已改」，重新抽取不覆盖。', 's=matrix&d=ipad'],
+  ['G-22', 'iPhone 比较换主题', '点页头主题名打开菜单。', 's=matrix&d=iphone'],
+  ['G-23', '追问', '点击直接发送，回答带引用。', 's=ask&d=ipad'],
+  ['G-24', '范围选择', '全部书库 / 选择主题 / 单篇文献。', 's=ask&d=ipad'],
+  ['G-25', '生成对比矩阵', '按回答涉及的维度新增列并跳到矩阵。', 's=ask&d=ipad'],
+  ['G-26', 'iPhone「更多」', '新对话 / 历史对话 / 调整范围 / 复制全部。', 's=ask&d=iphone'],
+  ['G-27', '无依据、失败、无 Key', '明确说明并给出出路（扩大范围、导入、重试、去设置）。', 's=ask&d=ipad&st=nokey'],
+  ['G-28', '问答历史', 'iPad 对话栏右上「历史」「＋」。', 's=ask&d=ipad'],
+  ['G-29', 'token 用量', '设置内按 5 类能力显示本月用量。', 's=atlas&d=ipad'],
+  ['G-30', 'AI 生成中 / 失败', '骨架闪烁；失败可重试；无 Key 引导去设置。', 's=atlas&d=ipad&st=loading'],
+  ['G-31', '英文文案', '中文为准，英文经 String Catalog 翻译后另行确认。', ''],
+  ['G-32', '空书库', '每屏都有空态与导入入口。', 's=atlas&d=both&st=empty'],
+  ['G-33', '删除文献', '知识卡保留并标「原文已删除」，关系与矩阵行移除，可撤销。', ''],
+  ['G-34', '作者简称', '统一为「第一作者 等 年份」。', 's=atlas&d=ipad'],
+];
+const t = document.getElementById('gapTable');
+GAPS.forEach(([id, n, how, q]) => t.insertAdjacentHTML('beforeend', `<tr><td>${id}</td><td>${n}</td><td>${how}</td><td>${q ? `<a href="v3-atlas.html?${q}">查看 →</a>` : ''}</td></tr>`));
+const SHOTS = ["ask-ipad-dark", "ask-ipad-light", "ask-ipadp-dark", "ask-ipadp-light", "ask-iphone-dark", "ask-iphone-light", "atlas-ipad-dark", "atlas-ipad-light", "atlas-ipadp-dark", "atlas-ipadp-light", "atlas-iphone-dark", "atlas-iphone-light", "library-ipad-dark", "library-ipad-light", "library-ipadp-dark", "library-ipadp-light", "library-iphone-dark", "library-iphone-light", "matrix-ipad-dark", "matrix-ipad-light", "matrix-ipadp-dark", "matrix-ipadp-light", "matrix-iphone-dark", "matrix-iphone-light", "reader-ipad-dark", "reader-ipad-light", "reader-ipadp-dark", "reader-ipadp-light", "reader-iphone-dark", "reader-iphone-light", "state-empty-ask-ipad", "state-empty-ask-iphone", "state-empty-atlas-ipad", "state-empty-atlas-iphone", "state-empty-library-ipad", "state-empty-library-iphone", "state-empty-matrix-ipad", "state-empty-matrix-iphone", "state-empty-reader-ipad", "state-empty-reader-iphone", "state-error-ask-ipad", "state-error-ask-iphone", "state-error-atlas-ipad", "state-error-atlas-iphone", "state-error-library-ipad", "state-error-library-iphone", "state-error-matrix-ipad", "state-error-matrix-iphone", "state-error-reader-ipad", "state-error-reader-iphone", "state-loading-ask-ipad", "state-loading-ask-iphone", "state-loading-atlas-ipad", "state-loading-atlas-iphone", "state-loading-library-ipad", "state-loading-library-iphone", "state-loading-matrix-ipad", "state-loading-matrix-iphone", "state-loading-reader-ipad", "state-loading-reader-iphone", "state-nokey-ask-ipad", "state-nokey-ask-iphone", "state-nokey-atlas-ipad", "state-nokey-atlas-iphone", "state-nokey-library-ipad", "state-nokey-library-iphone", "state-nokey-matrix-ipad", "state-nokey-matrix-iphone", "state-nokey-reader-ipad", "state-nokey-reader-iphone", "state-offline-ask-ipad", "state-offline-ask-iphone", "state-offline-atlas-ipad", "state-offline-atlas-iphone", "state-offline-library-ipad", "state-offline-library-iphone", "state-offline-matrix-ipad", "state-offline-matrix-iphone", "state-offline-reader-ipad", "state-offline-reader-iphone", "ix-ask-ipad-cite3", "ix-ask-ipad-follow-rie", "ix-ask-ipad-history", "ix-ask-ipad-no-evidence", "ix-ask-ipad-scope", "ix-ask-iphone-more", "ix-ask-iphone-sheet", "ix-atlas-ipad-change-topic", "ix-atlas-ipad-import", "ix-atlas-ipad-inbox", "ix-atlas-ipad-later", "ix-atlas-ipad-linkimport", "ix-atlas-ipad-node-gkx20", "ix-atlas-ipad-rel-cite", "ix-atlas-ipad-rel-method", "ix-atlas-ipad-rel-notes", "ix-atlas-ipad-search", "ix-atlas-ipad-settings", "ix-atlas-ipad-topic-focus", "ix-atlas-ipadp-sidebar", "ix-atlas-iphone-change-topic", "ix-atlas-iphone-done", "ix-atlas-iphone-map", "ix-atlas-iphone-swipe-left", "ix-library-iphone-search", "ix-library-iphone-topic", "ix-matrix-ipad-adddim", "ix-matrix-ipad-cell", "ix-matrix-ipad-export", "ix-matrix-ipad-newcol", "ix-matrix-iphone-topic", "ix-reader-ipad-captured", "ix-reader-ipad-card-editor", "ix-reader-ipad-dual", "ix-reader-ipad-noteadd", "ix-reader-ipad-orig-select", "ix-reader-ipad-switch-topic", "ix-reader-iphone-captured", "ix-reader-iphone-highlight"];
+const groups = [['all', '全部'], ['normal', '正常（屏 × 设备 × 深浅）'], ['state', '状态'], ['ix', '交互']];
+const kindOf = n => n.startsWith('state-') ? 'state' : n.startsWith('ix-') ? 'ix' : 'normal';
+let cur = 'all';
+function draw() {
+  document.getElementById('flt').innerHTML = groups.map(([k, n]) => `<button class="${k === cur ? 'on' : ''}" data-k="${k}">${n} · ${k === 'all' ? SHOTS.length : SHOTS.filter(s => kindOf(s) === k).length}</button>`).join('');
+  document.getElementById('grid').innerHTML = SHOTS.filter(s => cur === 'all' || kindOf(s) === cur).map(s => `<div class="shot" data-s="${s}"><img loading="lazy" src="baseline/m0/${s}.webp" alt="${s}"><div>${s}</div></div>`).join('');
+}
+document.getElementById('flt').onclick = e => { const b = e.target.closest('button'); if (b) { cur = b.dataset.k; draw(); } };
+document.getElementById('grid').onclick = e => { const c = e.target.closest('.shot'); if (!c) return; const lb = document.getElementById('lb'); lb.querySelector('img').src = `baseline/m0/${c.dataset.s}.webp`; lb.querySelector('span').textContent = c.dataset.s; lb.style.display = 'flex'; };
+document.getElementById('lb').onclick = () => { document.getElementById('lb').style.display = 'none'; };
+draw();
+const TESTS = ["B1 点文献节点切换检查器", "B2 主题聚焦", "B3 待整理接受", "B4 iPhone 右滑归档", "B5 读写分屏收集段落", "B6 问书库引用切换来源", "B7 iPhone 引用表单", "B8 iPhone 比较切换维度", "G-01 iPad 竖屏侧栏浮层", "G-03 iPhone 书库列表", "G-03 iPhone 书库按主题筛选", "G-04 iPhone 简化地图", "G-05/G-29 设置与 AI 用量", "G-06 导入菜单", "G-06 从链接导入表单", "G-07 iPad 搜索结果", "G-07 iPhone 搜索结果", "G-08 换主题后接受", "G-09 稍后不计入角标", "G-09 iPhone 左滑稍后", "G-10 问它限定单篇", "G-11 同方法连线", "G-11 我的笔记", "G-13 长按收进知识卡", "G-13 iPhone 收集可撤销", "G-14 新建概念卡", "G-14 编辑并删除卡片", "G-15 原文选句收进知识卡", "G-16 切换主题笔记", "G-17 iPhone 高亮模式", "G-18/G-21 单元格编辑", "G-19 添加维度", "G-20 导出菜单", "G-22 iPhone 比较换主题", "G-23 追问直接发送", "G-24 范围选择器", "G-25 生成对比矩阵", "G-26 iPhone 更多菜单", "G-27 没有依据的回答", "G-28 历史对话", "G-32 空书库 · 地图", "G-32 空书库 · iPhone 书库", "G-30 生成中 · 待整理", "G-30 失败 · 矩阵新列", "G-27 无 API Key · 问书库", "T-X8 离线横幅", "G-34 作者简称统一", "不得出现「再演示一次」", "不得出现「示例原文段落」说明", "读写分屏不得出现侧栏"];
+document.getElementById('testList').innerHTML = TESTS.map(x => `<div><span class="ok">✓</span> ${x}</div>`).join('');
+</script>
+</body>
+</html>

@@ -1,0 +1,12 @@
+{
+  "name": "fintech-library-v3-design-tests",
+  "private": true,
+  "description": "V3 研究工作台原型的交互自测与基线截图生成",
+  "scripts": {
+    "e2e": "node e2e-v3.cjs http://127.0.0.1:8806/v3-atlas.html",
+    "baseline": "node baseline-v3.cjs http://127.0.0.1:8806/v3-atlas.html ../baseline-new"
+  },
+  "devDependencies": {
+    "playwright-core": "1.61.1"
+  }
+}

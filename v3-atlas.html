@@ -1,0 +1,679 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>V3 研究工作台</title>
+<link rel="stylesheet" href="shared.css">
+<style>
+/* ───────── V3 研究工作台（M0：补齐原型缺口）─────────
+   基线 v1 的界面与交互保持不变；本次只补「原型未定义」的状态与入口，缺口编号见 TODO-V3.md 第 9 节 */
+.screen { --tint: #5e5ce6; --tint-soft: rgba(94,92,230,.13); --canvas: #f4f5fa; --dotc: rgba(60,60,90,.13); }
+.screen.dark { --tint: #7d7aff; --tint-soft: rgba(125,122,255,.2); --canvas: #0d0d12; --dotc: rgba(200,200,255,.09); }
+.v3 { position: absolute; inset: 0; background: var(--canvas); }
+.canvas { position: absolute; inset: 0; background-image: radial-gradient(var(--dotc) 1.2px, transparent 1.2px); background-size: 22px 22px; overflow: hidden; }
+.edge { stroke: var(--label3); stroke-width: 1.4; fill: none; }
+.edge.cite { stroke-dasharray: 4 4; }
+.edge.method { stroke: var(--green); stroke-dasharray: 1 5; stroke-linecap: round; stroke-width: 2.4; }
+.edge.on { stroke: var(--tint); stroke-width: 2.4; }
+.edge.faint { opacity: .18; }
+.elabel { font-size: 11px; font-weight: 600; fill: var(--green); }
+.tnode { position: absolute; transform: translate(-50%, -50%); border-radius: 999px; padding: 12px 20px; font-weight: 700; font-size: 16px; color: #fff; white-space: nowrap; box-shadow: 0 8px 24px rgba(0,0,0,.18); display: flex; align-items: center; gap: 8px; }
+.tnode small { font-weight: 600; opacity: .8; font-size: 12px; }
+.pnode { position: absolute; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 5px; transition: transform .2s; padding: 4px; }
+.pnode .lbl { font-size: 11.5px; font-weight: 600; background: var(--cell); padding: 2px 7px; border-radius: 6px; white-space: nowrap; box-shadow: 0 1px 3px rgba(0,0,0,.1); }
+.pnode.on { transform: translate(-50%, -50%) scale(1.12); }
+.pnode.on .lbl { background: var(--tint); color: #fff; }
+.pnode.dim { opacity: .35; }
+.pnode .nb { position: absolute; top: -4px; right: -6px; min-width: 18px; height: 18px; border-radius: 9px; background: var(--tint); color: #fff; font-size: 11px; font-weight: 700; display: grid; place-items: center; padding: 0 5px; }
+.panel { position: absolute; border-radius: 26px; z-index: 10; }
+.fl-side { left: 14px; top: 46px; bottom: 96px; width: 280px; padding: 16px 12px; display: flex; flex-direction: column; z-index: 14; }
+.fl-side .it { display: flex; align-items: center; gap: 10px; height: 38px; padding: 0 10px; border-radius: 12px; font-size: 15px; }
+.fl-side .it.on { background: var(--tint-soft); color: var(--tint); font-weight: 600; }
+.fl-side .it .n { margin-left: auto; font-size: 13px; color: var(--label2); }
+.fl-insp { right: 14px; top: 46px; width: 360px; padding: 18px; max-height: 860px; overflow: auto; scrollbar-width: none; }
+.portrait .fl-insp { top: auto; bottom: 96px; left: 14px; right: 14px; width: auto; max-height: 410px; }
+.portrait .fl-insp.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 22px; }
+.sidetoggle { position: absolute; left: 14px; top: 46px; z-index: 13; }
+.dock { position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%); height: 56px; border-radius: 28px; display: flex; align-items: center; gap: 6px; padding: 0 8px; z-index: 12; }
+.dock .seg { height: 40px; border-radius: 20px; }
+.dock .seg span { border-radius: 18px; padding: 0 16px; font-size: 14px; }
+.sugg { border-radius: 16px; padding: 12px; background: var(--tint-soft); margin-top: 10px; }
+.rel { display: flex; gap: 10px; align-items: center; padding: 7px 0; font-size: 14px; }
+.later { margin-top: 14px; border-top: .5px solid var(--sep); padding-top: 10px; }
+.mx-wrap { position: absolute; inset: 0; padding: 104px 28px 96px 308px; }
+.portrait .mx-wrap { padding-left: 24px; padding-right: 24px; padding-top: 112px; }
+.mx { border-radius: 20px; background: var(--cell); box-shadow: 0 1px 3px rgba(0,0,0,.06); overflow: hidden; }
+.mx table { border-collapse: collapse; width: 100%; font-size: 13.5px; line-height: 1.45; table-layout: fixed; }
+.mx th { text-align: left; font-size: 12px; color: var(--label2); font-weight: 600; padding: 12px 14px; background: var(--fill4); border-bottom: .5px solid var(--sep); position: relative; }
+.mx th .badge-ai { margin-left: 4px; }
+.mx td { padding: 12px 14px; vertical-align: top; border-bottom: .5px solid var(--sep); }
+.mx td + td, .mx th + th { border-left: .5px solid var(--sep); }
+.mx td .src { color: var(--tint); font-size: 11px; font-weight: 600; margin-left: 4px; }
+.mx tr.hov td { background: var(--tint-soft); }
+.mx td.new { animation: cellIn .5s ease both; }
+.mx td.cell:hover { box-shadow: inset 0 0 0 1.5px var(--tint-soft); }
+.mx .edited { font-size: 10px; font-weight: 700; color: var(--orange); margin-left: 4px; }
+@keyframes cellIn { from { background: var(--tint-soft); opacity: 0; } }
+.mx-top { z-index: 5; position: absolute; top: 46px; left: 308px; right: 28px; height: 50px; display: flex; align-items: center; gap: 10px; }
+.portrait .mx-top { left: 74px; right: 24px; }
+.ask-wrap { position: absolute; inset: 0; display: grid; grid-template-columns: 1fr 520px; }
+.portrait .ask-wrap { grid-template-columns: 1fr 420px; }
+.chat { position: relative; padding: 96px 60px 130px 308px; }
+.portrait .chat { padding-left: 74px; padding-right: 28px; }
+.msg-u { align-self: flex-end; max-width: 72%; background: var(--tint); color: #fff; padding: 12px 16px; border-radius: 20px 20px 6px 20px; font-size: 16px; margin-left: auto; width: fit-content; }
+.msg-a { font-size: 16px; line-height: 1.7; margin: 20px 0 26px; }
+.cite { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; border-radius: 6px; background: var(--tint-soft); color: var(--tint); font-size: 12px; font-weight: 700; padding: 0 5px; margin: 0 2px; vertical-align: 2px; }
+.cite.on { background: var(--tint); color: #fff; }
+.srcpane { position: relative; border-left: .5px solid var(--sep); background: var(--bg); padding: 96px 34px 40px; }
+.srcpane .pg { font-family: var(--serif); font-size: 16px; line-height: 1.7; }
+.srcpane mark { background: var(--hl-yellow); color: inherit; border-radius: 3px; padding: 1px 0; }
+.composer { position: absolute; left: 308px; right: 60px; bottom: 30px; height: 56px; border-radius: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 18px; z-index: 12; font-size: 16px; color: var(--label2); }
+.portrait .composer { left: 74px; }
+.chat-tools { position: absolute; top: 46px; z-index: 12; display: flex; gap: 8px; }
+.scope { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+.rw { position: absolute; inset: 0; display: grid; grid-template-columns: 1fr 470px; }
+.portrait .rw { grid-template-columns: 1fr 400px; }
+.rw-doc { position: relative; padding: 100px 60px 100px; background: var(--bg); font-family: var(--serif); font-size: 18px; line-height: 1.7; }
+.portrait .rw-doc { padding-left: 44px; padding-right: 36px; }
+.rw-doc p { position: relative; margin: 0 0 16px; padding: 4px 8px; margin-left: -8px; border-radius: 8px; }
+.rw-doc p:hover { background: var(--fill4); }
+.rw-doc p .grip { position: absolute; left: -26px; top: 6px; color: var(--label3); font-size: 16px; }
+.rw-doc p .zh { display: block; font-family: var(--font); font-size: 15.5px; line-height: 1.7; color: var(--label2); margin-top: 6px; padding-left: 10px; border-left: 2.5px solid var(--tint-soft); }
+.rw-note { position: relative; border-left: .5px solid var(--sep); background: var(--bg2); padding: 96px 24px 40px; }
+.kcard { border-radius: 16px; background: var(--cell); padding: 14px 16px; margin-bottom: 10px; box-shadow: 0 1px 2px rgba(0,0,0,.05); font-size: 14.5px; line-height: 1.55; }
+.kcard .from { font-size: 11.5px; color: var(--label2); margin-top: 8px; display: flex; gap: 6px; align-items: center; }
+.kcard.new { animation: dropIn .5s cubic-bezier(.2,.9,.3,1.3); box-shadow: 0 0 0 2px var(--tint); }
+@keyframes dropIn { from { transform: translateX(-120px) scale(.9); opacity: 0; } }
+.pdfpage { background: #fff; color: #222; box-shadow: 0 0 0 .5px rgba(0,0,0,.15), 0 6px 24px rgba(0,0,0,.1); padding: 48px 52px; font-family: "Times New Roman", var(--serif); font-size: 13.5px; line-height: 1.55; text-align: justify; position: relative; }
+.dark .pdfpage { filter: invert(.9) hue-rotate(180deg); }
+.pdfpage .ps.sel { background: rgba(10,132,255,.28); }
+.editmenu2 { position: absolute; z-index: 30; display: flex; border-radius: 12px; padding: 4px; font-size: 14px; white-space: nowrap; }
+.editmenu2 span { padding: 8px 12px; border-radius: 9px; display: inline-flex; gap: 5px; align-items: center; }
+.editmenu2 span + span { border-left: .5px solid var(--sep); border-radius: 0; }
+.ph { position: absolute; inset: 0; background: var(--canvas); }
+.ph-tabbar { position: absolute; left: 16px; right: 16px; bottom: 26px; display: flex; gap: 10px; z-index: 20; }
+.ph-tabbar .tabs { flex: 1; height: 62px; border-radius: 31px; display: flex; align-items: center; padding: 0 6px; }
+.ph-tabbar .tab { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 10px; font-weight: 600; height: 52px; justify-content: center; border-radius: 26px; position: relative; }
+.ph-tabbar .tab .ico { font-size: 23px; }
+.ph-tabbar .tab.on { color: var(--tint); background: var(--fill3); }
+.ph-tabbar .tab .bdg { position: absolute; top: 4px; right: 18px; background: var(--red); color: #fff; font-size: 10px; min-width: 17px; height: 17px; border-radius: 9px; display: grid; place-items: center; }
+.ph-tabbar .fab { width: 62px; height: 62px; border-radius: 31px; display: grid; place-items: center; font-size: 24px; flex: none; }
+.stack { position: relative; height: 520px; margin: 8px 18px 0; }
+.tcard { position: absolute; inset: 0; border-radius: 30px; background: var(--cell); box-shadow: 0 14px 40px rgba(0,0,0,.12); padding: 20px; display: flex; flex-direction: column; transition: transform .45s cubic-bezier(.2,.9,.3,1), opacity .45s; }
+.tcard.back1 { transform: translateY(16px) scale(.95); opacity: .7; }
+.tcard.back2 { transform: translateY(30px) scale(.9); opacity: .4; }
+.tcard.goR { transform: translateX(460px) rotate(14deg); opacity: 0; }
+.tcard.goL { transform: translateX(-460px) rotate(-14deg); opacity: 0; }
+.stamp { position: absolute; top: 26px; right: 22px; border: 3px solid var(--green); color: var(--green); font-weight: 800; padding: 4px 10px; border-radius: 10px; transform: rotate(10deg); font-size: 18px; }
+.stamp.later { border-color: var(--orange); color: var(--orange); transform: rotate(-10deg); left: 22px; right: auto; }
+.trow { display: flex; justify-content: center; gap: 22px; margin-top: 22px; }
+.trow .rb { width: 64px; height: 64px; border-radius: 32px; display: grid; place-items: center; font-size: 26px; }
+.cmpcard { border-radius: 20px; background: var(--cell); padding: 14px 16px; margin: 0 16px 10px; }
+.ph-chat { position: absolute; inset: 0; padding: 104px 18px 120px; }
+.ph-composer { position: absolute; left: 12px; right: 12px; bottom: 26px; height: 54px; border-radius: 27px; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 16px; z-index: 20; font-size: 16px; color: var(--label2); }
+.sheet { position: absolute; left: 6px; right: 6px; bottom: 6px; border-radius: 38px 38px 50px 50px; z-index: 30; padding: 10px 22px 24px; }
+.sheet .grab { width: 38px; height: 5px; border-radius: 3px; background: var(--label3); margin: 0 auto 10px; }
+/* 弹出层（M0 新增：菜单、选择器、表单） */
+.backdrop { position: absolute; inset: 0; z-index: 40; }
+.backdrop.dimmed { background: rgba(0,0,0,.22); }
+.pop { position: absolute; z-index: 41; border-radius: 18px; padding: 6px 0; font-size: 15px; color: var(--label); min-width: 240px; }
+.pop .mi { display: flex; align-items: center; gap: 12px; padding: 11px 16px; }
+.pop .mi:hover { background: var(--fill4); }
+.pop .mi .ico { font-size: 18px; color: var(--label2); }
+.pop .mi.on .ck { color: var(--tint); margin-left: auto; }
+.pop .mi.danger { color: var(--red); } .pop .mi.danger .ico { color: var(--red); }
+.pop .sepl { height: .5px; background: var(--sep); margin: 4px 0; }
+.pop .hd { font-size: 12px; color: var(--label2); padding: 8px 16px 4px; font-weight: 600; }
+.pop .ft { font-size: 12px; color: var(--label2); padding: 8px 16px 6px; line-height: 1.45; }
+.formsheet { position: absolute; z-index: 41; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 560px; max-height: 820px; border-radius: 30px; background: var(--grouped); box-shadow: 0 30px 80px rgba(0,0,0,.3); display: flex; flex-direction: column; overflow: hidden; color: var(--label); }
+.formsheet.phone { left: 0; right: 0; bottom: 0; top: 60px; transform: none; width: auto; max-height: none; border-radius: 38px 38px 50px 50px; }
+.fs-head { display: flex; align-items: center; justify-content: space-between; padding: 18px 20px 8px; }
+.fs-body { flex: 1; overflow: auto; padding: 4px 20px 24px; scrollbar-width: none; }
+.grp { background: var(--cell); border-radius: 14px; margin-top: 6px; overflow: hidden; }
+.grp .r { display: flex; align-items: center; gap: 10px; padding: 12px 14px; font-size: 15.5px; }
+.grp .r + .r { border-top: .5px solid var(--sep); }
+.grp .r .v { margin-left: auto; color: var(--label2); font-size: 15px; }
+.grp-h { font-size: 13px; color: var(--label2); margin: 18px 4px 2px; }
+.bar { height: 8px; border-radius: 4px; background: var(--fill3); overflow: hidden; flex: 1; }
+.bar i { display: block; height: 100%; background: var(--tint); border-radius: 4px; }
+.field { height: 44px; border-radius: 12px; background: var(--fill3); display: flex; align-items: center; padding: 0 12px; font-size: 16px; }
+.field .ph2 { color: var(--label3); }
+.field .caret { width: 2px; height: 20px; background: var(--tint); animation: blink 1s steps(1) infinite; margin-left: 1px; }
+.textarea { min-height: 110px; border-radius: 12px; background: var(--fill3); padding: 12px; font-size: 15.5px; line-height: 1.55; }
+/* 状态（M0 新增） */
+.banner { position: absolute; top: 46px; left: 50%; transform: translateX(-50%); z-index: 30; height: 40px; border-radius: 20px; display: flex; align-items: center; gap: 8px; padding: 0 16px; font-size: 14px; font-weight: 500; white-space: nowrap; }
+[data-screen=iphone] .banner { top: auto; bottom: 98px; font-size: 12.5px; padding: 0 12px; }
+.sk { border-radius: 6px; background: linear-gradient(90deg, var(--fill3) 25%, var(--fill4) 50%, var(--fill3) 75%); background-size: 200% 100%; animation: shimmer 1.4s linear infinite; height: 12px; margin: 7px 0; }
+@keyframes shimmer { to { background-position: -200% 0; } }
+.empty { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 460px; text-align: center; border-radius: 28px; background: var(--cell); padding: 34px 30px; box-shadow: 0 10px 40px rgba(0,0,0,.08); color: var(--label); }
+.empty .big { font-size: 46px; color: var(--tint); }
+.err { color: var(--red); }
+.searchpane { position: absolute; z-index: 13; top: 46px; bottom: 96px; left: 308px; right: 14px; border-radius: 26px; background: var(--cell); box-shadow: 0 20px 60px rgba(0,0,0,.16); padding: 20px 24px; overflow: auto; scrollbar-width: none; }
+.portrait .searchpane { left: 14px; top: 100px; }
+.sres { display: flex; gap: 12px; padding: 10px 6px; border-radius: 12px; align-items: flex-start; }
+.sres:hover { background: var(--fill4); }
+.sres mark { background: var(--hl-yellow); color: inherit; border-radius: 3px; }
+.lib-row { display: flex; gap: 12px; padding: 10px 20px; position: relative; }
+.lib-row + .lib-row::before { content: ""; position: absolute; top: 0; left: 72px; right: 0; height: .5px; background: var(--sep); }
+</style>
+</head>
+<body>
+<script>window.V3_HIDE_VERSIONS = true; window.V3_HOME_LABEL = '规格说明';</script>
+<script src="shared.js"></script>
+<script>
+const { icon: I, cover, PAPERS, TOPICS, READER, byId, topic } = FL;
+
+/* ───────── 数据与规则 ───────── */
+// G-34：节点简称统一为「第一作者姓 等 年份」，单作者为「作者 年份」
+const firstAuthor = p => p.short.replace(/ \d{4}$/, '').split(/,| &/)[0].trim();
+const abbr = p => p.authors.length > 1 ? `${firstAuthor(p)} 等 ${p.year}` : `${firstAuthor(p)} ${p.year}`;
+// 横屏坐标；竖屏与 iPhone 由横屏按比例换算（G-01 / G-04）
+const TPOS = { factor: [540, 290], mimic: [430, 640], rmt: [840, 630], rp: [880, 340], ml: [640, 870] };
+const PPOS = { ff93: [420, 450], gkx20: [630, 480], hlz16: [480, 140], jt93: [390, 810], lw04: [740, 480], bbp17: [920, 800], mrt10: [910, 150], lp16: [740, 230] };
+const mapPos = (pos, dev) => dev === 'ipadp' ? [Math.round(40 + (pos[0] - 300) * 952 / 700), Math.round(80 + (pos[1] - 100) * .92)]
+  : dev === 'iphone' ? [Math.round(24 + (pos[0] - 300) * 354 / 700), Math.round(150 + (pos[1] - 100) * .7)] : pos;
+const CITES = [['gkx20', 'ff93'], ['hlz16', 'ff93'], ['lp16', 'lw04'], ['bbp17', 'lw04'], ['lp16', 'mrt10']];
+// G-11：「同方法」来自编目时抽取的方法标签
+const METHODS = { ff93: ['组合排序'], jt93: ['组合排序'], gkx20: ['机器学习'], hlz16: ['多重检验'], lw04: ['收缩估计'], bbp17: ['收缩估计'], mrt10: ['风险预算'], lp16: ['风险预算'] };
+const CARDS = { ff93: 3, lw04: 4, bbp17: 2, jt93: 2, gkx20: 1 };
+const rel = id => ({ cites: CITES.filter(c => c[0] === id).map(c => c[1]), citedBy: CITES.filter(c => c[1] === id).map(c => c[0]) });
+const SUGG = { mrt10: ['rp', 92, '研究对象为风险贡献与分散化配置；与 HRP 强相关'], lp16: ['rp', 88, '研究对象为风险贡献与分散化配置；与 LW04 协方差估计强相关'], hlz16: ['factor', 81, '讨论因子显著性检验门槛；与 FF93 强相关'] };
+const isPad = dev => dev !== 'iphone';
+
+/* ───────── 状态（G-27 / G-30 / G-32 / T-X8） ───────── */
+let STATE = new URLSearchParams(location.search).get('st') || 'normal';
+const offlineBanner = () => STATE === 'offline' ? `<div class="banner glass">${I('moon')} 离线 · 已缓存的内容可以正常查看，AI 功能暂不可用</div>` : '';
+const libEmpty = () => STATE === 'empty';
+const aiState = () => ['loading', 'error', 'nokey'].includes(STATE) ? STATE : null;
+const failLine = (what) => `<div class="t-foot err" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">${I('x')} ${what}失败：网络连接超时 <span class="ct b" style="margin-left:6px" data-act="toast" data-v="正在重试…">重试</span></div>`;
+const keyLine = (what) => `<div class="t-foot c2" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">${I('sparkles')} 需要先设置 API Key 才能${what} <span class="ct b" style="margin-left:6px" data-act="ov" data-v="settings">去设置</span></div>`;
+const shimmer = (n = 3) => Array.from({ length: n }, (_, i) => `<div class="sk" style="width:${[92, 78, 60, 85][i % 4]}%"></div>`).join('');
+
+/* ───────── iPad 侧栏 ───────── */
+function inboxQueue(v) { return ['mrt10', 'lp16'].filter(id => !v.filed.includes(id) && !v.later.includes(id)); }
+function sidePanel(v, on, dev) {
+  const P = dev === 'ipadp';
+  if (P && !v.sideOpen) return `<span class="ibtn glass sidetoggle" data-act="side">${I('sidebar')}</span>`;
+  const empty = libEmpty(), pending = empty ? 0 : inboxQueue(v).length;
+  return `${P ? '<div class="backdrop dimmed" style="z-index:13" data-act="side"></div>' : ''}<aside class="panel glass fl-side">
+    <div style="display:flex;align-items:center;gap:10px;padding:0 6px 12px"><div style="width:34px;height:34px;border-radius:10px;background:linear-gradient(135deg,#5e5ce6,#30b0c7);color:#fff;display:grid;place-items:center;font-weight:800">学</div><div style="flex:1"><div class="b t-sub">研究工作台</div><div class="t-cap c2">${empty ? '0 篇 · 0 个主题 · 0 张知识卡' : '8 篇 · 5 个主题 · 41 张知识卡'}</div></div>${P ? `<span class="ibtn sm" data-act="side">${I('sidebar')}</span>` : ''}</div>
+    <div class="search" style="margin:0 4px 10px;font-size:15px" data-act="search">${I('search')} ${v.search ? '<span style="color:var(--label)">协方差</span><i style="width:2px;height:18px;background:var(--tint);display:inline-block"></i>' : '搜索文献、概念、摘录'}</div>
+    ${[['atlas', 'graph', '知识地图'], ['matrix', 'table', '文献矩阵'], ['ask', 'bubble', '问书库'], ['reader', 'split', '读写分屏']].map(([k, ic, n]) => `<div class="it ${on === k && !v.search ? 'on' : ''}" data-act="go" data-v="${k}">${I(ic)} ${n}</div>`).join('')}
+    <div class="it ${v.inbox && on === 'atlas' && !v.search ? 'on' : ''}" data-act="inbox" style="margin-top:4px">${I('tray')} 待整理 ${pending ? `<span class="n" style="background:var(--red);color:#fff;border-radius:9px;padding:0 7px">${pending}</span>` : ''}</div>
+    <div class="t-foot c2 b" style="padding:16px 10px 6px">研究主题</div>
+    ${empty ? '<div class="t-foot c3" style="padding:0 10px">还没有研究主题。导入文献后，AI 会建议归入哪个主题。</div>' : TOPICS.map(t => `<div class="it ${v.topic === t.id ? 'on' : ''}" data-act="topic" data-v="${t.id}"><i class="dot" style="background:${t.color};width:10px;height:10px"></i><span class="ellip">${t.name}</span><span class="n">${PAPERS.filter(p => p.topics.includes(t.id)).length}</span></div>`).join('')}
+    <div style="margin-top:auto;display:flex;gap:8px;padding:0 6px"><span class="btn" style="flex:1" data-act="ov" data-v="import">${I('plus')} 导入</span><span class="ibtn sm" style="background:var(--fill3)" data-act="ov" data-v="settings">${I('gear')}</span></div></aside>`;
+}
+
+/* ───────── 搜索结果（G-07） ───────── */
+function searchResults() {
+  const docs = ['lw04', 'bbp17'];
+  return `<div class="t-foot b c2" style="margin:14px 0 4px">文献 · ${docs.length}</div>
+    ${docs.map(id => `<div class="sres" data-act="openreader" data-v="${id}">${cover(byId[id], 34)}<div style="min-width:0"><div class="serif b" style="font-size:15px">${byId[id].title.replace(/(Covariance)/, '<mark>$1</mark>')}</div><div class="t-cap c2">${abbr(byId[id])} · ${byId[id].venue}</div></div></div>`).join('')}
+    <div class="t-foot b c2" style="margin:14px 0 4px">知识卡 · 1</div>
+    <div class="sres"><span class="ct" style="font-size:20px">${I('note')}</span><div><div class="t-sub">我们的 300 只股票 × 250 日样本正好落在样本<mark>协方差</mark>误差很大的区间</div><div class="t-cap c2">摘录 · LW04 第 4 页 · 随机矩阵与协方差清洗</div></div></div>
+    <div class="t-foot b c2" style="margin:14px 0 4px">原文段落 · 2</div>
+    <div class="sres" data-act="openreader" data-v="lw04"><span class="ct" style="font-size:20px">${I('quote')}</span><div><div class="serif t-sub">…the sample <mark>covariance</mark> matrix is estimated with a lot of error…</div><div class="t-cap c2">LW04 第 4 页</div></div></div>
+    <div class="sres" data-act="openreader" data-v="bbp17"><span class="ct" style="font-size:20px">${I('quote')}</span><div><div class="serif t-sub">…cleaning large correlation and <mark>covariance</mark> matrices…</div><div class="t-cap c2">BBP17 第 2 页</div></div></div>`;
+}
+function searchPane(v, dev) {
+  if (!v.search || !isPad(dev)) return '';
+  return `<div class="searchpane fade-in"><div style="display:flex;align-items:center;justify-content:space-between"><div class="t-title3">“协方差” 的搜索结果</div><span class="ibtn sm" style="background:var(--fill3)" data-act="search">${I('x')}</span></div>${searchResults()}</div>`;
+}
+
+/* ───────── 知识地图 ───────── */
+function graph(v, dev) {
+  const P = id => mapPos(PPOS[id], dev), T = id => mapPos(TPOS[id], dev);
+  const isOn = (a, b) => a === v.node || b === v.node;
+  const r = v.rel;
+  const topicEdges = PAPERS.flatMap(p => p.topics.map(t => `<line class="edge ${p.id === v.node ? 'on' : ''} ${r === 'cite' || r === 'method' ? 'faint' : ''}" x1="${P(p.id)[0]}" y1="${P(p.id)[1]}" x2="${T(t)[0]}" y2="${T(t)[1]}"/>`)).join('');
+  const citeEdges = r === 'method' ? '' : CITES.map(([a, b]) => `<path class="edge cite ${isOn(a, b) ? 'on' : ''}" d="M${P(a)[0]} ${P(a)[1]} Q ${(P(a)[0] + P(b)[0]) / 2} ${(P(a)[1] + P(b)[1]) / 2 - 60} ${P(b)[0]} ${P(b)[1]}"/>`).join('');
+  let methodEdges = '';
+  if (r === 'method') {
+    const ids = Object.keys(METHODS);
+    ids.forEach((a, i) => ids.slice(i + 1).forEach(b => { const m = METHODS[a].find(x => METHODS[b].includes(x)); if (m) { const [x1, y1] = P(a), [x2, y2] = P(b); methodEdges += `<line class="edge method" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/><text class="elabel" x="${(x1 + x2) / 2 + 6}" y="${(y1 + y2) / 2 - 6}">${m}</text>`; } }));
+  }
+  const focus = v.topic ? PAPERS.filter(p => p.topics.includes(v.topic)).map(p => p.id) : null;
+  const small = dev === 'iphone';
+  const dimNode = p => (focus && !focus.includes(p.id)) || (r === 'cite' && !CITES.some(c => c.includes(p.id))) || (r === 'notes' && !CARDS[p.id]);
+  const W = dev === 'ipadp' ? 1032 : dev === 'iphone' ? 402 : 1376, H = dev === 'ipadp' ? 1376 : dev === 'iphone' ? 874 : 1032;
+  return `<svg width="${W}" height="${H}" style="position:absolute;inset:0">${topicEdges}${citeEdges}${methodEdges}</svg>
+    ${TOPICS.map(t => `<div class="tnode" data-act="topic" data-v="${t.id}" style="left:${T(t.id)[0]}px;top:${T(t.id)[1]}px;background:${t.color};${v.topic && v.topic !== t.id ? 'opacity:.35;' : ''}${small ? 'padding:6px 11px;font-size:11.5px;' : ''}">${t.name}<small>${PAPERS.filter(p => p.topics.includes(t.id)).length}</small></div>`).join('')}
+    ${PAPERS.map(p => `<div class="pnode ${p.id === v.node ? 'on' : ''} ${dimNode(p) ? 'dim' : ''}" data-act="node" data-v="${p.id}" style="left:${P(p.id)[0]}px;top:${P(p.id)[1]}px">${cover(p, small ? 24 : 38)}${r === 'notes' && CARDS[p.id] ? `<span class="nb">${CARDS[p.id]}</span>` : ''}<span class="lbl" style="${small ? 'font-size:9.5px;padding:1px 5px' : ''}">${abbr(p)}</span></div>`).join('')}`;
+}
+function inspector(v, dev) {
+  const sel = byId[v.node], r = rel(v.node), P = dev === 'ipadp';
+  const head = `<div><div style="display:flex;gap:14px">${cover(sel, 70, { color: 1 })}<div style="min-width:0"><div class="t-cap c2">${sel.venue} · ${sel.year}</div><div class="serif b" style="font-size:18px;line-height:1.22;margin:3px 0">${sel.title}</div></div></div>
+    <div class="ai-card" style="margin-top:14px;border-radius:16px;padding:12px;background:var(--fill4)"><span class="badge-ai">${I('sparkles')} 一句话</span><div class="t-sub" style="margin-top:6px;line-height:1.55">${sel.tldr}</div></div></div>`;
+  const body = `<div><div class="t-foot b c2" style="margin:14px 0 4px">关系</div>
+    ${r.cites.map(id => `<div class="rel" data-act="node" data-v="${id}">${I('arrowup')} 引用 <b>${byId[id].short}</b></div>`).join('')}
+    ${r.citedBy.map(id => `<div class="rel" data-act="node" data-v="${id}"><span style="transform:rotate(180deg);display:inline-flex">${I('arrowup')}</span> 被 <b>${byId[id].short}</b> 引用</div>`).join('')}
+    ${sel.topics.map(t => `<div class="rel"><i class="dot" style="background:${topic(t).color}"></i> 属于主题 <b>${topic(t).name}</b></div>`).join('')}
+    <div class="t-foot b c2" style="margin:12px 0 6px">我的知识卡 · ${sel.notes}</div>
+    ${sel.id === 'ff93' ? `<div class="kcard" style="background:var(--fill4)">SMB/HML 是“模拟组合”，用可交易多空组合代理不可观测风险。<div class="from">${I('link')} 第 9 页 · 关联 HLZ16</div></div>` : `<div class="t-sub c2">还没有知识卡。在读写分屏里把段落拖到右侧即可创建。</div>`}
+    <div style="display:flex;gap:8px;margin-top:14px"><span class="btn fill" style="flex:1" data-act="openreader" data-v="${sel.id}">${I('book')} 阅读</span><span class="btn" data-act="askdoc" data-v="${sel.id}">${I('bubble')} 问它</span></div></div>`;
+  return `<aside class="panel glass fl-insp fade-in ${P ? 'grid2' : ''}">${head}${body}</aside>`;
+}
+function inboxPanel(v, dev) {
+  const items = inboxQueue(v), later = ['mrt10', 'lp16'].filter(id => v.later.includes(id) && !v.filed.includes(id)), ai = aiState();
+  const btn = (act, label, id, extra = '') => `<span class="btn ${extra}" style="height:32px;font-size:14px" data-act="${act}" data-v="${act === 'ov' ? 'topic' : id}" ${act === 'ov' ? `data-doc="${id}"` : ''}>${label}</span>`;
+  const card = id => { const [t, c, why] = SUGG[id]; const tt = topic(v.chosen[id] || t); return `<div class="sugg"><div style="display:flex;gap:10px">${cover(byId[id], 40)}<div style="min-width:0"><div class="serif b" style="font-size:14.5px;line-height:1.25">${byId[id].title}</div><div class="t-cap c2" style="margin-top:3px">${byId[id].short}</div></div></div>
+      ${ai === 'loading' ? `<div style="margin-top:10px"><div class="t-foot c2">${I('sparkles')} AI 文献管理员正在编目…</div>${shimmer(2)}</div>`
+      : ai ? `<div style="margin-top:10px">${ai === 'error' ? failLine('编目') : keyLine('生成归档建议')}</div><div style="display:flex;gap:8px;margin-top:8px">${btn('ov', '手动选主题…', id)}${btn('later', '稍后', id)}</div>`
+      : `<div class="t-foot" style="margin:10px 0 8px">${I('sparkles')} 建议归入 <b style="color:${tt.color}">${tt.name}</b> · ${v.chosen[id] ? '手动选择' : '置信度 ' + c + '%'}<br><span class="c2">${v.chosen[id] ? '你选择了其他主题，接受后按你的选择归档' : '理由：' + why}</span></div>
+      <div style="display:flex;gap:8px">${btn('file', `${I('check')} 接受`, id, 'fill')}${btn('ov', '换主题…', id)}${btn('later', '稍后', id)}</div>`}</div>`; };
+  return `<aside class="panel glass fl-insp fade-in"><div style="display:flex;justify-content:space-between;align-items:center"><div class="t-head">待整理 · ${items.length}</div><span class="ibtn sm" style="background:var(--fill3)" data-act="inbox">${I('x')}</span></div>
+    <div class="t-foot c2" style="margin:4px 0 8px">新导入的文献已由 AI 文献管理员编目，确认归档位置即可。</div>
+    ${items.length ? items.map(card).join('') : `<div class="t-sub c2" style="padding:30px 0;text-align:center">${I('checkf')} 全部整理完毕</div>`}
+    ${later.length ? `<div class="later"><div class="t-foot b c2">稍后再看 · ${later.length}</div>${later.map(id => `<div class="rel">${cover(byId[id], 24)}<span class="ellip" style="flex:1">${byId[id].short}</span><span class="ct t-foot b" data-act="unlater" data-v="${id}">移回</span></div>`).join('')}<div class="t-cap c3">「稍后」的文献不计入待整理数量，可随时移回。</div></div>` : ''}</aside>`;
+}
+function atlasEmpty() {
+  return `<div class="empty"><div class="big">${I('graph')}</div><div class="t-title3" style="margin-top:8px">从第一篇文献开始</div><div class="t-sub c2" style="margin:8px 0 18px">导入 PDF 或粘贴链接后，AI 文献管理员会自动编目，并建议放进哪个研究主题。主题和文献会在这里连成知识地图。</div>
+    <div style="display:flex;gap:10px;justify-content:center"><span class="btn fill" data-act="toast" data-v="打开「文件」选择 PDF">${I('doc')} 导入 PDF</span><span class="btn" data-act="ov" data-v="linkimport">${I('link')} 从链接导入</span></div></div>`;
+}
+function ipadAtlas(v, api, dev) {
+  const P = dev === 'ipadp';
+  if (libEmpty()) return `<div class="v3 ${P ? 'portrait' : ''}"><div class="canvas">${atlasEmpty()}</div>${sidePanel(v, 'atlas', dev)}${overlays(v, dev)}${offlineBanner()}</div>`;
+  const insp = v.inbox ? inboxPanel(v, dev) : inspector(v, dev);
+  return `<div class="v3 ${P ? 'portrait' : ''}"><div class="canvas">${graph(v, dev)}</div>${insp}
+    <div class="dock glass"><span class="ibtn sm" data-act="search">${I('search')}</span><div class="seg">${[['all', '全部关系'], ['cite', '引用'], ['method', '同方法'], ['notes', '我的笔记']].map(([k, n]) => `<span class="${v.rel === k ? 'on' : ''}" data-act="rel" data-v="${k}">${n}</span>`).join('')}</div><span class="ibtn sm" data-act="toast" data-v="缩放：双指捏合；双击节点聚焦">${I('plus')}</span></div>
+    ${sidePanel(v, 'atlas', dev)}${searchPane(v, dev)}${overlays(v, dev)}${offlineBanner()}</div>`;
+}
+
+/* ───────── iPhone 整理（卡堆）＋ 简化地图（G-04） ───────── */
+const PH_QUEUE = ['lp16', 'mrt10', 'hlz16'];
+function phoneAtlas(v, api, dev) {
+  if (v.phMap) return phoneMap(v, dev);
+  const queue = PH_QUEUE.filter(id => !v.filed.includes(id) && !v.later.includes(id));
+  const ai = aiState(), emptyLib = libEmpty(), done = !queue.length;
+  const filedN = PH_QUEUE.filter(id => v.filed.includes(id)).length, laterN = PH_QUEUE.filter(id => v.later.includes(id)).length;
+  return `<div class="ph"><div style="position:absolute;inset:0;padding:58px 0 110px">
+    <div style="display:flex;justify-content:space-between;align-items:flex-end;padding:0 20px"><div><div class="t-foot c2">AI 已编目 · 待你确认</div><div class="t-large">待整理 ${emptyLib ? '' : `<span class="ct">${queue.length}</span>`}</div></div><span class="ibtn glass" data-act="phmap">${I('graph')}</span></div>
+    <div class="stack">${emptyLib ? `<div class="tcard" style="align-items:center;justify-content:center;text-align:center"><div style="font-size:54px;color:var(--tint)">${I('tray')}</div><div class="t-title3" style="margin-top:10px">还没有文献</div><div class="t-sub c2" style="margin:6px 0 16px">导入 PDF 或粘贴链接，AI 会自动编目并建议主题。</div><span class="btn fill" data-act="ov" data-v="import">${I('plus')} 导入文献</span></div>`
+      : !done ? queue.slice(0, 3).reverse().map((id, i, arr) => { const depth = arr.length - 1 - i, p = byId[id], [tid, conf] = SUGG[id], t = topic(v.chosen[id] || tid); return `
+      <div class="tcard ${depth === 1 ? 'back1' : depth === 2 ? 'back2' : ''} ${depth === 0 && v.fly ? v.fly : ''}">
+        ${depth === 0 && v.fly === 'goR' ? '<div class="stamp">已归档</div>' : ''}${depth === 0 && v.fly === 'goL' ? '<div class="stamp later">稍后</div>' : ''}
+        <div style="display:flex;gap:14px">${cover(p, 84, { color: 1 })}<div style="min-width:0"><div class="t-cap c2">${p.type} · ${p.venue}</div><div class="serif b" style="font-size:19px;line-height:1.22;margin:4px 0">${p.title}</div><div class="t-foot c2">${p.authors.join('，')} · ${p.year}</div></div></div>
+        <div class="ai-card" style="margin-top:16px;border-radius:18px;padding:14px;background:var(--fill4)"><span class="badge-ai">${I('sparkles')} AI 速览</span>${ai === 'loading' ? shimmer(3) : ai === 'error' ? `<div style="margin-top:8px">${failLine('编目')}</div>` : ai === 'nokey' ? `<div style="margin-top:8px">${keyLine('生成速览')}</div>` : `<div class="t-sub" style="margin-top:6px;line-height:1.55">${p.tldr}</div>`}</div>
+        <div style="margin-top:auto;border-radius:18px;padding:12px 14px;background:var(--tint-soft)" data-act="ov" data-v="topic" data-doc="${id}">${ai ? `<div class="t-foot">${I('folder')} 选择主题 <span class="c2">›</span></div>` : `<div class="t-foot">${I('folder')} 建议归入 <b style="color:${t.color}">${t.name}</b> · ${v.chosen[id] ? '手动选择' : conf + '%'} <span class="c2">›</span></div>`}<div class="t-cap c2" style="margin-top:3px">右滑接受 · 左滑稍后 · 上滑立即阅读</div></div></div>`; }).join('')
+      : `<div class="tcard" style="align-items:center;justify-content:center;text-align:center"><div style="font-size:54px;color:var(--green)">${I('checkf')}</div><div class="t-title3" style="margin-top:10px">收件箱清空</div><div class="t-sub c2" style="margin-top:6px">${filedN} 篇文献已归入主题，知识地图已更新</div>${laterN ? `<div class="t-foot c2" style="margin-top:14px">稍后再看 ${laterN} 篇 · <span class="ct b" data-act="unlaterall">全部移回</span></div>` : ''}</div>`}</div>
+    ${!done && !emptyLib ? `<div class="trow"><span class="rb glass" style="color:var(--orange)" data-act="swipe" data-v="goL">${I('clock')}</span><span class="rb glass" style="color:var(--tint)" data-act="openreader" data-v="${queue[0]}">${I('book')}</span><span class="rb glass" style="color:var(--green)" data-act="swipe" data-v="goR">${I('check')}</span></div>` : ''}
+  </div>${phoneTabs(0, v)}${overlays(v, dev)}${offlineBanner()}</div>`;
+}
+function phoneMap(v, dev) {
+  const sel = byId[v.node];
+  return `<div class="ph"><div class="canvas">${graph(v, dev)}</div>
+    <div style="position:absolute;top:54px;left:12px;right:12px;display:flex;justify-content:space-between;align-items:center;z-index:10"><span class="ibtn glass" data-act="phmap">${I('back')}</span><div class="glass" style="border-radius:22px;height:40px;display:flex;align-items:center;padding:0 16px;font-size:15px;font-weight:600">知识地图</div><span class="ibtn glass" data-act="toast" data-v="双指捏合缩放，拖动平移">${I('plus')}</span></div>
+    <div class="sheet glass" style="height:300px;padding-top:10px"><div class="grab"></div>
+      <div style="display:flex;gap:12px">${cover(sel, 52, { color: 1 })}<div style="min-width:0"><div class="t-cap c2">${sel.venue} · ${sel.year}</div><div class="serif b" style="font-size:16.5px;line-height:1.22;margin-top:2px">${sel.title}</div></div></div>
+      <div class="t-sub" style="margin-top:12px;line-height:1.5"><span class="badge-ai">${I('sparkles')} 一句话</span> ${sel.tldr}</div>
+      <div style="display:flex;gap:8px;margin-top:14px"><span class="btn fill" style="flex:1" data-act="openreader" data-v="${sel.id}">${I('book')} 阅读</span><span class="btn" data-act="askdoc" data-v="${sel.id}">${I('bubble')} 问它</span></div></div></div>`;
+}
+function phoneTabs(on, v) {
+  const n = libEmpty() ? 0 : PH_QUEUE.filter(id => !v.filed.includes(id) && !v.later.includes(id)).length;
+  return `<div class="ph-tabbar"><div class="tabs glass">${[['tray', '整理', 'atlas', n], ['table', '比较', 'matrix'], ['books', '书库', 'library']].map(([ic, nm, g, b], i) => `<div class="tab ${i === on ? 'on' : ''}" data-act="go" data-v="${g}">${I(ic)}<span>${nm}</span>${b ? `<span class="bdg">${b}</span>` : ''}</div>`).join('')}</div>
+    <div class="fab glass tinted" data-act="go" data-v="ask">${I('sparkles')}</div></div>`;
+}
+
+/* ───────── iPhone 书库（G-03，含设置 G-05、导入 G-06、搜索 G-07） ───────── */
+function phoneLibrary(v, api, dev) {
+  const list = v.libTopic ? PAPERS.filter(p => p.topics.includes(v.libTopic)) : PAPERS;
+  return `<div class="ph" style="background:var(--bg)"><div class="scroll" style="position:absolute;inset:0;padding:58px 0 110px" data-keep="plib">
+    <div style="display:flex;justify-content:flex-end;gap:10px;padding:0 16px"><span class="ibtn glass" data-act="ov" data-v="import">${I('plus')}</span><span class="ibtn glass" data-act="ov" data-v="settings">${I('gear')}</span></div>
+    <div class="t-large" style="padding:0 20px 8px">书库</div>
+    <div style="padding:0 16px 10px"><div class="search" data-act="search">${I('search')} ${v.search ? '<span style="color:var(--label)">协方差</span><span style="margin-left:auto">取消</span>' : '搜索文献、概念、摘录'}</div></div>
+    ${v.search ? `<div style="padding:0 16px">${searchResults()}</div>` : libEmpty() ? `<div style="text-align:center;padding:80px 30px"><div style="font-size:48px;color:var(--tint)">${I('books')}</div><div class="t-title3" style="margin-top:10px">书库是空的</div><div class="t-sub c2" style="margin:6px 0 16px">点右上角 ＋ 导入 PDF 或粘贴链接</div></div>` : `
+    <div class="hscroll" style="gap:8px;padding:0 16px 12px"><span class="chip ${!v.libTopic ? 'on' : ''}" data-act="libtopic" data-v="">全部 · 8</span>${TOPICS.map(t => `<span class="chip ${v.libTopic === t.id ? 'on' : ''}" data-act="libtopic" data-v="${t.id}"><i class="dot" style="background:${t.color}"></i>${t.name}</span>`).join('')}</div>
+    ${list.map(p => `<div class="lib-row" data-act="openreader" data-v="${p.id}">${cover(p, 40)}<div style="flex:1;min-width:0"><div class="serif b clamp2" style="font-size:16px;line-height:1.25">${p.title}</div><div class="t-foot c2 ellip" style="margin-top:2px">${abbr(p)} · ${p.venue}</div><div class="t-cap c2" style="display:flex;gap:6px;align-items:center;margin-top:5px">${p.topics.map(t => `<i class="dot" style="background:${topic(t).color}"></i>`).join('')}${CARDS[p.id] ? `${I('note')} ${CARDS[p.id]} 张知识卡` : ''}</div></div></div>`).join('')}`}
+  </div>${phoneTabs(2, v)}${overlays(v, dev)}${offlineBanner()}</div>`;
+}
+function ipadLibrary(v, api, dev) { v.search = true; return ipadAtlas(v, api, dev); }
+
+/* ───────── 文献矩阵 ───────── */
+const COLS = [['method', '方法'], ['data', '数据与样本'], ['finding', '核心结论']];
+const EXTRA = {
+  '样本区间': { lp16: '模拟数据，无真实区间', mrt10: '1990s–2009 全球指数', lw04: '1983–2002 月度', bbp17: '2000s 日度', ff93: '1963–1991', gkx20: '1957–2016', hlz16: '1967–2012 文献', jt93: '1965–1989' },
+  '缓解方法': { lp16: '层次聚类，避免对协方差矩阵求逆', mrt10: '只用风险贡献约束，不依赖预期收益', lw04: '向常相关目标做最优收缩', bbp17: '旋转不变估计（RIE）清洗特征值' },
+};
+function matrixRows(v) { const t = v.topic || 'rp'; return PAPERS.filter(p => p.topics.includes(t) || (t === 'rp' && p.id === 'lw04')); }
+function cellValue(id, col) { const p = byId[id]; return COLS.find(c => c[0] === col) ? p[col] : (EXTRA[col] || {})[id] || '原文未提及'; }
+function ipadMatrix(v, api, dev) {
+  const P = dev === 'ipadp', t = v.topic || 'rp', rows = matrixRows(v), ai = aiState();
+  if (libEmpty()) return `<div class="v3 ${P ? 'portrait' : ''}"><div class="empty"><div class="big">${I('table')}</div><div class="t-title3" style="margin-top:8px">这个主题还没有文献</div><div class="t-sub c2" style="margin:8px 0 18px">文献归入主题后，AI 会按统一维度抽取，方便横向比较。</div><span class="btn fill" data-act="go" data-v="atlas">${I('tray')} 去整理</span></div>${sidePanel(v, 'matrix', dev)}${overlays(v, dev)}${offlineBanner()}</div>`;
+  const cell = (p, k, ci, ri, isNew) => {
+    const key = p.id + ':' + k, edited = v.edited.includes(key);
+    if (isNew && ai === 'loading') return `<td class="cell">${shimmer(2)}</td>`;
+    if (isNew && ai === 'error') return `<td class="cell"><span class="err t-foot">抽取失败</span> <span class="ct t-foot b" data-act="toast" data-v="正在重新抽取…">重试</span></td>`;
+    return `<td class="cell ${isNew ? 'new' : ''}" style="${isNew ? `animation-delay:${ri * .18}s` : ''}" data-act="ov" data-v="cell" data-key="${key}">${cellValue(p.id, k)}<span class="src">p.${[4, 9, 18, 5, 6][ci % 5] + ri * 3}</span>${edited ? '<span class="edited">已改</span>' : ''}</td>`;
+  };
+  return `<div class="v3 ${P ? 'portrait' : ''}">
+    <div class="mx-top"><div><div class="t-title2">文献矩阵 · <span style="color:${topic(t).color}">${topic(t).name}</span></div><div class="t-foot c2">AI 从每篇文献抽取同一组维度，便于横向比较；每格都带原文页码</div></div><span style="flex:1"></span>
+      <span class="btn" data-act="ov" data-v="dim">${I('plus')} 添加维度</span><span class="btn" data-act="ov" data-v="export">${I('share')} 导出</span></div>
+    <div class="mx-wrap scroll" data-keep="mx">${ai === 'nokey' ? `<div class="kcard" style="margin-bottom:12px">${keyLine('抽取新维度；已有结果可以正常查看')}</div>` : ''}<div class="mx"><table>
+      <colgroup><col style="width:${P ? 180 : 220}px">${COLS.map(() => '<col>').join('')}${v.cols.map(() => '<col style="width:150px">').join('')}</colgroup>
+      <tr><th>文献</th>${COLS.map(([, n]) => `<th>${n}<span class="badge-ai">AI</span></th>`).join('')}${v.cols.map(c => `<th class="fade-in">${c}<span class="badge-ai">AI</span></th>`).join('')}</tr>
+      ${rows.map((p, ri) => `<tr class="${v.hov === p.id ? 'hov' : ''}" data-act="hov" data-v="${p.id}"><td><div style="display:flex;gap:10px">${cover(p, 32)}<div><div class="b" style="font-size:13.5px">${p.short}</div><div class="t-cap c2 clamp2">${p.title}</div></div></div></td>
+        ${COLS.map(([k], ci) => cell(p, k, ci, ri, false)).join('')}${v.cols.map((c, ci) => cell(p, c, 3 + ci, ri, ci === v.cols.length - 1 && (v.freshCol || ai === 'loading' || ai === 'error'))).join('')}</tr>`).join('')}
+    </table></div>
+    <div class="ai-card" style="margin-top:16px;background:var(--cell);border-radius:20px"><h4><span class="badge-ai">${I('sparkles')} 横向综述</span><span class="t-cap c2" style="font-weight:400">基于上表 ${rows.length} 篇，不引入外部观点</span></h4>
+      ${ai === 'loading' ? shimmer(3) : `<div class="t-sub" style="line-height:1.65">三篇配置类文献都在回避“对协方差矩阵求逆”带来的不稳定：ERC 只用风险贡献约束 <span class="cite">MRT10</span>，HRP 用层次聚类绕开求逆 <span class="cite">LP16</span>，而 LW04 从估计端降低误差 <span class="cite">LW04</span>。两条路线可以组合：先收缩或清洗协方差，再做 ERC/HRP。</div>`}</div></div>
+    ${sidePanel(v, 'matrix', dev)}${searchPane(v, dev)}${overlays(v, dev)}${offlineBanner()}</div>`;
+}
+function phoneMatrix(v, api, dev) {
+  const rows = matrixRows(v), k = v.dim, t = topic(v.topic || 'rp');
+  return `<div class="ph"><div class="scroll" style="position:absolute;inset:0;padding:58px 0 110px" data-keep="pmx">
+    <div style="padding:0 20px"><div class="t-foot c2" data-act="ov" data-v="topic" data-doc="compare">${t.name} · ${rows.length} 篇 <span class="ct">${I('down')}</span></div><div class="t-large">比较</div></div>
+    ${libEmpty() ? `<div style="text-align:center;padding:80px 30px" class="c2">这个主题还没有文献</div>` : `
+    <div style="padding:12px 16px"><div class="seg" style="width:100%">${COLS.map(([kk, n]) => `<span style="flex:1;justify-content:center" class="${k === kk ? 'on' : ''}" data-act="dim" data-v="${kk}">${n}</span>`).join('')}</div></div>
+    ${rows.map(p => `<div class="cmpcard"><div style="display:flex;gap:10px;align-items:center">${cover(p, 30)}<div class="b t-sub">${p.short}</div><span class="badge-ai" style="margin-left:auto">AI</span></div><div class="t-sub" style="margin-top:8px;line-height:1.55">${aiState() === 'loading' ? shimmer(2) : p[k] + ` <span class="ct t-cap">p.${p.pages % 17 + 3}</span>`}</div></div>`).join('')}
+    <div class="cmpcard" style="background:var(--tint-soft)"><div class="t-foot b ct">${I('sparkles')} 一句话比较</div><div class="t-sub" style="margin-top:6px">${k === 'method' ? 'ERC 用风险贡献约束、HRP 用聚类绕开求逆、LW04 从估计端降误差。' : k === 'data' ? '仅 MRT10 用真实多资产数据；HRP 只有模拟证据，需自行回测。' : '共同结论：降低协方差估计误差的影响，比追求理论最优更能改善样本外表现。'}</div></div>`}
+  </div>${phoneTabs(1, v)}${overlays(v, dev)}${offlineBanner()}</div>`;
+}
+
+/* ───────── 问书库 ───────── */
+const SRC = {
+  'lw04@4': { id: 'lw04', p: 4, text: 'When the number of assets is large relative to the number of observations, the sample covariance matrix is estimated with a lot of error; <mark>its largest eigenvalues are biased upward and its smallest eigenvalues downward</mark>, exactly the directions an optimizer exploits.' },
+  'mrt10@6': { id: 'mrt10', p: 6, text: 'Because ERC portfolios only require the covariance matrix and not expected returns, and do not invert it, <mark>they are less sensitive to estimation error than mean-variance portfolios</mark>.' },
+  'bbp17@37': { id: 'bbp17', p: 37, text: 'Across our empirical tests, <mark>rotationally invariant estimators deliver the lowest out-of-sample realized risk</mark>, ahead of eigenvalue clipping and linear shrinkage.' },
+  'lp16@8': { id: 'lp16', p: 8, text: 'HRP does not require the covariance matrix to be invertible; in Monte Carlo experiments <mark>its out-of-sample variance is lower than that of CLA</mark>.' },
+  'bbp17@41': { id: 'bbp17', p: 41, text: 'The estimator keeps the sample eigenvectors and <mark>replaces each sample eigenvalue by a nonlinear function of the whole spectrum</mark>, computed from the Stieltjes transform.' },
+  'hlz16@5': { id: 'hlz16', p: 5, text: 'Given the extensive data mining, <mark>a newly discovered factor needs to clear a much higher hurdle, with a t-statistic greater than 3.0</mark>.' },
+};
+const ANS = {
+  base: { q: '协方差矩阵的估计误差，对风险平价组合有多大影响？有什么办法缓解？', qPhone: '协方差估计误差对风险平价影响有多大？怎么缓解？', parts: [
+    ['影响很大，而且主要来自协方差矩阵的估计误差。资产数接近样本长度时，样本协方差会系统性地高估最大特征值、低估最小特征值', 'lw04@4'],
+    ['；对依赖求逆的优化（如均值方差）冲击最大，ERC 因只用到风险贡献而相对稳健', 'mrt10@6'],
+    ['。实证上，先用旋转不变估计清洗相关矩阵能显著降低样本外实现风险', 'bbp17@37'],
+    ['；如果不想估计逆矩阵，HRP 用层次聚类分配权重，样本外方差低于 CLA', 'lp16@8']] },
+  rie: { q: 'RIE 具体怎么实现？', parts: [['RIE 保留样本特征向量，只把每个样本特征值替换为由整个谱计算出的非线性函数（通过 Stieltjes 变换求得）', 'bbp17@41'], ['。实现上可以直接套用文中给出的公式，再把清洗后的矩阵用于 ERC 或 HRP', 'bbp17@37']] },
+  astock: { q: 'HRP 与 ERC 在 A 股回测上有差异吗？', none: true },
+  oppose: { q: '哪些文献反对这个结论？', parts: [['书库中没有直接反对上述结论的文献。HLZ16 提醒：在大量数据挖掘之后，新发现的因子需要更高的显著性门槛（t > 3.0），这同样适用于评估“清洗后表现更好”的回测结果', 'hlz16@5']] },
+};
+const FOLLOW = ['astock', 'rie', 'oppose'];
+function citeKeys(a) { return (a.parts || []).map(x => x[1]).filter((k, i, arr) => k && arr.indexOf(k) === i); }
+const answerLen = key => (ANS[key].parts || []).reduce((a, x) => a + x[0].length, 0);
+function answerHTML(v, key, isLast) {
+  const a = ANS[key], keys = citeKeys(a);
+  if (a.none) return `<div style="margin-top:8px">书库里没有找到相关内容。当前范围内的 6 篇文献都没有 A 股样本的回测结果。</div><div class="scope"><span class="chip" data-act="ov" data-v="scope">扩大提问范围</span><span class="chip" data-act="ov" data-v="import">导入相关文献</span></div>`;
+  let out = '', budget = isLast && v.typing ? v.typed : 1e9;
+  a.parts.forEach(([t, k]) => { if (budget <= 0) return; const s = t.slice(0, budget); budget -= t.length; out += s + (budget >= 0 && k ? `<span class="cite ${v.cite === k ? 'on' : ''}" data-act="cite" data-v="${k}">${keys.indexOf(k) + 1}</span>` : ''); });
+  return `<div style="margin-top:8px">${out}${isLast && v.typing ? '<span class="typing"></span>' : '。'}</div>`;
+}
+function scopeText(v) { return v.scope.type === 'doc' ? `范围：${byId[v.scope.id].short} · 1 篇 · 只依据书库原文作答` : v.scope.type === 'all' ? '范围：全部书库 · 8 篇 · 只依据书库原文作答' : '范围：风险平价与分散化 + 随机矩阵 · 6 篇 · 只依据书库原文作答'; }
+function threadHTML(v, dev) {
+  const ai = aiState();
+  return v.thread.map((key, i) => {
+    const last = i === v.thread.length - 1, a = ANS[key], n = citeKeys(a).length;
+    let body;
+    if (last && ai === 'loading') body = `<div class="t-sub c2" style="margin-top:8px">${I('search')} 正在检索 6 篇文献的原文段落… <span class="ct">✓ 找到 8 段</span><br>${I('sparkles')} 正在生成回答…</div>${shimmer(3)}`;
+    else if (last && ai === 'error') body = `<div style="margin-top:8px">${failLine('回答')}</div>`;
+    else body = answerHTML(v, key, last);
+    const done = !(last && (v.typing || ai === 'loading' || ai === 'error'));
+    const badge = last && ai === 'loading' ? '检索中' : a.none ? '没有找到依据' : `${isPad(dev) ? '回答 · ' : ''}引用 ${n} 篇`;
+    return `<div class="msg-u" style="${isPad(dev) ? '' : 'max-width:86%'}">${!isPad(dev) && a.qPhone ? a.qPhone : a.q}</div>
+      <div class="msg-a"><span class="badge-ai">${I('sparkles')} ${badge}</span>${body}
+      ${done && !a.none ? (isPad(dev) ? `<div style="display:flex;gap:8px;margin-top:14px"><span class="btn" data-act="savecard">${I('note')} 存为知识卡</span><span class="btn" data-act="genmatrix">${I('table')} 生成对比矩阵</span><span class="btn" data-act="toast" data-v="已复制，引用附在文末">${I('quote')} 复制（含引用）</span></div>`
+        : `<div class="hscroll" style="gap:8px;margin-top:12px">${citeKeys(a).map((k, j) => `<span class="chip" data-act="citesheet" data-v="${k}"><span class="cite" style="margin:0">${j + 1}</span>${firstAuthor(byId[SRC[k].id])} p.${SRC[k].p}</span>`).join('')}</div><div style="display:flex;gap:8px;margin-top:12px"><span class="btn" data-act="savecard">${I('note')} 存为知识卡</span><span class="btn" data-act="genmatrix">${I('table')} 对比</span></div>`) : ''}</div>`;
+  }).join('') + (isPad(dev) && !v.typing && !ai ? `<div class="t-foot c2 b" style="margin-top:6px">继续追问</div><div class="scope">${FOLLOW.filter(k => !v.thread.includes(k)).map(k => `<span class="chip" data-act="follow" data-v="${k}">${ANS[k].q}</span>`).join('')}</div>` : '');
+}
+function askEmpty(dev) { return `<div class="empty" style="${isPad(dev) ? '' : 'width:340px'}"><div class="big">${I('bubble')}</div><div class="t-title3" style="margin-top:8px">书库还是空的</div><div class="t-sub c2" style="margin:8px 0 18px">导入文献后，就可以基于原文提问；每个回答都会标出引用的原文页码。</div><span class="btn fill" data-act="ov" data-v="import">${I('plus')} 导入文献</span></div>`; }
+function ipadAsk(v, api, dev) {
+  const P = dev === 'ipadp';
+  if (libEmpty()) return `<div class="v3 ${P ? 'portrait' : ''}">${askEmpty(dev)}${sidePanel(v, 'ask', dev)}${overlays(v, dev)}${offlineBanner()}</div>`;
+  const s = SRC[v.cite], p = byId[s.id], owner = v.thread.slice().reverse().find(k => citeKeys(ANS[k]).includes(v.cite)) || 'base', keys = citeKeys(ANS[owner]);
+  const disabled = STATE === 'offline' || STATE === 'nokey';
+  return `<div class="v3 ${P ? 'portrait' : ''}"><div class="ask-wrap"><div class="chat scroll" data-keep="chat">
+    <div class="t-cap c2" style="text-align:center;margin-bottom:16px">${scopeText(v)}</div>${threadHTML(v, dev)}</div>
+  <div class="srcpane scroll"><div class="t-cap c2" style="letter-spacing:.06em">来源 ${keys.indexOf(v.cite) + 1} · 第 ${s.p} 页</div>
+    <div style="display:flex;gap:12px;align-items:center;margin:10px 0 18px">${cover(p, 44, { color: 1 })}<div><div class="serif b" style="font-size:17px;line-height:1.25">${p.title}</div><div class="t-cap c2">${p.short} · ${p.venue}</div></div></div>
+    <div class="pg">${s.text}</div>
+    <div style="display:flex;gap:8px;margin-top:18px"><span class="btn fill" data-act="openreader" data-v="${p.id}">${I('book')} 在原文中打开</span><span class="btn" data-act="toast" data-v="已加入知识卡">${I('hl')} 摘录</span></div></div></div>
+  <div class="chat-tools" style="right:${P ? 448 : 548}px"><span class="btn glass" style="height:36px;color:var(--label)" data-act="ov" data-v="history">${I('clock')} 历史</span><span class="ibtn sm glass" data-act="newchat">${I('plus')}</span></div>
+  ${sidePanel(v, 'ask', dev)}
+  <div class="composer glass" style="right:${P ? 448 : 580}px">${disabled ? `${I('sparkles')}<span style="flex:1">${STATE === 'offline' ? '离线时无法提问，已有对话可以正常查看' : '问书库需要先设置 API Key'}</span>${STATE === 'nokey' ? `<span class="btn fill" style="height:34px" data-act="ov" data-v="settings">去设置</span>` : ''}`
+    : `${I('sparkles')}<span style="flex:1">问你的书库…</span><span class="chip" data-act="ov" data-v="scope">${I('layers')} ${v.scope.type === 'doc' ? '1 篇文献' : v.scope.type === 'all' ? '全部书库' : '2 个主题'}</span><span class="ibtn sm tint">${I('mic')}</span><span class="ibtn sm" style="background:var(--tint);color:#fff">${I('arrowup')}</span>`}</div>
+  ${searchPane(v, dev)}${overlays(v, dev)}${offlineBanner()}</div>`;
+}
+function phoneAsk(v, api, dev) {
+  const s = SRC[v.cite], p = byId[s.id];
+  const disabled = STATE === 'offline' || STATE === 'nokey';
+  return `<div class="ph" style="background:var(--bg)">
+    <div style="position:absolute;top:54px;left:12px;right:12px;display:flex;justify-content:space-between;align-items:center;z-index:10"><span class="ibtn glass" data-act="go" data-v="atlas">${I('back')}</span><div class="glass" style="border-radius:22px;height:40px;display:flex;align-items:center;padding:0 14px;font-size:14px;font-weight:600" data-act="ov" data-v="scope">${I('layers')}&nbsp;问书库 · ${v.scope.type === 'doc' ? '1' : v.scope.type === 'all' ? '8' : '6'} 篇</div><span class="ibtn glass" data-act="ov" data-v="more">${I('more')}</span></div>
+    ${libEmpty() ? askEmpty(dev) : `<div class="ph-chat scroll" data-keep="pchat">${threadHTML(v, dev)}</div>`}
+    <div class="ph-composer glass">${disabled ? `${I('sparkles')}<span style="flex:1;font-size:14px">${STATE === 'offline' ? '离线时无法提问' : '需要先设置 API Key'}</span>${STATE === 'nokey' ? `<span class="btn fill" style="height:34px" data-act="ov" data-v="settings">去设置</span>` : ''}` : `${I('sparkles')}<span style="flex:1">继续追问…</span><span class="ibtn sm tint">${I('mic')}</span><span class="ibtn sm" style="background:var(--tint);color:#fff">${I('arrowup')}</span>`}</div>
+    ${v.sheet ? `<div style="position:absolute;inset:0;z-index:25;background:rgba(0,0,0,.2)" data-act="citesheet" data-v=""></div><div class="sheet glass" style="height:440px"><div class="grab"></div>
+      <div style="display:flex;gap:12px;align-items:center">${cover(p, 40, { color: 1 })}<div style="min-width:0"><div class="serif b" style="font-size:16px;line-height:1.25">${p.title}</div><div class="t-cap c2">${p.short} · 第 ${s.p} 页</div></div></div>
+      <div class="serif" style="font-size:17px;line-height:1.65;margin-top:16px">${s.text.replace('<mark>', '<mark style="background:var(--hl-yellow);color:inherit">')}</div>
+      <div style="display:flex;gap:8px;margin-top:18px"><span class="btn fill" style="flex:1" data-act="openreader" data-v="${p.id}">${I('book')} 打开原文第 ${s.p} 页</span><span class="btn" data-act="toast" data-v="已加入知识卡">${I('hl')} 摘录</span></div></div>` : ''}
+    ${overlays(v, dev)}${offlineBanner()}</div>`;
+}
+
+/* ───────── 读写分屏 ───────── */
+const GLOSS_TAGS = ['共同因子', '2×3 分组', 'SMB/HML', '时间序列回归', '风险解释'];
+function cardList(v, paras) {
+  const ai = aiState();
+  const caps = v.captured.slice().reverse().map((i, k) => {
+    const newest = k === 0 && v.captured.length > 1;
+    const gloss = newest && ai === 'loading' ? `<div style="margin-top:8px">${I('sparkles')} <span class="c2">正在生成解读…</span>${shimmer(1)}</div>`
+      : newest && ai === 'error' ? `<div style="margin-top:8px">${failLine('解读生成')}</div>`
+      : newest && ai === 'nokey' ? `<div style="margin-top:8px">${keyLine('生成解读')}</div>`
+      : `<div style="margin-top:8px">${I('sparkles')} ${paras[i].zh.split('。')[0]}。</div>`;
+    return `<div class="kcard ${k === 0 && v.justCap ? 'new' : ''}" data-act="ov" data-v="card" data-card="c${i}"><div class="serif" style="font-size:14px;color:var(--label2)">“${paras[i].en[0]}”</div>${gloss}<div class="from">${I('link')} FF93 · 第 ${3 + i} 页 · <span class="ct">#${GLOSS_TAGS[i]}</span></div></div>`;
+  }).join('');
+  const extra = v.extraCards.map(c => `<div class="kcard ${c.anim ? 'new' : ''}" data-act="ov" data-v="card" data-card="${c.id}"><b>${c.kind === 'concept' ? '概念：' : '问题：'}</b>${c.text || '（待补充）'}<div class="from">${I(c.kind === 'concept' ? 'link' : 'clock')} ${c.kind === 'concept' ? '手动创建' : '待办 · 手动创建'}</div></div>`).join('');
+  return extra + caps + `<div class="kcard" data-act="ov" data-v="card" data-card="concept1"><b>概念：模拟组合（factor-mimicking portfolio）</b><div style="margin-top:6px" class="c2">用按特征分组的多空组合收益代理不可观测风险因子。</div><div class="from">${I('link')} 出现在 FF93、JT93、GKX20</div></div>
+    <div class="kcard" data-act="ov" data-v="card" data-card="q1"><b>问题：</b>A 股复现时小盘组受壳价值污染，如何处理？<div class="from">${I('clock')} 待办 · 来自 FF93 批注</div></div>`;
+}
+function readerLeft(v, dev, paras) {
+  if (v.rmode === 'orig') {
+    const sents = paras.flatMap((x, pi) => x.en.map((s, si) => [`${pi}-${si}`, s]));
+    return `<div class="t-cap c2" style="font-family:var(--font);letter-spacing:.06em">${I('book')} Fama & French 1993 · 原文 · 第 3 页</div>
+      <div class="pdfpage" style="margin-top:14px"><div style="text-align:center;font-weight:700;margin-bottom:10px">1. Introduction</div>
+      ${sents.map(([k, s]) => `<span class="ps ${v.pdfSel === k ? 'sel' : ''}" data-act="pdfsel" data-v="${k}">${s}</span> `).join('')}
+      ${v.pdfSel ? `<div class="editmenu2 glass" style="top:-8px;left:40px"><span data-act="toast" data-v="已拷贝">拷贝</span><span data-act="toast" data-v="已高亮">高亮</span><span class="ct b" data-act="pdfcap">收进知识卡</span><span data-act="toast" data-v="${paras[+v.pdfSel.split('-')[0]].zh.slice(0, 20)}…">翻译</span><span data-act="askdoc" data-v="ff93">问 AI</span></div>` : ''}</div>`;
+  }
+  return `<div class="t-cap c2" style="font-family:var(--font);letter-spacing:.06em">${I('book')} Fama & French 1993 · ${v.rmode === 'dual' ? '对照' : 'AI 重排'} · 第 3 页</div>
+    <h2 style="font-size:24px;margin:10px 0 16px">1. Introduction</h2>
+    ${paras.map((x, i) => `<p data-act="capture" data-v="${i}" data-ctx="para" style="${v.captured.includes(i) ? 'box-shadow:inset 3px 0 0 var(--tint);background:var(--tint-soft)' : ''}"><span class="grip">${I('hand')}</span>${x.en.join(' ')}${v.rmode === 'dual' ? `<span class="zh">${x.zh}</span>` : ''}</p>`).join('')}`;
+}
+function readerEmpty(dev) { return `<div class="empty" style="${isPad(dev) ? '' : 'width:340px'}"><div class="big">${I('split')}</div><div class="t-title3" style="margin-top:8px">还没有正在读的文献</div><div class="t-sub c2" style="margin:8px 0 18px">导入一篇文献，边读边把段落收进知识卡。</div><span class="btn fill" data-act="ov" data-v="import">${I('plus')} 导入文献</span></div>`; }
+function ipadReader(v, api, dev) {
+  const P = dev === 'ipadp', paras = READER.paras.filter(x => x.en), t = topic(v.noteTopic);
+  if (libEmpty()) return `<div class="v3 ${P ? 'portrait' : ''}">${readerEmpty(dev)}<span class="ibtn glass" style="position:absolute;left:14px;top:46px;z-index:12" data-act="go" data-v="atlas">${I('back')}</span>${overlays(v, dev)}${offlineBanner()}</div>`;
+  return `<div class="v3 ${P ? 'portrait' : ''}"><div class="rw"><div class="rw-doc scroll" data-keep="rwd">${readerLeft(v, dev, paras)}</div>
+    <div class="rw-note scroll" data-keep="rwn"><div style="display:flex;align-items:center;gap:8px;height:22px"><div style="display:flex;align-items:center;gap:8px;flex:1;min-width:0" data-act="ov" data-v="topic" data-doc="note"><i class="dot" style="background:${t.color};width:10px;height:10px"></i><div class="t-head ellip">${t.name} · 主题笔记</div><span class="c2">${I('down')}</span></div><span class="ibtn sm" style="background:var(--fill3);width:30px;height:30px;font-size:15px" data-act="ov" data-v="noteadd">${I('plus')}</span></div>
+      <div class="t-foot c2" style="margin:4px 0 14px">拖入段落自动生成知识卡：原句 + AI 一句话解读 + 来源页码</div>${cardList(v, paras)}</div></div>
+    <div class="dock glass" style="left:calc(50% - ${P ? 200 : 235}px)"><span class="ibtn sm" data-act="go" data-v="atlas">${I('back')}</span><div class="seg">${[['orig', '原文'], ['reflow', '重排'], ['dual', '对照']].map(([k, n]) => `<span class="${v.rmode === k ? 'on' : ''}" data-act="rmode" data-v="${k}">${n}</span>`).join('')}</div><span class="ibtn sm" data-act="toast" data-v="字号 · 字体 · 纸张颜色（沿用现有阅读设置）">${I('textsize')}</span><span class="ibtn sm tint" data-act="askdoc" data-v="ff93">${I('sparkles')}</span></div>
+    ${overlays(v, dev)}${offlineBanner()}</div>`;
+}
+function phoneReader(v, api, dev) {
+  const paras = READER.paras.filter(x => x.en);
+  if (libEmpty()) return `<div class="ph" style="background:var(--bg)">${readerEmpty(dev)}${phoneTabs(2, v)}${overlays(v, dev)}</div>`;
+  return `<div class="ph" style="background:var(--bg)"><div class="scroll" style="position:absolute;inset:0;padding:110px 22px 130px;font-family:var(--serif);font-size:18px;line-height:1.65" data-keep="prw">
+    <h2 style="font-size:23px;margin:0 0 12px">1. Introduction</h2>${paras.map((x, i) => { const hl = v.phHl.includes(i), cap = v.captured.includes(i); return `<p data-act="${v.hlMode ? 'phhl' : 'capture'}" data-v="${i}" style="margin:0 0 14px;border-radius:8px;padding:2px 6px;margin-left:-6px;${cap ? 'box-shadow:inset 3px 0 0 var(--tint);background:var(--tint-soft);' : ''}${hl ? 'background:var(--hl-yellow);' : ''}">${x.en.join(' ')}${v.phDual ? `<span style="display:block;font-family:var(--font);font-size:15.5px;color:var(--label2);margin-top:6px">${x.zh}</span>` : ''}</p>`; }).join('')}</div>
+    <div style="position:absolute;top:54px;left:12px;right:12px;display:flex;justify-content:space-between;z-index:10"><span class="ibtn glass" data-act="go" data-v="library">${I('back')}</span><div class="glass" style="border-radius:22px;height:44px;display:flex;align-items:center;padding:0 14px;font-size:14px;font-weight:600">FF93 · p.3</div><span class="ibtn glass" data-act="toast" data-v="字号 · 字体 · 纸张颜色（沿用现有阅读设置）">${I('textsize')}</span></div>
+    ${v.hlMode ? `<div class="banner glass">${I('hl')} 高亮模式：轻点段落标黄，不生成知识卡</div>` : ''}
+    <div class="ph-composer glass" style="justify-content:space-between;padding:0 8px"><span class="ibtn ${v.phDual ? 'tint' : ''}" data-act="phdual">${I('translate')}</span><span class="ibtn ${v.hlMode ? 'tint' : ''}" data-act="hlmode">${I('hl')}</span><span class="btn fill" style="height:40px" data-act="toast" data-v="轻点段落即可收进知识卡">${I('note')} 收进知识卡 · ${v.captured.length}</span><span class="ibtn tint" data-act="askdoc" data-v="ff93">${I('sparkles')}</span></div>
+    ${overlays(v, dev)}${offlineBanner()}</div>`;
+}
+
+/* ───────── 弹出层（M0 新增） ───────── */
+function pop(v, dev, w, html, opts = {}) {
+  const a = v.ov.a || { x: 100, y: 100, w: 40, h: 40, W: 1376, H: 1032 };
+  const x = Math.min(Math.max(12, a.x + a.w / 2 - w / 2), a.W - w - 12);
+  let y = a.y + a.h + 8;
+  const estH = opts.h || 300;
+  if (y + estH > a.H - 20) y = Math.max(50, a.y - estH - 8);
+  return `<div class="backdrop ${opts.dim ? 'dimmed' : ''}" data-act="close"></div><div class="pop glass fade-in" style="left:${x}px;top:${y}px;width:${w}px">${html}</div>`;
+}
+function overlays(v, dev) {
+  if (!v.ov) return '';
+  const k = v.ov.kind, ph = dev === 'iphone';
+  if (k === 'import') return pop(v, dev, 290, `<div class="mi" data-act="toast" data-v="打开「文件」选择 PDF">${I('doc')} 导入 PDF</div><div class="mi" data-act="ov" data-v="linkimport">${I('link')} 从链接导入</div><div class="sepl"></div><div class="ft">也可以在微信、邮件、Safari 或「文件」里对 PDF 选择「用学术骇客打开」。导入后 AI 会自动编目，并放进「待整理」。</div>`, { h: 210 });
+  if (k === 'linkimport') return `<div class="backdrop dimmed" data-act="close"></div><div class="formsheet ${ph ? 'phone' : ''}" style="${ph ? '' : 'height:300px'}"><div class="fs-head"><span class="ct" data-act="close">取消</span><b class="t-head">从链接导入</b><span class="ct b" data-act="close">导入</span></div><div class="fs-body"><div class="field"><span class="ph2">粘贴微信公众号文章或网页链接</span><i class="caret"></i></div><div class="t-foot c2" style="margin-top:10px">会离线保存标题、作者、发布时间、正文与图片，并进入「待整理」。</div></div></div>`;
+  if (k === 'settings') return settingsSheet(v, dev);
+  if (k === 'topic') {
+    const forDoc = v.ov.doc, cur = forDoc === 'note' ? v.noteTopic : forDoc === 'compare' ? (v.topic || 'rp') : (v.chosen[forDoc] || (SUGG[forDoc] || ['rp'])[0]);
+    const title = forDoc === 'note' ? '切换主题笔记' : forDoc === 'compare' ? '比较哪个主题' : '归入研究主题';
+    return pop(v, dev, 300, `<div class="hd">${title}</div>${TOPICS.map(t => `<div class="mi ${t.id === cur ? 'on' : ''}" data-act="picktopic" data-v="${t.id}"><i class="dot" style="background:${t.color};width:10px;height:10px"></i>${t.name}${t.id === cur ? `<span class="ck">${I('check')}</span>` : ''}</div>`).join('')}${forDoc === 'note' || forDoc === 'compare' ? '' : `<div class="sepl"></div><div class="mi" data-act="toast" data-v="输入新主题名称后创建">${I('plus')} 新建主题…</div>`}`, { h: 340, dim: ph });
+  }
+  if (k === 'scope') return pop(v, dev, 330, `<div class="hd">提问范围</div><div style="padding:4px 14px 8px"><div class="seg" style="width:100%"><span style="flex:1;justify-content:center" class="${v.scope.type === 'all' ? 'on' : ''}" data-act="scopeset" data-v="all">全部书库</span><span style="flex:1;justify-content:center" class="${v.scope.type === 'topics' ? 'on' : ''}" data-act="scopeset" data-v="topics">选择主题</span><span style="flex:1;justify-content:center" class="${v.scope.type === 'doc' ? 'on' : ''}" data-act="scopeset" data-v="doc">单篇文献</span></div></div>
+    ${v.scope.type === 'topics' ? TOPICS.map(t => { const on = ['rp', 'rmt'].includes(t.id); return `<div class="mi"><i class="dot" style="background:${t.color};width:10px;height:10px"></i>${t.name}<span style="margin-left:auto;color:${on ? 'var(--tint)' : 'var(--label3)'}">${I(on ? 'checkf' : 'check')}</span></div>`; }).join('') + '<div class="ft">已选 2 个主题 · 共 6 篇文献</div>'
+      : v.scope.type === 'doc' ? `<div class="mi">${cover(byId[v.scope.id], 24)}<span class="ellip">${byId[v.scope.id].short}</span><span style="margin-left:auto" class="ct">更换 ›</span></div><div class="ft">只依据这一篇文献作答</div>` : '<div class="ft">在全部 8 篇文献中检索作答</div>'}`, { h: 390, dim: ph });
+  if (k === 'dim') return pop(v, dev, 380, `<div class="hd">添加维度</div><div style="padding:4px 14px"><div class="field">${v.dimDraft ? `<span>${v.dimDraft}</span><i class="caret"></i>` : '<span class="ph2">例如：样本区间、资产类别、是否开源代码</span>'}</div>
+    <div class="scope" style="margin:10px 0 4px">${['样本区间', '资产类别', '数据频率', '主要假设', '是否开源代码'].map(s => `<span class="chip ${v.dimDraft === s ? 'on' : ''}" data-act="dimdraft" data-v="${s}">${s}</span>`).join('')}</div>
+    <div class="t-cap c2" style="margin:8px 0">AI 会为本主题的 ${matrixRows(v).length} 篇文献逐一抽取，每格附原文页码；结果缓存，不重复消耗 token。</div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;padding-bottom:8px"><span class="btn" data-act="close">取消</span><span class="btn fill" data-act="addcol" style="${v.dimDraft ? '' : 'opacity:.4;pointer-events:none'}">添加</span></div></div>`, { h: 300 });
+  if (k === 'export') return pop(v, dev, 260, `<div class="mi" data-act="toast" data-v="已拷贝 Markdown 表格（含页码）">${I('table')} 拷贝为 Markdown 表格</div><div class="mi" data-act="toast" data-v="已导出 CSV 文件">${I('doc')} 导出 CSV 文件</div><div class="sepl"></div><div class="mi" data-act="toast" data-v="打开系统分享面板">${I('share')} 分享…</div>`, { h: 180 });
+  if (k === 'cell') {
+    const [id, col] = v.ov.key.split(':'), p = byId[id];
+    return pop(v, dev, 340, `<div class="hd">${p.short} · ${(COLS.find(c => c[0] === col) || [0, col])[1]}</div><div style="padding:2px 16px 8px;font-size:14.5px;line-height:1.55">${cellValue(id, col)}</div><div class="ft" style="padding-top:0">来源：${abbr(p)} 第 ${4 + (p.pages % 9)} 页 · AI 抽取${v.edited.includes(v.ov.key) ? ' · 已手动修改（重新抽取不会覆盖）' : ''}</div><div class="sepl"></div>
+      <div class="mi" data-act="openreader" data-v="${id}">${I('book')} 在原文中查看</div><div class="mi" data-act="editcell">${I('pencil')} 编辑</div><div class="mi" data-act="toast" data-v="正在重新抽取…">${I('sparkles')} 重新抽取</div>`, { h: 290 });
+  }
+  if (k === 'history') return pop(v, dev, 320, `<div class="hd">历史对话</div>${[['协方差估计误差对风险平价的影响', '今天 21:40', 1], ['SMB/HML 的构造方法', '昨天', 0], ['动量效应在哪些市场成立', '12月8日', 0], ['机器学习因子与传统因子比较', '12月3日', 0]].map(([t, d, on]) => `<div class="mi ${on ? 'on' : ''}"><div style="flex:1;min-width:0"><div class="ellip">${t}</div><div class="t-cap c2">${d}</div></div>${on ? `<span class="ck">${I('check')}</span>` : ''}</div>`).join('')}`, { h: 300, dim: ph });
+  if (k === 'more') return pop(v, dev, 250, `<div class="mi" data-act="newchat">${I('plus')} 新对话</div><div class="mi" data-act="ov" data-v="history">${I('clock')} 历史对话</div><div class="mi" data-act="ov" data-v="scope">${I('layers')} 调整范围</div><div class="sepl"></div><div class="mi" data-act="toast" data-v="已复制，引用附在文末">${I('quote')} 复制全部（含引用）</div>`, { h: 230 });
+  if (k === 'noteadd') return pop(v, dev, 250, `<div class="mi" data-act="newcard" data-v="concept">${I('link')} 新建概念卡</div><div class="mi" data-act="newcard" data-v="question">${I('clock')} 新建问题卡</div><div class="ft">摘录卡请从左侧拖入段落创建。</div>`, { h: 160 });
+  if (k === 'card') return cardEditor(v, dev);
+  if (k === 'ctx') return pop(v, dev, 240, `<div class="mi" data-act="capture" data-v="${v.ov.para}">${I('note')} 收进知识卡</div><div class="mi" data-act="toast" data-v="已高亮">${I('hl')} 高亮</div><div class="mi" data-act="toast" data-v="已拷贝">${I('doc')} 拷贝</div>`, { h: 160 });
+  return '';
+}
+function settingsSheet(v, dev) {
+  const ph = dev === 'iphone', nokey = STATE === 'nokey';
+  const usage = [['编目与归档建议', 18.2], ['引用关系', 6.1], ['知识卡解读', 3.4], ['文献矩阵', 22.8], ['问书库', 41.5]];
+  return `<div class="backdrop dimmed" data-act="close"></div><div class="formsheet ${ph ? 'phone' : ''}"><div class="fs-head"><span style="width:40px"></span><b class="t-head">设置</b><span class="ct b" data-act="close">完成</span></div><div class="fs-body">
+    <div class="grp-h">AI 服务</div><div class="grp"><div class="r">服务商<span class="v">DeepSeek ›</span></div><div class="r">API Key<span class="v" style="${nokey ? 'color:var(--red)' : ''}">${nokey ? '未设置 ›' : '已保存在钥匙串 ›'}</span></div><div class="r">模型<span class="v">deepseek-chat ›</span></div></div>
+    <div class="grp-h">AI 用量 · 本月（千 tokens）</div><div class="grp">${usage.map(([n, k]) => `<div class="r"><span style="width:118px">${n}</span><span class="bar"><i style="width:${k / 41.5 * 100}%"></i></span><span class="v" style="width:44px;text-align:right">${k}</span></div>`).join('')}<div class="r"><b>合计</b><span class="v">92.0</span></div></div>
+    <div class="t-cap c2" style="margin:6px 4px">已缓存的结果重复查看不消耗 token。</div>
+    <div class="grp-h">同步与存储</div><div class="grp"><div class="r">iCloud Drive<span class="v">已开启</span></div><div class="r">本机检索索引<span class="v">412 MB · 重建 ›</span></div></div>
+    <div class="grp-h">外观</div><div class="grp"><div class="r">外观<span class="v">跟随系统 ›</span></div></div>
+    <div class="grp-h">关于</div><div class="grp"><div class="r">学术骇客<span class="v">版本 1.9.0</span></div></div></div></div>`;
+}
+function cardEditor(v, dev) {
+  const id = v.ov.card, c = v.extraCards.find(x => x.id === id), paras = READER.paras.filter(x => x.en);
+  const kind = c ? c.kind : id.startsWith('concept') ? 'concept' : id.startsWith('q') ? 'question' : 'excerpt';
+  const text = c ? c.text : kind === 'concept' ? '模拟组合（factor-mimicking portfolio）：用按特征分组的多空组合收益代理不可观测风险因子。' : kind === 'question' ? 'A 股复现时小盘组受壳价值污染，如何处理？' : paras[+id.slice(1)].en[0];
+  return `<div class="backdrop dimmed" data-act="close"></div><div class="formsheet ${dev === 'iphone' ? 'phone' : ''}" style="${dev === 'iphone' ? '' : 'height:560px'}"><div class="fs-head"><span class="ct" data-act="close">取消</span><b class="t-head">${c && !c.text ? '新建知识卡' : '编辑知识卡'}</b><span class="ct b" data-act="close">完成</span></div><div class="fs-body">
+    <div class="seg" style="width:100%;margin:6px 0 14px">${[['excerpt', '摘录'], ['concept', '概念'], ['question', '问题']].map(([k, n]) => `<span style="flex:1;justify-content:center" class="${kind === k ? 'on' : ''}">${n}</span>`).join('')}</div>
+    <div class="textarea">${text ? text : `<span class="c3">${kind === 'concept' ? '概念名称与释义' : '想弄清楚的问题'}</span>`}<i style="display:inline-block;width:2px;height:18px;background:var(--tint);vertical-align:-3px"></i></div>
+    <div class="grp-h">主题</div><div class="grp"><div class="r"><i class="dot" style="background:${topic(v.noteTopic).color}"></i>${topic(v.noteTopic).name}<span class="v">›</span></div></div>
+    <div class="grp-h">关联文献</div><div class="grp"><div class="r">${(kind === 'excerpt' ? ['FF93'] : ['FF93', 'JT93']).map(x => `<span class="chip">${x}</span>`).join('')}<span class="v ct">＋ 添加</span></div></div>
+    ${kind === 'excerpt' ? `<div class="grp-h">来源</div><div class="grp"><div class="r">FF93 第 ${3 + (+id.slice(1) || 0)} 页<span class="v ct">回到原文 ›</span></div></div>` : ''}
+    <div class="grp" style="margin-top:22px"><div class="r" style="color:var(--red);justify-content:center" data-act="delcard" data-v="${id}">删除知识卡</div></div></div></div>`;
+}
+
+FL.mount({
+  title: 'V3 研究工作台', subtitle: 'Research Atlas · M0 补齐版', accent: '#5e5ce6',
+  home: window.V3_HOME || 'index.html', homeLabel: window.V3_HOME_LABEL || '总览', hideVersions: !!window.V3_HIDE_VERSIONS,
+  devices: [['ipad', 'iPad 横屏'], ['ipadp', 'iPad 竖屏'], ['iphone', 'iPhone'], ['both', '并排']],
+  states: [['normal', '正常'], ['empty', '空书库'], ['loading', 'AI 生成中'], ['error', '失败'], ['nokey', '无 API Key'], ['offline', '离线']],
+  screens: [{ id: 'atlas', label: '知识地图 · 整理' }, { id: 'reader', label: '读写分屏' }, { id: 'matrix', label: '文献矩阵' }, { id: 'ask', label: '问书库' }, { id: 'library', label: '书库 · 搜索' }],
+  state: { node: 'ff93', topic: null, inbox: false, filed: [], later: [], chosen: {}, fly: null, cols: [], freshCol: false, dimDraft: '', edited: [], hov: null, dim: 'method', cite: 'lw04@4', typing: false, typed: 0, sheet: false, captured: [0], justCap: false, rel: 'all', ov: null, search: false, sideOpen: false, phMap: false, scope: { type: 'topics' }, thread: ['base'], rmode: 'reflow', pdfSel: null, noteTopic: 'factor', extraCards: [], hlMode: false, phHl: [], phDual: false, libTopic: '' },
+  render: {
+    ipad: { atlas: ipadAtlas, matrix: ipadMatrix, ask: ipadAsk, reader: ipadReader, library: ipadLibrary },
+    ipadp: { atlas: ipadAtlas, matrix: ipadMatrix, ask: ipadAsk, reader: ipadReader, library: ipadLibrary },
+    iphone: { atlas: phoneAtlas, matrix: phoneMatrix, ask: phoneAsk, reader: phoneReader, library: phoneLibrary },
+  },
+  onState(s, v) { STATE = s; v.typing = false; v.ov = null; clearInterval(window._t); },
+  onContext(kind, el, v, api) { if (kind === 'para') { v.ov = { kind: 'ctx', para: el.dataset.v, a: api.anchor(el) }; api.render(); } },
+  onAction(act, el, v, api, dev, e) {
+    const d = el.dataset.v;
+    const startTyping = () => {
+      clearInterval(window._t); const total = answerLen(v.thread[v.thread.length - 1]);
+      if (!total || aiState()) { v.typing = false; return api.render(); }
+      v.typing = true; v.typed = 0; api.render();
+      window._t = setInterval(() => { v.typed += 3; if (v.typed >= total) { v.typing = false; clearInterval(window._t); } api.render(); }, 30);
+    };
+    const keepOv = ['ov', 'close', 'picktopic', 'scopeset', 'dimdraft', 'addcol', 'editcell', 'newcard', 'delcard', 'newchat', 'toast'];
+    if (!keepOv.includes(act)) v.ov = null;
+    switch (act) {
+      case 'node': v.node = d; v.inbox = false; break;
+      case 'topic': v.topic = v.topic === d ? null : d; v.search = false; break;
+      case 'inbox': v.search = false; if (api.st.screen !== 'atlas') { v.inbox = true; v.sideOpen = false; return api.go('atlas'); } v.inbox = !v.inbox; v.sideOpen = false; break;
+      case 'file': v.filed.push(d); api.render(); return api.toast(`${I('checkf')} 已归入「${topic(v.chosen[d] || SUGG[d][0]).name}」，地图已更新`, dev);
+      case 'later': v.later.push(d); api.render(); return api.toast(`${I('clock')} 已移到「稍后再看」`, dev);
+      case 'unlater': v.later = v.later.filter(x => x !== d); break;
+      case 'unlaterall': v.later = []; break;
+      case 'swipe': { v.fly = d; api.render(); setTimeout(() => { const q = PH_QUEUE.find(id => !v.filed.includes(id) && !v.later.includes(id)); (d === 'goR' ? v.filed : v.later).push(q); v.fly = null; api.render(); }, 450); return; }
+      case 'rel': v.rel = d; break;
+      case 'side': v.sideOpen = !v.sideOpen; break;
+      case 'search': v.search = !v.search; v.sideOpen = false; if (api.st.screen === 'library' && !v.search && dev !== 'iphone') return api.go('atlas'); break;
+      case 'phmap': v.phMap = !v.phMap; break;
+      case 'libtopic': v.libTopic = d; break;
+      case 'go': v.sheet = false; v.search = false; v.sideOpen = false; v.phMap = false; if (d === 'ask' && !v.asked) { v.asked = true; api.go(d); return startTyping(); } return api.go(d);
+      case 'openreader': v.search = false; v.sideOpen = false; v.phMap = false; v.sheet = false; return api.go('reader');
+      case 'askdoc': v.scope = { type: 'doc', id: d }; v.phMap = false; v.sideOpen = false; v.search = false; v.thread = ['base']; v.asked = true; api.go('ask'); return startTyping();
+      case 'ov': v.ov = { kind: d, a: api.anchor(el), doc: el.dataset.doc, key: el.dataset.key, card: el.dataset.card }; if (d === 'dim') v.dimDraft = ''; break;
+      case 'close': v.ov = null; break;
+      case 'picktopic': { const f = v.ov.doc; if (f === 'note') v.noteTopic = d; else if (f === 'compare') v.topic = d; else v.chosen[f] = d; v.ov = null; break; }
+      case 'scopeset': v.scope = d === 'doc' ? { type: 'doc', id: 'lw04' } : { type: d }; break;
+      case 'dimdraft': v.dimDraft = d; break;
+      case 'addcol': { const name = v.dimDraft; v.ov = null; if (!v.cols.includes(name)) v.cols.push(name); v.freshCol = true; api.render(); return api.toast(`${I('sparkles')} AI 正在为 ${matrixRows(v).length} 篇文献抽取「${name}」`, dev); }
+      case 'editcell': if (!v.edited.includes(v.ov.key)) v.edited.push(v.ov.key); v.ov = null; api.render(); return api.toast('已保存修改；重新抽取不会覆盖', dev);
+      case 'genmatrix': if (!v.cols.includes('缓解方法')) v.cols.push('缓解方法'); v.freshCol = true; v.topic = 'rp'; api.go('matrix'); return api.toast(`${I('table')} 已根据回答新增维度「缓解方法」`, dev);
+      case 'hov': v.hov = d; break;
+      case 'dim': v.dim = d; break;
+      case 'cite': v.cite = d; break;
+      case 'citesheet': v.sheet = !!d; if (d) v.cite = d; break;
+      case 'follow': v.thread.push(d); const ks = citeKeys(ANS[d]); if (ks[0]) v.cite = ks[0]; return startTyping();
+      case 'newchat': v.ov = null; v.thread = ['base']; v.typing = false; api.render(); return api.toast('已开始新对话', dev);
+      case 'savecard': return api.toast(`${I('note')} 已存为知识卡 → 风险平价与分散化`, dev);
+      case 'capture': { const i = +d; v.ov = null; if (!v.captured.includes(i)) { v.captured.push(i); v.justCap = true; } api.render(); v.justCap = false; return api.toast(dev === 'iphone' ? `${I('note')} 已生成知识卡（原句 + AI 解读 + 页码） <span class="ct b" data-act="undocap" data-v="${i}" style="margin-left:4px">撤销</span>` : `${I('note')} 已生成知识卡（原句 + AI 解读 + 页码）`, dev); }
+      case 'undocap': v.captured = v.captured.filter(x => x !== +d); break;
+      case 'rmode': v.rmode = d; v.pdfSel = null; break;
+      case 'pdfsel': v.pdfSel = v.pdfSel === d ? null : d; break;
+      case 'pdfcap': { const pi = +v.pdfSel.split('-')[0]; v.pdfSel = null; if (!v.captured.includes(pi)) { v.captured.push(pi); v.justCap = true; } api.render(); v.justCap = false; return api.toast(`${I('note')} 已生成知识卡（原句 + AI 解读 + 页码）`, dev); }
+      case 'newcard': { const id = 'n' + Date.now(); v.extraCards.unshift({ id, kind: d, text: '', anim: true }); v.ov = { kind: 'card', card: id, a: v.ov.a }; break; }
+      case 'delcard': v.extraCards = v.extraCards.filter(x => x.id !== d); v.ov = null; api.render(); return api.toast('已删除知识卡 <span class="ct b" style="margin-left:6px">撤销</span>', dev);
+      case 'hlmode': v.hlMode = !v.hlMode; break;
+      case 'phhl': { const i = +d; v.phHl = v.phHl.includes(i) ? v.phHl.filter(x => x !== i) : [...v.phHl, i]; break; }
+      case 'phdual': v.phDual = !v.phDual; break;
+      case 'toast': return api.toast(d, dev);
+    }
+    api.render();
+  },
+  after(v) { v.freshCol = false; v.extraCards.forEach(c => { if (!v.ov || v.ov.card !== c.id) c.anim = false; }); },
+  concept: `<p><b>M0 补齐版</b>：在冻结基线 v1 上，只补原型未定义的缺口（G-01…G-34），已有界面与交互保持不变。</p>
+  <ul><li>顶部「设备」可切换 <b>iPad 竖屏</b>（G-01）。</li><li>顶部「状态」可切换 空书库 / AI 生成中 / 失败 / 无 API Key / 离线（G-27、G-30、G-32、T-X8）。</li><li>决策按推荐执行：D-1 保持 iOS 17（玻璃回退）；D-2 本机向量 + FTS5；D-3 导入后自动解析引用；D-4 移除旧「浏览 / 搜索」页；D-5 TestFlight 独立构建验收。</li></ul>`,
+  notes: {
+    atlas: `<div class="kicker">本屏补齐的缺口</div><ol>
+      <li><b>G-01 竖屏</b>：侧栏收起为左上按钮，点开以浮层出现；检查器移到底部，内容分两列。</li>
+      <li><b>G-06 导入菜单</b>：侧栏「导入」→ 导入 PDF / 从链接导入，并说明「用学术骇客打开」。</li>
+      <li><b>G-05 / G-29 设置</b>：齿轮 → 设置表单，新增「AI 用量 · 本月」。</li>
+      <li><b>G-07 搜索</b>：点侧栏搜索框 → 结果分为文献 / 知识卡 / 原文段落三组。</li>
+      <li><b>G-08 换主题</b>：主题列表 + 新建主题。<b>G-09 稍后</b>：移到面板底部的「稍后再看」，不计入角标，可移回。</li>
+      <li><b>G-11 Dock 筛选</b>：引用＝只看引用关系；同方法＝按方法标签连线（绿色点线，带方法名）；我的笔记＝只突出有知识卡的文献，并显示卡片数。</li>
+      <li><b>G-34 简称</b>：统一为「第一作者 等 年份」。</li>
+      <li><b>G-04 iPhone 地图</b>：整理页右上按钮 → 简化地图，点节点弹出底部表单。</li>
+      <li>iPhone 左滑「稍后」带橙色印章；清空态可「全部移回」稍后的文献（演示用的「再演示一次」已移除）。</li>
+      <li><b>G-12 布局规则</b>（写入规格，不出图）：力导向布局，主题内聚，避开两侧面板；主题超过 12 篇时折叠为「+n 篇」，点击展开。</li></ol>
+      <div class="hint">试试：Dock 切「同方法」；侧栏「待整理」→「换主题…」→「稍后」；切到 iPad 竖屏；状态切「AI 生成中」。</div>`,
+    reader: `<div class="kicker">本屏补齐的缺口</div><ol>
+      <li><b>G-15 原文模式</b>：Dock 切「原文」显示 PDF 页面；点句子 = 选中，编辑菜单里有「收进知识卡」。</li>
+      <li><b>G-13 收集方式</b>：iPad 以拖放为主，长按（这里右键）段落有「收进知识卡 / 高亮 / 拷贝」；iPhone 轻点收集，提示条带「撤销」。</li>
+      <li><b>G-14 概念卡 / 问题卡</b>：右栏「＋」新建；点任一卡片打开编辑表单（类型、内容、主题、关联文献、删除）。</li>
+      <li><b>G-16 切换主题笔记</b>：点右栏标题。</li>
+      <li><b>G-17 iPhone 高亮</b>：高亮模式下轻点段落标黄，不生成知识卡。</li>
+      <li>状态：AI 生成中、失败、无 Key 时，新卡片先显示原句，解读区显示对应状态（G-30）。</li></ol>`,
+    matrix: `<div class="kicker">本屏补齐的缺口</div><ol>
+      <li><b>G-19 添加维度</b>：输入框 + 常用维度，说明会逐篇抽取并缓存。</li>
+      <li><b>G-20 导出</b>：Markdown 表格 / CSV / 分享。</li>
+      <li><b>G-18 / G-21 单元格</b>：点格子 → 显示完整内容与来源，可「在原文中查看 / 编辑 / 重新抽取」；手动修改的格子标「已改」，重新抽取不覆盖。</li>
+      <li><b>G-22 iPhone 换主题</b>：点页头的主题名。</li>
+      <li>状态：生成中显示骨架，失败可重试，无 Key 时顶部提示，空主题引导去整理。</li></ol>`,
+    ask: `<div class="kicker">本屏补齐的缺口</div><ol>
+      <li><b>G-23 追问</b>：点追问直接发送，回答同样带引用。</li>
+      <li><b>G-27 没有依据</b>：点「HRP 与 ERC 在 A 股回测上有差异吗？」→ 回答「书库里没有找到相关内容」，并给出扩大范围或导入文献两个出路。</li>
+      <li><b>G-24 范围</b>：输入栏的范围 chip → 全部书库 / 选择主题 / 单篇文献。<b>G-10</b>：从地图「问它」进来时，范围显示单篇文献。</li>
+      <li><b>G-25 生成对比矩阵</b>：根据回答新增维度「缓解方法」，并跳到矩阵。</li>
+      <li><b>G-28 历史</b>：iPad 对话栏右上「历史」与「＋ 新对话」。<b>G-26</b>：iPhone 右上「更多」→ 新对话 / 历史 / 范围 / 复制全部。</li>
+      <li>状态：生成中显示检索进度；失败可重试；无 Key 或离线时输入栏不可用，并说明原因。</li></ol>`,
+    library: `<div class="kicker">本屏补齐的缺口</div><ol>
+      <li><b>G-03 iPhone 书库</b>：大标题 + 搜索 + 主题筛选 + 文献列表（缩略图、标题、简称、主题色点、知识卡数），右上为导入与设置（G-05、G-06）。</li>
+      <li><b>G-07 搜索</b>：iPad 为侧栏搜索框 + 内容区结果面板；iPhone 在书库页内显示同样的三组结果。</li>
+      <li><b>G-32 空书库</b>：顶部状态切「空书库」查看各屏空态。</li></ol>`,
+  },
+});
+</script>
+</body>
+</html>

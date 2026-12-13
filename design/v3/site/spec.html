@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>学术骇客 V3 研究工作台 · 设计规格（M0）</title>
+<title>学术骇客 V3 研究工作台 · 设计规格</title>
 <style>
 :root { --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif; --ink: #1d1d1f; --ink2: #6e6e73; --line: rgba(0,0,0,.1); --bg: #fbfbfd; --tint: #5e5ce6; }
 * { box-sizing: border-box; }
@@ -50,14 +50,14 @@ footer { padding: 40px 0 70px; color: var(--ink2); font-size: 13px; }
 </head>
 <body>
 <header><div class="wrap">
-  <div class="k">学术骇客 Scholar Hacker · V3 研究工作台 · 设计规格 M0 · 2026-12-12</div>
+  <div class="k">学术骇客 Scholar Hacker · V3 研究工作台 · 设计规格 · 2026-12-13 更新</div>
   <h1>V3 研究工作台 · 可交互原型与设计基线</h1>
-  <p>这是 V3 方案的唯一设计依据。M0 在冻结的初版原型上，按推荐方案补齐了 34 个原型未定义的缺口（竖屏、空状态、加载、失败、无 API Key、离线、设置、导入、搜索、各类菜单与表单），并重新生成了逐像素基线。开发实现必须与本页的原型和基线一致。</p>
+  <p>这是 V3 方案的唯一设计依据。M0 在冻结的初版原型上，按推荐方案补齐了 37 个原型未定义的缺口（竖屏、空状态、加载、失败、无 API Key、离线、设置、导入、搜索、各类菜单与表单），并重新生成了逐像素基线。开发实现必须与本页的原型和基线一致。</p>
   <a class="cta" href="v3-atlas.html">打开可交互原型 →</a>
   <div class="kpis">
-    <div class="kpi"><b>34 / 34</b><span>原型缺口已补齐</span></div>
-    <div class="kpi"><b class="ok">50 / 50</b><span>交互自测通过</span></div>
-    <div class="kpi"><b>119</b><span>基线截图（1:1、无损）</span></div>
+    <div class="kpi"><b>37 / 37</b><span>原型缺口已补齐</span></div>
+    <div class="kpi"><b class="ok">56 / 56</b><span>交互自测通过</span></div>
+    <div class="kpi"><b>125</b><span>基线截图（1:1、无损）</span></div>
     <div class="kpi"><b>5 × 3 × 6</b><span>屏 × 设备 × 状态，全部可切换</span></div>
   </div>
 </div></header>
@@ -88,13 +88,14 @@ footer { padding: 40px 0 70px; color: var(--ink2); font-size: 13px; }
 <section id="gallery"><h2>基线截图</h2><p class="lead">1:1 原尺寸、无损 WebP。实现阶段的截图对比以这些图为准（布局允许 ±2pt）。点图放大。</p>
 <div class="filters" id="flt"></div><div class="grid" id="grid"></div></section>
 
-<section id="tests"><h2>自测</h2><p class="lead">原型交互自测脚本 <code>design/v3/tests/e2e-v3.cjs</code>：8 条基线交互不回归 + 39 条缺口交互 + 3 条反向检查（演示内容不得出现），共 50 条，全部通过。实现阶段逐条改写为 XCUITest。</p>
+<section id="tests"><h2>自测</h2><p class="lead">原型交互自测脚本 <code>design/v3/tests/e2e-v3.cjs</code>：8 条基线交互不回归 + 45 条缺口交互 + 3 条反向检查（演示内容不得出现），共 56 条，全部通过。实现阶段逐条改写为 XCUITest。</p>
 <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(300px,1fr));font-size:14px" id="testList"></div></section>
 
 <section id="log"><h2>变更记录</h2>
 <table><tr><th style="width:110px">日期</th><th>变更</th></tr>
 <tr><td>2026-12-12</td><td>初版冻结基线：V3 原型 v1（SHA-256 <code>61eef3c5…17aa</code>），4 屏 × 2 设备。</td></tr>
-<tr><td>2026-12-12</td><td>M0：补齐 G-01…G-34；新增 iPad 竖屏与 6 种状态；基线扩为 119 张。与初版逐像素对比，差异只在：作者简称统一（G-34）、iPad 问书库「历史 / ＋」（G-28）、读写分屏右栏「⌄ / ＋」（G-14、G-16）、iPhone 整理卡建议条「›」（G-08）、iPhone 比较页头「⌄」（G-22）、iPhone 书库标签进入书库页（G-03）、移除演示专用内容。</td></tr></table></section>
+<tr><td>2026-12-12</td><td>M0：补齐 G-01…G-34；新增 iPad 竖屏与 6 种状态；基线扩为 119 张。与初版逐像素对比，差异只在：作者简称统一（G-34）、iPad 问书库「历史 / ＋」（G-28）、读写分屏右栏「⌄ / ＋」（G-14、G-16）、iPhone 整理卡建议条「›」（G-08）、iPhone 比较页头「⌄」（G-22）、iPhone 书库标签进入书库页（G-03）、移除演示专用内容。</td></tr>
+<tr><td>2026-12-13</td><td>App 按基线实现完成（1.9.0）。补齐 G-35…G-37；基线增至 125 张，原有 119 张中只有设置页因多一行用量而变化，其余逐像素一致。</td></tr></table></section>
 </main>
 <footer><div class="wrap">学术骇客 · V3 设计规格。原型用浏览器 backdrop-filter 模拟 Liquid Glass，真机效果以系统实现为准。</div></footer>
 <div id="lb"><img alt=""><span></span></div>
@@ -133,11 +134,14 @@ const GAPS = [
   ['G-31', '英文文案', '中文为准，英文经 String Catalog 翻译后另行确认。', ''],
   ['G-32', '空书库', '每屏都有空态与导入入口。', 's=atlas&d=both&st=empty'],
   ['G-33', '删除文献', '知识卡保留并标「原文已删除」，关系与矩阵行移除，可撤销。', ''],
+  ['G-35', '文献详情入口', '长按书库行或地图上的文献节点，出现「文献详情」（原型里用右键）。', 's=atlas&d=ipad'],
+  ['G-36', '用量含重排与翻译', 'AI 用量共 6 类，合计为 6 类之和。', 's=atlas&d=ipad'],
+  ['G-37', '设置下一层', 'API Key、模型在同一张表单内切换，左上返回「设置」。', 's=atlas&d=ipad'],
   ['G-34', '作者简称', '统一为「第一作者 等 年份」。', 's=atlas&d=ipad'],
 ];
 const t = document.getElementById('gapTable');
 GAPS.forEach(([id, n, how, q]) => t.insertAdjacentHTML('beforeend', `<tr><td>${id}</td><td>${n}</td><td>${how}</td><td>${q ? `<a href="v3-atlas.html?${q}">查看 →</a>` : ''}</td></tr>`));
-const SHOTS = ["ask-ipad-dark", "ask-ipad-light", "ask-ipadp-dark", "ask-ipadp-light", "ask-iphone-dark", "ask-iphone-light", "atlas-ipad-dark", "atlas-ipad-light", "atlas-ipadp-dark", "atlas-ipadp-light", "atlas-iphone-dark", "atlas-iphone-light", "library-ipad-dark", "library-ipad-light", "library-ipadp-dark", "library-ipadp-light", "library-iphone-dark", "library-iphone-light", "matrix-ipad-dark", "matrix-ipad-light", "matrix-ipadp-dark", "matrix-ipadp-light", "matrix-iphone-dark", "matrix-iphone-light", "reader-ipad-dark", "reader-ipad-light", "reader-ipadp-dark", "reader-ipadp-light", "reader-iphone-dark", "reader-iphone-light", "state-empty-ask-ipad", "state-empty-ask-iphone", "state-empty-atlas-ipad", "state-empty-atlas-iphone", "state-empty-library-ipad", "state-empty-library-iphone", "state-empty-matrix-ipad", "state-empty-matrix-iphone", "state-empty-reader-ipad", "state-empty-reader-iphone", "state-error-ask-ipad", "state-error-ask-iphone", "state-error-atlas-ipad", "state-error-atlas-iphone", "state-error-library-ipad", "state-error-library-iphone", "state-error-matrix-ipad", "state-error-matrix-iphone", "state-error-reader-ipad", "state-error-reader-iphone", "state-loading-ask-ipad", "state-loading-ask-iphone", "state-loading-atlas-ipad", "state-loading-atlas-iphone", "state-loading-library-ipad", "state-loading-library-iphone", "state-loading-matrix-ipad", "state-loading-matrix-iphone", "state-loading-reader-ipad", "state-loading-reader-iphone", "state-nokey-ask-ipad", "state-nokey-ask-iphone", "state-nokey-atlas-ipad", "state-nokey-atlas-iphone", "state-nokey-library-ipad", "state-nokey-library-iphone", "state-nokey-matrix-ipad", "state-nokey-matrix-iphone", "state-nokey-reader-ipad", "state-nokey-reader-iphone", "state-offline-ask-ipad", "state-offline-ask-iphone", "state-offline-atlas-ipad", "state-offline-atlas-iphone", "state-offline-library-ipad", "state-offline-library-iphone", "state-offline-matrix-ipad", "state-offline-matrix-iphone", "state-offline-reader-ipad", "state-offline-reader-iphone", "ix-ask-ipad-cite3", "ix-ask-ipad-follow-rie", "ix-ask-ipad-history", "ix-ask-ipad-no-evidence", "ix-ask-ipad-scope", "ix-ask-iphone-more", "ix-ask-iphone-sheet", "ix-atlas-ipad-change-topic", "ix-atlas-ipad-import", "ix-atlas-ipad-inbox", "ix-atlas-ipad-later", "ix-atlas-ipad-linkimport", "ix-atlas-ipad-node-gkx20", "ix-atlas-ipad-rel-cite", "ix-atlas-ipad-rel-method", "ix-atlas-ipad-rel-notes", "ix-atlas-ipad-search", "ix-atlas-ipad-settings", "ix-atlas-ipad-topic-focus", "ix-atlas-ipadp-sidebar", "ix-atlas-iphone-change-topic", "ix-atlas-iphone-done", "ix-atlas-iphone-map", "ix-atlas-iphone-swipe-left", "ix-library-iphone-search", "ix-library-iphone-topic", "ix-matrix-ipad-adddim", "ix-matrix-ipad-cell", "ix-matrix-ipad-export", "ix-matrix-ipad-newcol", "ix-matrix-iphone-topic", "ix-reader-ipad-captured", "ix-reader-ipad-card-editor", "ix-reader-ipad-dual", "ix-reader-ipad-noteadd", "ix-reader-ipad-orig-select", "ix-reader-ipad-switch-topic", "ix-reader-iphone-captured", "ix-reader-iphone-highlight"];
+const SHOTS = ["ask-ipad-dark", "ask-ipad-light", "ask-ipadp-dark", "ask-ipadp-light", "ask-iphone-dark", "ask-iphone-light", "atlas-ipad-dark", "atlas-ipad-light", "atlas-ipadp-dark", "atlas-ipadp-light", "atlas-iphone-dark", "atlas-iphone-light", "library-ipad-dark", "library-ipad-light", "library-ipadp-dark", "library-ipadp-light", "library-iphone-dark", "library-iphone-light", "matrix-ipad-dark", "matrix-ipad-light", "matrix-ipadp-dark", "matrix-ipadp-light", "matrix-iphone-dark", "matrix-iphone-light", "reader-ipad-dark", "reader-ipad-light", "reader-ipadp-dark", "reader-ipadp-light", "reader-iphone-dark", "reader-iphone-light", "ix-atlas-ipad-settings-key", "ix-atlas-ipad-settings-model", "ix-atlas-ipad-detail-menu", "ix-library-iphone-settings", "ix-library-iphone-settings-key", "ix-library-iphone-settings-model", "state-empty-ask-ipad", "state-empty-ask-iphone", "state-empty-atlas-ipad", "state-empty-atlas-iphone", "state-empty-library-ipad", "state-empty-library-iphone", "state-empty-matrix-ipad", "state-empty-matrix-iphone", "state-empty-reader-ipad", "state-empty-reader-iphone", "state-error-ask-ipad", "state-error-ask-iphone", "state-error-atlas-ipad", "state-error-atlas-iphone", "state-error-library-ipad", "state-error-library-iphone", "state-error-matrix-ipad", "state-error-matrix-iphone", "state-error-reader-ipad", "state-error-reader-iphone", "state-loading-ask-ipad", "state-loading-ask-iphone", "state-loading-atlas-ipad", "state-loading-atlas-iphone", "state-loading-library-ipad", "state-loading-library-iphone", "state-loading-matrix-ipad", "state-loading-matrix-iphone", "state-loading-reader-ipad", "state-loading-reader-iphone", "state-nokey-ask-ipad", "state-nokey-ask-iphone", "state-nokey-atlas-ipad", "state-nokey-atlas-iphone", "state-nokey-library-ipad", "state-nokey-library-iphone", "state-nokey-matrix-ipad", "state-nokey-matrix-iphone", "state-nokey-reader-ipad", "state-nokey-reader-iphone", "state-offline-ask-ipad", "state-offline-ask-iphone", "state-offline-atlas-ipad", "state-offline-atlas-iphone", "state-offline-library-ipad", "state-offline-library-iphone", "state-offline-matrix-ipad", "state-offline-matrix-iphone", "state-offline-reader-ipad", "state-offline-reader-iphone", "ix-ask-ipad-cite3", "ix-ask-ipad-follow-rie", "ix-ask-ipad-history", "ix-ask-ipad-no-evidence", "ix-ask-ipad-scope", "ix-ask-iphone-more", "ix-ask-iphone-sheet", "ix-atlas-ipad-change-topic", "ix-atlas-ipad-import", "ix-atlas-ipad-inbox", "ix-atlas-ipad-later", "ix-atlas-ipad-linkimport", "ix-atlas-ipad-node-gkx20", "ix-atlas-ipad-rel-cite", "ix-atlas-ipad-rel-method", "ix-atlas-ipad-rel-notes", "ix-atlas-ipad-search", "ix-atlas-ipad-settings", "ix-atlas-ipad-topic-focus", "ix-atlas-ipadp-sidebar", "ix-atlas-iphone-change-topic", "ix-atlas-iphone-done", "ix-atlas-iphone-map", "ix-atlas-iphone-swipe-left", "ix-library-iphone-search", "ix-library-iphone-topic", "ix-matrix-ipad-adddim", "ix-matrix-ipad-cell", "ix-matrix-ipad-export", "ix-matrix-ipad-newcol", "ix-matrix-iphone-topic", "ix-reader-ipad-captured", "ix-reader-ipad-card-editor", "ix-reader-ipad-dual", "ix-reader-ipad-noteadd", "ix-reader-ipad-orig-select", "ix-reader-ipad-switch-topic", "ix-reader-iphone-captured", "ix-reader-iphone-highlight"];
 const groups = [['all', '全部'], ['normal', '正常（屏 × 设备 × 深浅）'], ['state', '状态'], ['ix', '交互']];
 const kindOf = n => n.startsWith('state-') ? 'state' : n.startsWith('ix-') ? 'ix' : 'normal';
 let cur = 'all';
@@ -149,7 +153,7 @@ document.getElementById('flt').onclick = e => { const b = e.target.closest('butt
 document.getElementById('grid').onclick = e => { const c = e.target.closest('.shot'); if (!c) return; const lb = document.getElementById('lb'); lb.querySelector('img').src = `baseline/m0/${c.dataset.s}.webp`; lb.querySelector('span').textContent = c.dataset.s; lb.style.display = 'flex'; };
 document.getElementById('lb').onclick = () => { document.getElementById('lb').style.display = 'none'; };
 draw();
-const TESTS = ["B1 点文献节点切换检查器", "B2 主题聚焦", "B3 待整理接受", "B4 iPhone 右滑归档", "B5 读写分屏收集段落", "B6 问书库引用切换来源", "B7 iPhone 引用表单", "B8 iPhone 比较切换维度", "G-01 iPad 竖屏侧栏浮层", "G-03 iPhone 书库列表", "G-03 iPhone 书库按主题筛选", "G-04 iPhone 简化地图", "G-05/G-29 设置与 AI 用量", "G-06 导入菜单", "G-06 从链接导入表单", "G-07 iPad 搜索结果", "G-07 iPhone 搜索结果", "G-08 换主题后接受", "G-09 稍后不计入角标", "G-09 iPhone 左滑稍后", "G-10 问它限定单篇", "G-11 同方法连线", "G-11 我的笔记", "G-13 长按收进知识卡", "G-13 iPhone 收集可撤销", "G-14 新建概念卡", "G-14 编辑并删除卡片", "G-15 原文选句收进知识卡", "G-16 切换主题笔记", "G-17 iPhone 高亮模式", "G-18/G-21 单元格编辑", "G-19 添加维度", "G-20 导出菜单", "G-22 iPhone 比较换主题", "G-23 追问直接发送", "G-24 范围选择器", "G-25 生成对比矩阵", "G-26 iPhone 更多菜单", "G-27 没有依据的回答", "G-28 历史对话", "G-32 空书库 · 地图", "G-32 空书库 · iPhone 书库", "G-30 生成中 · 待整理", "G-30 失败 · 矩阵新列", "G-27 无 API Key · 问书库", "T-X8 离线横幅", "G-34 作者简称统一", "不得出现「再演示一次」", "不得出现「示例原文段落」说明", "读写分屏不得出现侧栏"];
+const TESTS = ["G-35 长按文献节点", "G-35 长按书库行", "G-36 用量含重排与翻译", "G-37 API Key 下一层", "G-37 返回设置首层", "G-37 模型选择与手动输入", "B1 点文献节点切换检查器", "B2 主题聚焦", "B3 待整理接受", "B4 iPhone 右滑归档", "B5 读写分屏收集段落", "B6 问书库引用切换来源", "B7 iPhone 引用表单", "B8 iPhone 比较切换维度", "G-01 iPad 竖屏侧栏浮层", "G-03 iPhone 书库列表", "G-03 iPhone 书库按主题筛选", "G-04 iPhone 简化地图", "G-05/G-29 设置与 AI 用量", "G-06 导入菜单", "G-06 从链接导入表单", "G-07 iPad 搜索结果", "G-07 iPhone 搜索结果", "G-08 换主题后接受", "G-09 稍后不计入角标", "G-09 iPhone 左滑稍后", "G-10 问它限定单篇", "G-11 同方法连线", "G-11 我的笔记", "G-13 长按收进知识卡", "G-13 iPhone 收集可撤销", "G-14 新建概念卡", "G-14 编辑并删除卡片", "G-15 原文选句收进知识卡", "G-16 切换主题笔记", "G-17 iPhone 高亮模式", "G-18/G-21 单元格编辑", "G-19 添加维度", "G-20 导出菜单", "G-22 iPhone 比较换主题", "G-23 追问直接发送", "G-24 范围选择器", "G-25 生成对比矩阵", "G-26 iPhone 更多菜单", "G-27 没有依据的回答", "G-28 历史对话", "G-32 空书库 · 地图", "G-32 空书库 · iPhone 书库", "G-30 生成中 · 待整理", "G-30 失败 · 矩阵新列", "G-27 无 API Key · 问书库", "T-X8 离线横幅", "G-34 作者简称统一", "不得出现「再演示一次」", "不得出现「示例原文段落」说明", "读写分屏不得出现侧栏"];
 document.getElementById('testList').innerHTML = TESTS.map(x => `<div><span class="ok">✓</span> ${x}</div>`).join('');
 </script>
 </body>

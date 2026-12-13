@@ -2,7 +2,7 @@ import SwiftUI
 
 /// 设置（G-05 / G-29）：iPad 为居中表单（560 宽、圆角 30），iPhone 为底部全高表单。
 /// 首层严格按原型 ix-atlas-ipad-settings：AI 服务、AI 用量、同步与存储、外观、关于；
-/// 现有的 Key 录入、模型目录、联通测试收进对应行的下一层。
+/// API Key、模型为同一张表单的下一层（G-37，基线 ix-atlas-ipad-settings-key / -model）。
 struct SettingsView: View {
     @Environment(LibraryStore.self) private var store
     @Environment(\.dismiss) private var dismiss
@@ -24,52 +24,97 @@ struct SettingsView: View {
     @State private var hasKey = AIService.currentToken != nil
     @State private var indexBytes: Int64 = 0
     @State private var rebuilding = false
+    @State private var page: Page = .root
+    @State private var savedToken = Keychain.token(for: AIService.provider.rawValue) ?? ""
+    @FocusState private var fieldFocused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private enum Page { case root, key, model }
 
     private var modelIDs: [String] {
         models.isEmpty ? provider.fallbackModels : models.map(\.id)
     }
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                head
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 0) {
+        VStack(spacing: 0) {
+            head
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    switch page {
+                    case .root:
                         serviceGroup
                         usageGroup
                         storageGroup
                         appearanceGroup
                         aboutGroup
+                    case .key: keyPage
+                    case .model: modelPage
                     }
-                    .padding(.horizontal, 20).padding(.top, 4).padding(.bottom, 24)
                 }
-                .scrollIndicators(.hidden)
+                .padding(.horizontal, 20).padding(.top, 4).padding(.bottom, 24)
+                .transition(.opacity)
             }
-            .background(V3.grouped.ignoresSafeArea())
-            .toolbar(.hidden, for: .navigationBar)
+            .id(page)
+            .scrollIndicators(.hidden)
+            .scrollDismissesKeyboard(.interactively)
         }
+        .background(V3.grouped.ignoresSafeArea())
+        .imageScale(.small)
         .modifier(V3SheetSize(width: 560, height: 820))
         .sheet(isPresented: $showAbout) { aboutSheet }
         .task { indexBytes = await Self.indexSize(store.index) }
         .onAppear { hasKey = AIService.currentToken != nil }
+        .onDisappear { persistModel() }
     }
 
-    // MARK: 首层
+    private func go(_ p: Page) {
+        fieldFocused = false
+        if page == .model { persistModel() }
+        // 没保存的 Key 改动在返回时放弃
+        if page == .key { token = savedToken; reveal = false; testResult = nil }
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { page = p }
+    }
+
+    // MARK: 标题栏：首层右侧「完成」；下一层左侧返回「设置」，API Key 页右侧「保存」
 
     private var head: some View {
         ZStack {
-            Text("Settings").font(.headline).accessibilityAddTraits(.isHeader)
-            HStack {
-                Spacer()
-                Button { dismiss() } label: {
-                    Text("Done").font(.v3(16, weight: .semibold)).foregroundStyle(V3.tint)
-                        .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
-                        .contentShape(Rectangle())
+            Group {
+                switch page {
+                case .root: Text("Settings")
+                case .key: Text(verbatim: "API Key")
+                case .model: Text("Model")
                 }
-                .buttonStyle(.plain)
+            }
+            .font(.headline).accessibilityAddTraits(.isHeader)
+            HStack {
+                if page != .root {
+                    headButton("‹ Settings", alignment: .leading) { go(.root) }
+                        .accessibilityLabel("Back")
+                }
+                Spacer()
+                switch page {
+                case .root: headButton("Done", bold: true, alignment: .trailing) { dismiss() }
+                case .key:
+                    headButton("Save", bold: true, alignment: .trailing) { saveToken() }
+                        .disabled(!keyChanged).opacity(keyChanged ? 1 : 0.4)
+                case .model: EmptyView()
+                }
             }
         }
         .padding(.horizontal, 20).padding(.top, 8)
+    }
+
+    private var keyChanged: Bool { token.trimmingCharacters(in: .whitespacesAndNewlines) != savedToken }
+    private var noToken: Bool { token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    private func headButton(_ title: LocalizedStringKey, bold: Bool = false, alignment: Alignment, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).font(.v3(16, weight: bold ? .semibold : .regular)).foregroundStyle(V3.tint)
+                .frame(minWidth: 44, minHeight: 44, alignment: alignment)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private var serviceGroup: some View {
@@ -79,19 +124,19 @@ struct SettingsView: View {
                     ForEach(AIProvider.allCases) { p in Label(p.displayName, image: p.iconAsset).tag(p) }
                 }
             } label: { SettingsRow("Provider", value: Text(verbatim: provider.displayName + " ›")) }
-            NavigationLink { keyPage } label: {
+            Button { go(.key) } label: {
                 SettingsRow("API Key", value: hasKey ? Text("Saved in keychain ›") : Text("Not set ›").foregroundColor(V3.red))
             }
-            NavigationLink { modelPage } label: { SettingsRow("Model", value: Text(verbatim: model + " ›")) }
+            Button { go(.model) } label: { SettingsRow("Model", value: Text(verbatim: model + " ›")) }
         }
     }
 
     private var usageGroup: some View {
         let usage = AIUsage.shared
-        let top = max(1, AIUsage.Kind.shown.map { usage.tokens($0) }.max() ?? 1)
+        let top = max(1, AIUsage.Kind.allCases.map { usage.tokens($0) }.max() ?? 1)
         return VStack(alignment: .leading, spacing: 0) {
             SettingsGroup("AI usage · This month (thousand tokens)") {
-                ForEach(AIUsage.Kind.shown, id: \.self) { kind in
+                ForEach(AIUsage.Kind.allCases, id: \.self) { kind in
                     let n = usage.tokens(kind)
                     UsageRow(title: kind.title, value: AIUsage.thousands(n), fraction: Double(n) / Double(top))
                 }
@@ -155,107 +200,126 @@ struct SettingsView: View {
 
     // MARK: 下一层：API Key
 
+    @ViewBuilder
     private var keyPage: some View {
-        Form {
-            Section {
-                HStack(spacing: 8) {
-                    Group {
-                        if reveal {
-                            TextField("API Key", text: $token)
-                        } else {
-                            SecureField("API Key", text: $token)
-                        }
-                    }
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    Button { reveal.toggle() } label: {
-                        Image(systemName: reveal ? "eye.slash" : "eye")
-                            .foregroundStyle(Ink.muted)
-                            .frame(width: Design.minTap, height: Design.minTap)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(reveal ? Text("Hide API key") : Text("Show API key"))
+        groupTitle(provider.displayName)
+        HStack(spacing: 8) {
+            Group {
+                if reveal {
+                    TextField("Paste API key", text: $token)
+                } else {
+                    SecureField("Paste API key", text: $token)
                 }
-                Button("Save API key") { saveToken() }
-                    .frame(minHeight: Design.minTap)
-                Button { runConnectionTest() } label: {
-                    HStack {
-                        Label("Test connection", systemImage: "antenna.radiowaves.left.and.right")
-                        Spacer()
-                        if testing { ProgressView().controlSize(.small) }
-                    }
-                }
-                .disabled(token.trimmingCharacters(in: .whitespaces).isEmpty || testing || fetchingModels)
-                if let result = testResult { resultLine(result) }
-            } header: {
-                Text(verbatim: provider.displayName)
-            } footer: {
-                Text("Your API key is stored only in this device's keychain.")
             }
+            .focused($fieldFocused)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .submitLabel(.done)
+            .onSubmit { if keyChanged { saveToken() } }
+            .accessibilityIdentifier("api-key-field")
+            Button { reveal.toggle() } label: {
+                Image(systemName: reveal ? "eye.slash" : "eye").font(.system(size: 18)).foregroundStyle(V3.label2)
+                    .frame(width: 24)
+                    .v3TapArea(vertical: 12, horizontal: 10)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(reveal ? Text("Hide API key") : Text("Show API key"))
         }
-        .navigationTitle("API Key")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.visible, for: .navigationBar)
+        .modifier(SettingsFieldChrome())
+        .padding(.top, 6)
+        note("Your API key is stored only in this device's keychain.")
+        card {
+            Button { runConnectionTest() } label: {
+                SettingsRow("Test connection", value: testValue)
+                    .overlay(alignment: .trailing) { if testing { ProgressView().padding(.trailing, 14) } }
+            }
+            .disabled(noToken || testing).opacity(noToken ? 0.4 : 1)
+        }
+        if let result = testResult, !result.ok { failure(result.msg) }
+    }
+
+    private var testValue: Text {
+        if testing { return Text(verbatim: "") }
+        if testResult?.ok == true { return Text("Connected").foregroundColor(V3.green) }
+        return Text("Test ›")
     }
 
     // MARK: 下一层：模型
 
+    @ViewBuilder
     private var modelPage: some View {
-        Form {
-            Section {
-                if customModel {
-                    LabeledContent("Model") {
-                        TextField("Model ID", text: $model)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .onSubmit { persistModel() }
-                    }
-                } else {
-                    Picker("Model", selection: $model) {
-                        ForEach(modelIDs.contains(model) ? modelIDs : [model] + modelIDs, id: \.self) { id in
-                            Text(verbatim: id).tag(id)
-                        }
-                    }
-                    .onChange(of: model) { _, _ in persistModel() }
-                }
-                Button(customModel ? "Choose from list" : "Enter manually") {
+        groupTitle(provider.displayName)
+        card(top: 6) {
+            ForEach(customModel || modelIDs.contains(model) ? modelIDs : [model] + modelIDs, id: \.self) { id in
+                Button {
+                    customModel = false
+                    UserDefaults.standard.set(false, forKey: "aiCustomModel.\(provider.rawValue)")
+                    model = id
                     persistModel()
-                    customModel.toggle()
-                    UserDefaults.standard.set(customModel, forKey: "aiCustomModel.\(provider.rawValue)")
-                    if !customModel && !modelIDs.contains(model) {
-                        model = modelIDs.first ?? provider.defaultModel
-                        persistModel()
-                    }
-                    modelResult = nil
-                }
-                .frame(minHeight: Design.minTap)
-                Button { fetchModels(saveToken: false) } label: {
-                    HStack {
-                        Label("Fetch latest models", systemImage: "arrow.down.circle")
-                        Spacer()
-                        if fetchingModels { ProgressView().controlSize(.small) }
-                    }
-                }
-                .frame(minHeight: Design.minTap)
-                .disabled(token.trimmingCharacters(in: .whitespaces).isEmpty || fetchingModels)
-                if let result = modelResult { resultLine(result) }
-            } header: {
-                Text(verbatim: provider.displayName)
-            } footer: {
-                Text("The model list comes live from the official \(provider.displayName) API. If the provider has no model list, enter a model by hand.")
+                } label: { choiceRow(Text(verbatim: id), on: !customModel && id == model) }
             }
+            Button {
+                customModel = true
+                UserDefaults.standard.set(true, forKey: "aiCustomModel.\(provider.rawValue)")
+                fieldFocused = true
+            } label: { choiceRow(Text("Enter manually"), on: customModel) }
         }
-        .navigationTitle("Model")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.visible, for: .navigationBar)
-        .onDisappear { persistModel() }
+        if customModel {
+            TextField("Model ID", text: $model)
+                .focused($fieldFocused)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.done)
+                .onSubmit { persistModel() }
+                .modifier(SettingsFieldChrome())
+                .padding(.top, 10)
+        }
+        card {
+            Button { fetchModels() } label: {
+                SettingsRow("Fetch latest models", value: fetchingModels ? Text(verbatim: "") : Text("Fetch ›"))
+                    .overlay(alignment: .trailing) { if fetchingModels { ProgressView().padding(.trailing, 14) } }
+            }
+            .disabled(noToken || fetchingModels).opacity(noToken ? 0.4 : 1)
+        }
+        if let result = modelResult {
+            if result.ok { note(verbatim: result.msg) } else { failure(result.msg) }
+        }
+        note("The model list comes live from the official \(provider.displayName) API. If the provider has no model list, enter a model by hand.")
     }
 
-    private func resultLine(_ result: (ok: Bool, msg: String)) -> some View {
-        Label(result.msg, systemImage: result.ok ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
-            .font(.caption)
-            .foregroundStyle(result.ok ? Ink.green : Ink.amber)
+    private func choiceRow(_ title: Text, on: Bool) -> some View {
+        HStack(spacing: 10) {
+            title.font(.v3(15.5)).foregroundStyle(V3.label)
+            Spacer(minLength: 8)
+            if on { Image(systemName: "checkmark.circle").font(.v3(17, upTo: .xxLarge)).foregroundStyle(V3.label2) }
+        }
+        .modifier(SettingsRowChrome())
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    private func groupTitle(_ name: String) -> some View {
+        Text(verbatim: name).font(.footnote).foregroundStyle(V3.label2).padding(.horizontal, 4).padding(.top, 18)
+    }
+
+    private func card<C: View>(top: CGFloat = 18, @ViewBuilder _ content: () -> C) -> some View {
+        VStack(spacing: 0) { content() }
+            .buttonStyle(.plain)
+            .padding(.top, -0.5)
+            .background(V3.cell)
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .padding(.top, top)
+    }
+
+    private func note(_ text: LocalizedStringKey) -> some View {
+        Text(text).font(.caption).foregroundStyle(V3.label2).padding(.horizontal, 4).padding(.vertical, 6)
+    }
+
+    private func note(verbatim text: String) -> some View {
+        Text(verbatim: text).font(.caption).foregroundStyle(V3.label2).padding(.horizontal, 4).padding(.top, 6)
+    }
+
+    private func failure(_ text: String) -> some View {
+        Text(verbatim: text).font(.caption).foregroundStyle(V3.red).padding(.horizontal, 4).padding(.vertical, 6)
     }
 
     private func selectProvider(_ p: AIProvider) {
@@ -265,6 +329,7 @@ struct SettingsView: View {
         fetchingModels = false
         UserDefaults.standard.set(p.rawValue, forKey: "aiProvider")
         token = Keychain.token(for: p.rawValue) ?? ""
+        savedToken = token
         model = UserDefaults.standard.string(forKey: "aiModel.\(p.rawValue)") ?? p.defaultModel
         models = SettingsView.savedModels(for: p)
         customModel = UserDefaults.standard.bool(forKey: "aiCustomModel.\(p.rawValue)")
@@ -275,32 +340,30 @@ struct SettingsView: View {
 
     private func persistModel() {
         let value = model.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !value.isEmpty else { return }
+        guard !value.isEmpty else {
+            // 手动输入留空：恢复为当前正在用的模型
+            model = AIService.model
+            return
+        }
         model = value
         UserDefaults.standard.set(value, forKey: "aiModel.\(provider.rawValue)")
     }
 
     private func saveToken() {
         let key = token.trimmingCharacters(in: .whitespacesAndNewlines)
-        token = key
         if let error = Keychain.setToken(key, for: provider.rawValue) {
             testResult = (false, error)
-        } else {
-            hasKey = AIService.currentToken != nil
-            testResult = (true, String(localized: "\(provider.displayName) API key saved"))
+            return
         }
+        token = key
+        savedToken = key
+        hasKey = AIService.currentToken != nil
+        go(.root)
     }
 
-    private func fetchModels(saveToken: Bool) {
+    private func fetchModels() {
         let key = token.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else { return }
-        if saveToken {
-            if let error = Keychain.setToken(key, for: provider.rawValue) {
-                modelResult = (false, error)
-                return
-            }
-            token = key
-        }
         let p = provider
         fetchingModels = true
         modelResult = nil
@@ -418,6 +481,17 @@ struct SettingsGroup<Content: View>: View {
                 .background(V3.cell)
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
+    }
+}
+
+/// 原型 .field：高 44、圆角 12、fill3 底
+struct SettingsFieldChrome: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .font(.v3(16))
+            .padding(.horizontal, 12).padding(.vertical, 4)
+            .frame(minHeight: 44)
+            .background(V3.fill3, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 }
 

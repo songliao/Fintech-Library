@@ -61,16 +61,6 @@
         }
       }
     },
-    "%@ API key saved": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ API Key 已保存"
-          }
-        }
-      }
-    },
     "%@ et al.%@": {
       "localizations": {
         "zh-Hans": {
@@ -1321,16 +1311,6 @@
         }
       }
     },
-    "Choose from list": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "从列表选择"
-          }
-        }
-      }
-    },
     "Choose topic…": {
       "localizations": {
         "zh-Hans": {
@@ -1515,6 +1495,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "概念："
+          }
+        }
+      }
+    },
+    "Connected": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连接成功"
           }
         }
       }
@@ -2065,6 +2055,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "获取最新模型"
+          }
+        }
+      }
+    },
+    "Fetch ›": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "获取 ›"
           }
         }
       }
@@ -3505,6 +3505,16 @@
         }
       }
     },
+    "Paste API key": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "粘贴 API Key"
+          }
+        }
+      }
+    },
     "Paste a WeChat article or web page link": {
       "localizations": {
         "zh-Hans": {
@@ -4013,12 +4023,12 @@
         }
       }
     },
-    "Save API key": {
+    "Save": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "保存 API Key"
+            "value": "保存"
           }
         }
       }
@@ -4703,6 +4713,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "联通测试"
+          }
+        }
+      }
+    },
+    "Test ›": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "测试 ›"
           }
         }
       }
@@ -5435,6 +5455,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "HTTP 状态未知"
+          }
+        }
+      }
+    },
+    "‹ Settings": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "‹ 设置"
           }
         }
       }

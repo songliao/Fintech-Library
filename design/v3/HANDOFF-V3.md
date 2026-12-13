@@ -13,7 +13,7 @@
 | 依据 | 位置 | 用途 |
 |---|---|---|
 | 可交互原型 | `design/v3/site/v3-atlas.html`（含 `shared.css`、`shared.js`） | 看布局、文案、交互、各种状态。顶部可切换「屏 / 设备 / 状态」 |
-| 基线截图 119 张 | `design/v3/site/baseline/m0/*.webp`（1:1 原尺寸、无损） | 像素级对照：iPad 横屏 1376×1032、iPad 竖屏 1032×1376、iPhone 402×874 |
+| 基线截图 125 张 | `design/v3/site/baseline/m0/*.webp`（1:1 原尺寸、无损） | 像素级对照：iPad 横屏 1376×1032、iPad 竖屏 1032×1376、iPhone 402×874 |
 | 规格与「不该出现」清单 | `TODO-V3.md` §3（尺寸、色值）、§4（逐屏）、§9（缺口 G-01…G-35） | 每屏验收必须同时核对「该出现」和「不该出现」 |
 | 原型源码哈希 | `design/v3/baseline/m0-SHA256SUMS.txt` | 原型被改动时要能发现 |
 
@@ -55,7 +55,7 @@
 | M5 打磨上线（含合并前对 M0–M4 的审计与修复） | ✅ |
 
 - 版本 1.9.0，代码在 `main`。M5 的改动清单、审计修复、与基线保留的差异，见 `TODO-V3.md` §14 的最后三行。
-- 发布 TestFlight：仓库所有者打 `v1.9.0` 标签触发（见根目录 `RELEASE.md`）。推送 `main` 不会触发发布。
+- 发布 TestFlight：`v1.9.0` 标签已推送，但仓库的 Actions 处于关闭状态，没有触发。开启后在 Actions → 发布 iOS（TestFlight）→ Run workflow 选 `main` 运行。推送 `main` 不会触发发布。
 - GitHub Pages：`gh-pages` 分支已推送，仓库管理员需在 Settings → Pages 选择 `gh-pages` / `(root)`。
 
 ### 还没做、需要真机或真实 Key 的验收
@@ -177,11 +177,8 @@ TEST_RUNNER_FLIB_SEED_DIR=<种子目录> xcodebuild test -project FintechLibrary
 
 | 编号 | 内容 |
 |---|---|
-| **G-35** | 文献详情入口：暂为长按书库行 / 地图文献节点出现「文献详情」，原型没有 |
-| **G-36** | 「AI 用量」按原型只有 5 类，不含「重排与翻译」；这部分已记录但不显示 |
-| **G-37** | 设置里 API Key、模型的下一层页面，原型没有画 |
-| G-31 | 英文文案已全部翻译，待确认 |
 | Pages | 需要仓库管理员在 Settings → Pages 开启一次 |
+| Actions | 仓库的 GitHub Actions 处于关闭状态，TestFlight 流水线跑不起来，需要开启 |
 
 实现上的约定：
 - 界面文案的 key 是英文，中文在 `Sources/Localizable.xcstrings`；新增文案两种语言都要写，中文逐字照原型。
@@ -211,6 +208,7 @@ TEST_RUNNER_FLIB_SEED_DIR=<种子目录> xcodebuild test -project FintechLibrary
 ## 7. 安全与协作约束
 
 - **仓库是公开的**。安全问题细节只放在单独提交给老板的审计报告里，不进仓库、不进 Pages。M0 时 TODO §12 里的一处安全描述已从提交历史中改写清除，不要再写回去。
+- 提交身份：本仓库只用 `939049845@qq.com`，不得出现其他工作邮箱。
 - 不提交密钥、Token、个人数据；文献 PDF 不进仓库（`.gitignore` 已排除）。
 - 不直接改 `main`，功能都在分支上做。合并 `main`、开启 Pages、TestFlight 都要用户确认。
 - 和用户沟通用中文；代码标识符、提交信息、AI 提示词用英文；代码注释可以写中文。

@@ -19,6 +19,11 @@ final class V3BaselineUITests: AtlasUITestCase {
         shot("atlas-ipad-light", settle: 2)
         tapContaining("文献，Empirical Asset Pricing")
         shot("ix-atlas-ipad-node-gkx20")
+        // G-35：长按文献节点
+        app.buttons.matching(NSPredicate(format: "label CONTAINS '文献，Honey'")).firstMatch.press(forDuration: 1.5)
+        XCTAssertTrue(button("文献详情").waitForExistence(timeout: 3))
+        shot("ix-atlas-ipad-detail-menu")
+        dismissPopover()
         tapContaining("文献，Common Risk Factors")
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH '随机矩阵与协方差清洗'")).firstMatch.tap()
         shot("ix-atlas-ipad-topic-focus")
@@ -59,20 +64,48 @@ final class V3BaselineUITests: AtlasUITestCase {
         try launch(extra: UsageArgument.make())
         tap("设置")
         XCTAssertTrue(any("AI 用量 · 本月（千 tokens）").waitForExistence(timeout: 5))
-        XCTAssertTrue(any("92.0").exists, "合计 = 5 类之和")
+        XCTAssertTrue(any("155.7").exists, "合计 = 6 类之和（含重排与翻译）")
         shot("ix-atlas-ipad-settings")
         // 4.1 / G-05 不该出现
         XCTAssertFalse(any("AI 三个层次").exists)
-        tapContaining("API Key")
-        XCTAssertTrue(app.secureTextFields.firstMatch.waitForExistence(timeout: 3))
-        shot("settings-ipad-key")
-        app.navigationBars.buttons.firstMatch.tap()
-        tapContaining("模型")
-        XCTAssertTrue(button("获取最新模型").waitForExistence(timeout: 3))
-        shot("settings-ipad-model")
-        app.navigationBars.buttons.firstMatch.tap()
+        settingsSubpages(prefix: "ix-atlas-ipad-settings", manual: false)
         tap("完成")
         XCTAssertFalse(any("同步与存储").waitForExistence(timeout: 1))
+    }
+
+    /// G-37：API Key 与模型两页，及返回首层
+    private func settingsSubpages(prefix: String, manual: Bool) {
+        tapContaining("API Key")
+        let field = app.secureTextFields["api-key-field"]
+        XCTAssertTrue(field.waitForExistence(timeout: 3))
+        XCTAssertFalse(button("保存").isEnabled, "没有改动时不能保存")
+        field.tap()
+        field.typeText("sk-demo-0000000000003f2a")
+        XCTAssertTrue(button("保存").isEnabled)
+        shot(prefix + "-key")
+        tap("返回")
+        XCTAssertTrue(any("AI 用量 · 本月（千 tokens）").waitForExistence(timeout: 3), "返回首层")
+        tapContaining("模型")
+        XCTAssertTrue(any("获取最新模型").waitForExistence(timeout: 3))
+        if manual {
+            tap("手动输入")
+            XCTAssertTrue(app.textFields["模型 ID"].waitForExistence(timeout: 3))
+        }
+        shot(prefix + "-model")
+        tapContaining("deepseek-chat")
+        tap("返回")
+        XCTAssertTrue(any("deepseek-chat").waitForExistence(timeout: 3))
+    }
+
+    func testPhoneSettings() throws {
+        guard isPhone else { throw XCTSkip("iPhone only") }
+        try launch(AtlasSeed(pending: Self.phoneQueue), extra: UsageArgument.make())
+        tap("书库")
+        tap("设置")
+        XCTAssertTrue(any("重排与翻译").waitForExistence(timeout: 5))
+        shot("ix-library-iphone-settings")
+        settingsSubpages(prefix: "ix-library-iphone-settings", manual: true)
+        tap("完成")
     }
 
     func testPadMatrix() throws {
@@ -384,7 +417,7 @@ enum UsageArgument {
     static func make() -> [String] {
         let c = Calendar(identifier: .gregorian).dateComponents([.year, .month], from: Date())
         let month = String(format: "%04d-%02d", c.year!, c.month!)
-        let json = "{\"\(month)\":{\"catalog\":18200,\"citation\":6100,\"card\":3400,\"matrix\":22800,\"ask\":41500}}"
+        let json = "{\"\(month)\":{\"catalog\":18200,\"citation\":6100,\"card\":3400,\"matrix\":22800,\"ask\":41500,\"reader\":63700}}"
         return ["-aiUsage.v1", "<" + Data(json.utf8).map { String(format: "%02x", $0) }.joined() + ">"]
     }
 }

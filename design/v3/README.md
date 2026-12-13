@@ -10,10 +10,10 @@ V3 方案的唯一设计依据。开发实现必须与这里的可交互原型�
 |---|---|
 | `TODO-V3.md` | 落地计划：需求原话、防偏离规则、设计规范、逐屏界面清单、数据与 AI 任务、缺口补法、决策、里程碑、测试 |
 | `site/` | 可交互原型站（部署到 GitHub Pages 的就是这个目录）：`index.html` 为 V3 介绍页（中英双语），`spec.html` 为设计规格，`v3-atlas.html` 为原型，`app/` 为 App 截图 |
-| `site/baseline/m0/` | M0 设计基线：119 张 1:1 原尺寸截图（无损 WebP） |
+| `site/baseline/m0/` | M0 设计基线：125 张 1:1 原尺寸截图（无损 WebP） |
 | `baseline/m0-SHA256SUMS.txt` | M0 原型源码的 SHA-256 |
 | `baseline/v1-frozen/` | 初版冻结原型（源码 + SHA-256 + 16 张截图），只用于追溯 |
-| `tests/e2e-v3.cjs` | 原型交互自测（50 条） |
+| `tests/e2e-v3.cjs` | 原型交互自测（56 条） |
 | `tests/baseline-v3.cjs` | 重新生成基线截图 |
 | `tests/imgdiff.py` | 两组截图逐像素对比（实现阶段做 UI 回归） |
 | `tests/compare-baseline.py` | 把 `V3BaselineUITests` 的截图与同名基线并排导出，供逐张核对 |
@@ -30,7 +30,7 @@ cd design/v3/site && python3 -m http.server 8806 --bind 127.0.0.1
 ```bash
 cd design/v3/tests && npm install            # 安装 playwright-core
 npx playwright-core install chromium         # 首次需要下载浏览器
-node e2e-v3.cjs http://127.0.0.1:8806/v3-atlas.html          # 期望：50/50 通过
+node e2e-v3.cjs http://127.0.0.1:8806/v3-atlas.html          # 期望：56/56 通过
 node baseline-v3.cjs http://127.0.0.1:8806/v3-atlas.html /tmp/new-shots
 python3 imgdiff.py ../site/baseline/m0 /tmp/new-shots         # 期望：全部 0.00%
 ```

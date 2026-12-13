@@ -33,6 +33,12 @@ I('ix-atlas-ipad-rel-notes', 'atlas', 'ipad', ['[data-act=rel][data-v=notes]']);
 I('ix-atlas-ipad-import', 'atlas', 'ipad', ['.fl-side [data-act=ov][data-v=import]']);
 I('ix-atlas-ipad-linkimport', 'atlas', 'ipad', ['.fl-side [data-act=ov][data-v=import]', '.pop [data-v=linkimport]']);
 I('ix-atlas-ipad-settings', 'atlas', 'ipad', ['[data-act=ov][data-v=settings]']);
+I('ix-atlas-ipad-settings-key', 'atlas', 'ipad', ['[data-act=ov][data-v=settings]', '[data-v=setkey]']);
+I('ix-atlas-ipad-settings-model', 'atlas', 'ipad', ['[data-act=ov][data-v=settings]', '[data-v=setmodel]']);
+I('ix-atlas-ipad-detail-menu', 'atlas', 'ipad', [['right', '.pnode[data-v=lw04]']]);
+I('ix-library-iphone-settings', 'library', 'iphone', ['[data-act=ov][data-v=settings]']);
+I('ix-library-iphone-settings-key', 'library', 'iphone', ['[data-act=ov][data-v=settings]', '[data-v=setkey]']);
+I('ix-library-iphone-settings-model', 'library', 'iphone', ['[data-act=ov][data-v=settings]', '[data-v=setmodel]', '[data-act=modelmanual]']);
 I('ix-atlas-ipad-search', 'atlas', 'ipad', ['.fl-side .search']);
 I('ix-atlas-ipadp-sidebar', 'atlas', 'ipadp', ['.sidetoggle']);
 I('ix-atlas-iphone-map', 'atlas', 'iphone', ['[data-act=phmap]']);
@@ -70,6 +76,7 @@ I('ix-library-iphone-topic', 'library', 'iphone', ['[data-act=libtopic][data-v=r
     await p.evaluate(() => { const n = document.querySelector('#opt [data-o=notes]'); if (n && n.classList.contains('on')) n.click(); });
     await p.waitForTimeout(250);
     for (const step of steps) {
+      if (Array.isArray(step) && step[0] === 'right') { await p.click(`[data-screen=${d}] ${step[1]}`, { timeout: 3000, button: 'right' }); await p.waitForTimeout(wait || 350); continue; }
       if (Array.isArray(step)) { await p.waitForTimeout(step[1]); continue; }
       await p.click(`[data-screen=${d}] ${step}`, { timeout: 3000 });
       await p.waitForTimeout(wait || 350);

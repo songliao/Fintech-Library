@@ -5,12 +5,9 @@ import Observation
 @MainActor
 @Observable
 final class AIUsage {
-    /// 设置页展示的 5 类（G-29）。reader（重排与翻译）只记录、不展示，见 TODO §9 G-36。
+    /// 设置页按此顺序展示（G-29、G-36）；reader = 重排与翻译
     enum Kind: String, CaseIterable {
-        case catalog, citation, card, matrix, ask
-        case reader
-
-        static let shown: [Kind] = [.catalog, .citation, .card, .matrix, .ask]
+        case catalog, citation, card, matrix, ask, reader
     }
 
     static let shared = AIUsage(defaults: .standard)
@@ -39,7 +36,7 @@ final class AIUsage {
     }
 
     func total(at date: Date = Date()) -> Int {
-        Kind.shown.reduce(0) { $0 + tokens($1, at: date) }
+        Kind.allCases.reduce(0) { $0 + tokens($1, at: date) }
     }
 
     /// 千 tokens，保留一位小数

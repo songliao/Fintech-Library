@@ -65,7 +65,7 @@ final class M5Tests: XCTestCase {
         usage.add(700, kind: .ask, at: nov.addingTimeInterval(-86_400 * 60))
         usage.add(0, kind: .card)
         XCTAssertEqual(usage.tokens(.ask), 1500)
-        XCTAssertEqual(usage.total(), 2000, "合计只含界面展示的 5 类")
+        XCTAssertEqual(usage.total(), 11_000, "合计含重排与翻译（G-36）")
         XCTAssertEqual(AIUsage(defaults: d).tokens(.matrix), 500)
         XCTAssertEqual(AIUsage.thousands(41_500), "41.5")
     }

@@ -23,6 +23,8 @@ enum V3 {
                                               startPoint: .topLeading, endPoint: .bottomTrailing)
 
     // 系统语义色
+    /// 分段控件选中块（原型 .seg .on：浅色白、深色 #636366）
+    static let segmentOn = dynamic(light: (0xFFFFFF, 1), dark: (0x636366, 1))
     static let label = Color(uiColor: .label)
     static let label2 = Color(uiColor: .secondaryLabel)
     static let label3 = Color(uiColor: .tertiaryLabel)
@@ -108,6 +110,46 @@ extension View {
     }
 }
 
+// MARK: - T-X5 / T-X6 辅助
+
+extension View {
+    /// 原型 .pop：弹出菜单。背景用材质保证压在内容上时文字可读；默认出现在按钮下方
+    func v3Popover<C: View>(isPresented: Binding<Bool>, edge: Edge = .top, @ViewBuilder content: @escaping () -> C) -> some View {
+        popover(isPresented: isPresented, arrowEdge: edge) {
+            content()
+                .imageScale(.small)
+                .presentationBackground(.regularMaterial)
+                .presentationCompactAdaptation(.popover)
+        }
+    }
+
+    /// 视觉尺寸按原型不变，只把可点范围向外扩到约 44pt（T-X6）
+    func v3TapArea(vertical dy: CGFloat, horizontal dx: CGFloat = 0) -> some View {
+        contentShape(.interaction, TapRect(dx: dx, dy: dy))
+    }
+
+    /// 空间固定的控件（标签栏、Dock）：字号不随动态字体放大，长按显示系统「大内容查看器」
+    func v3LargeContent(_ title: LocalizedStringKey, icon: String) -> some View {
+        accessibilityShowsLargeContentViewer { Label(title, systemImage: icon) }
+    }
+
+    /// 「减少动态效果」时关闭本层所有动画，状态直接切换
+    func v3Motion() -> some View { modifier(MotionGate()) }
+}
+
+struct TapRect: Shape {
+    var dx: CGFloat
+    var dy: CGFloat
+    func path(in rect: CGRect) -> Path { Path(rect.insetBy(dx: -dx, dy: -dy)) }
+}
+
+private struct MotionGate: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    func body(content: Content) -> some View {
+        content.transaction { t in if reduceMotion { t.animation = nil; t.disablesAnimations = true } }
+    }
+}
+
 // MARK: - 画布点阵
 
 struct DotCanvas: View {
@@ -140,7 +182,7 @@ struct AIBadge: View {
     var body: some View {
         Label(text, systemImage: "sparkles")
             .labelStyle(TightLabelStyle(spacing: 4))
-            .font(.system(size: 11, weight: .bold))
+            .font(.v3(11, weight: .bold))
             .tracking(0.2)
             .foregroundStyle(V3.aiText)
             .padding(.horizontal, 7)
@@ -166,7 +208,7 @@ struct CiteChip: View {
     var on = false
     var body: some View {
         Text("\(index)")
-            .font(.system(size: 12, weight: .bold).monospacedDigit())
+            .font(.v3(12, weight: .bold).monospacedDigit())
             .foregroundStyle(on ? Color.white : V3.tint)
             .padding(.horizontal, 5)
             .frame(minWidth: 20, minHeight: 20)
@@ -189,13 +231,13 @@ struct V3ButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .labelStyle(TightLabelStyle(spacing: 6))
-            .font(.system(size: small ? 14 : 15, weight: .semibold))
+            .font(.v3(small ? 14 : 15, weight: .semibold))
             .foregroundStyle(filled ? Color.white : V3.tint)
-            .padding(.horizontal, 16)
-            .frame(height: small ? 32 : 36)
+            .padding(.horizontal, 16).padding(.vertical, 4)
+            .frame(minHeight: small ? 32 : 36)
             .background(filled ? V3.tint : V3.fill3, in: Capsule())
             .opacity(configuration.isPressed ? 0.7 : 1)
-            .contentShape(Capsule())
+            .v3TapArea(vertical: small ? 6 : 4)
     }
 }
 
@@ -212,8 +254,8 @@ struct V3IconButtonStyle: ButtonStyle {
             .background { if let background { Circle().fill(background) } }
             .modifier(OptionalGlass(on: glass, shape: Circle()))
             .opacity(configuration.isPressed ? 0.7 : 1)
-            .contentShape(Circle())
-            .frame(minWidth: 44, minHeight: 44)
+            // 布局占位按原型尺寸，点击区另外扩到 44
+            .v3TapArea(vertical: max(0, (44 - size) / 2), horizontal: max(0, (44 - size) / 2))
     }
 }
 
@@ -233,10 +275,11 @@ struct V3SearchFieldStyle: ViewModifier {
             Image(systemName: "magnifyingglass").foregroundStyle(V3.label2)
             content
         }
-        .font(.system(size: 17))
-        .padding(.horizontal, 10)
-        .frame(height: 36)
+        .font(.v3(17))
+        .padding(.horizontal, 10).padding(.vertical, 4)
+        .frame(minHeight: 36)
         .background(V3.fill3, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .v3TapArea(vertical: 4)
     }
 }
 
@@ -248,12 +291,12 @@ struct V3Chip<Label: View>: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 5) { label }
-                .font(.system(size: 13, weight: .medium))
+                .font(.v3(13, weight: .medium))
                 .foregroundStyle(on ? Color.white : V3.label)
-                .padding(.horizontal, 11)
-                .frame(height: 28)
+                .padding(.horizontal, 11).padding(.vertical, 3)
+                .frame(minHeight: 28)
                 .background(on ? V3.tint : V3.fill3, in: Capsule())
-                .contentShape(Capsule())
+                .v3TapArea(vertical: 8)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(on ? .isSelected : [])
@@ -269,7 +312,7 @@ struct V3EmptyCard<Actions: View>: View {
     @ViewBuilder var actions: Actions
     var body: some View {
         VStack(spacing: 0) {
-            Image(systemName: icon).font(.system(size: 46)).foregroundStyle(V3.tint)
+            Image(systemName: icon).font(.v3(46)).foregroundStyle(V3.tint)
             Text(title).font(.title3.weight(.semibold)).padding(.top, 8)
             Text(message).font(.subheadline).foregroundStyle(V3.label2).multilineTextAlignment(.center)
                 .padding(.top, 8).padding(.bottom, 18)

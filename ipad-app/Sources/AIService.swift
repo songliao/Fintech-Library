@@ -10,10 +10,10 @@ enum AIError: LocalizedError {
     case empty
     var errorDescription: String? {
         switch self {
-        case .noToken: return "尚未配置 API Key。请到设置中选择服务商并填入后重试。"
-        case .noPDF: return "无法读取 PDF 原文。"
-        case .http(let m): return "AI 服务接口错误：\(m)"
-        case .empty: return "模型未返回内容，请重试。"
+        case .noToken: return String(localized: "No API key yet. Choose a provider in Settings, add a key and try again.")
+        case .noPDF: return String(localized: "The original PDF can't be read.")
+        case .http(let m): return String(localized: "AI service error: \(m)")
+        case .empty: return String(localized: "The model returned nothing. Please try again.")
         }
     }
 }
@@ -69,6 +69,14 @@ enum AIService {
         "11) 标题与章节标题末尾的脚注角标（*、†、‡、上标数字、[n]、(n)）以及紧随其后的角标说明文字都是排版噪声，输出时删除，不要并入标题；",
         "12) 生成的表格、公式与图片不得超出正文宽度，长内容用内部可横向滚动的容器承载，不要让整页出现横向滚动。",
     ].joined(separator: "\n")
+
+    /// 归纳、解读、回答等 AI 产出的语言跟随界面：中文界面出简体中文，其余出英文（逐段翻译的目标语言不变，仍为中文）
+    static var outputLanguage: String {
+        (Bundle.main.preferredLocalizations.first ?? "en").hasPrefix("zh") ? "Simplified Chinese" : "English"
+    }
+
+    /// 字数上限按中文定；英文同样内容约需 3 倍字符
+    static func limit(_ n: Int) -> Int { outputLanguage == "English" ? n * 3 : n }
 
     static var provider: AIProvider { .current }
     static var model: String {
@@ -183,6 +191,7 @@ enum AIService {
         ]
         if provider == .deepseek {
             body["thinking"] = ["type": "disabled"]
+            body["stream_options"] = ["include_usage": true]
         }
         var lastErr: Error = AIError.empty
         for attempt in 0..<2 {
@@ -193,7 +202,7 @@ enum AIService {
                 req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
                 req.timeoutInterval = 240
                 req.httpBody = try JSONSerialization.data(withJSONObject: body)
-                onEvent?("连接 \(provider.displayName)…")
+                onEvent?(String(localized: "Connecting to \(provider.displayName)…"))
                 // 连接看门狗：20 秒未收到响应头即判定网络不通（区别于用户取消）
                 let timedOut = WatchdogFlag()
                 let streamTask = Task { try await URLSession.shared.bytes(for: req) }
@@ -209,7 +218,7 @@ enum AIService {
                 } catch is CancellationError {
                     watchdog.cancel()
                     if timedOut.isMarked() {
-                        throw AIError.http("无法连接 \(provider.apiBaseURL)（20 秒无响应）。若设备开启了代理/VPN，请关闭或更换节点后重试")
+                        throw AIError.http(String(localized: "Can't connect to \(provider.apiBaseURL) (no response in 20 seconds). If a proxy or VPN is on, turn it off or switch servers, then try again"))
                     }
                     throw CancellationError()
                 }
@@ -234,23 +243,24 @@ enum AIService {
                     guard line.hasPrefix("data: ") else { continue }
                     let payload = String(line.dropFirst(6))
                     if payload == "[DONE]" { break }
-                    guard let obj = try? JSONSerialization.jsonObject(with: Data(payload.utf8)) as? [String: Any],
-                          let choices = obj["choices"] as? [[String: Any]],
+                    guard let obj = try? JSONSerialization.jsonObject(with: Data(payload.utf8)) as? [String: Any] else { continue }
+                    AIUsage.record(obj, kind: .reader)
+                    guard let choices = obj["choices"] as? [[String: Any]],
                           let delta = choices.first?["delta"] as? [String: Any] else { continue }
                     if let think = delta["reasoning_content"] as? String {
                         reasoning += think.count
                         if reasoning - lastReport >= 300 {
                             lastReport = reasoning
-                            onEvent?("模型思考中 \(reasoning) 字…")
+                            onEvent?(String(localized: "Model is thinking: \(reasoning) characters…"))
                         }
                         continue
                     }
                     if let piece = delta["content"] as? String {
-                        if out.isEmpty { onEvent?("已开始输出正文") }
+                        if out.isEmpty { onEvent?(String(localized: "Started writing")) }
                         out += piece
                         if out.count - lastReport >= 500 {
                             lastReport = reasoning + out.count
-                            onEvent?("已生成 \(out.count) 字…")
+                            onEvent?(String(localized: "\(out.count) characters written…"))
                         }
                     }
                 }
@@ -309,8 +319,8 @@ enum MetadataError: LocalizedError {
     case noText
     var errorDescription: String? {
         switch self {
-        case .badJSON(let m): return "AI 返回的识别结果无法解析：\(m)"
-        case .noText: return "未能从 PDF 提取到足够文本，无法补全元数据"
+        case .badJSON(let m): return String(localized: "The AI result could not be parsed: \(m)")
+        case .noText: return String(localized: "The PDF doesn't contain enough text to complete the details")
         }
     }
 }
@@ -331,8 +341,15 @@ extension AIService {
         "8) methods：1～3 个研究方法标签（中文短语，如\"Fama-MacBeth 回归\"、\"收缩估计\"），用于找出方法相同的文献。",
     ].joined(separator: "\n")
 
+    /// 编目 / 投研提示词按中文产出写成；界面不是中文时，用这一行覆盖产出语言
+    static var languageNote: String {
+        outputLanguage == "English"
+            ? "[[OUTPUT LANGUAGE]] Write topics, abstractZh, tldr, suggestedTopic (if new), reason and methods in English, whatever the instructions above say about Chinese. Use \"Key findings:\" instead of the Chinese label.\n\n"
+            : ""
+    }
+
     /// 非流式调用，返回 assistant 文本
-    static func jsonCall(token: String, system: String, user: String, maxTokens: Int) async throws -> String {
+    static func jsonCall(token: String, system: String, user: String, maxTokens: Int, usage: AIUsage.Kind) async throws -> String {
 #if DEBUG
         if FakeAI.enabled { return try await FakeAI.json(system: system, user: user) }
         if ProcessInfo.processInfo.environment["FLIB_UI_TEST"] == "1" {
@@ -370,8 +387,9 @@ extension AIService {
                     if (status == 429 || status >= 500) && attempt == 0 { lastErr = e; continue }
                     throw e
                 }
-                guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                      let choices = obj["choices"] as? [[String: Any]],
+                guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw AIError.empty }
+                AIUsage.record(obj, kind: usage)
+                guard let choices = obj["choices"] as? [[String: Any]],
                       let message = choices.first?["message"] as? [String: Any],
                       let content = message["content"] as? String,
                       !content.isEmpty else { throw AIError.empty }
@@ -380,6 +398,7 @@ extension AIService {
                 if attempt == 0, case .http = e { lastErr = e; continue }
                 throw e
             } catch {
+                try Task.checkCancellation()
                 if attempt == 0 { lastErr = error; continue }
                 throw error
             }
@@ -449,7 +468,7 @@ extension AIService {
 
         let topicNames = store.knowledge.topics.map(\.name)
         let header = "[[LIBRARY TOPICS]]\n" + (topicNames.isEmpty ? "（暂无）" : topicNames.joined(separator: "；")) + "\n\n"
-        let raw = try await jsonCall(token: token, system: analyzePrompt, user: header + sample, maxTokens: 2000)
+        let raw = try await jsonCall(token: token, system: analyzePrompt, user: Self.languageNote + header + sample, maxTokens: 2000, usage: .catalog)
         let cleaned = stripJSONFence(raw)
         guard let obj = try? JSONSerialization.jsonObject(with: Data(cleaned.utf8)) as? [String: Any] else {
             throw MetadataError.badJSON(String(cleaned.prefix(120)))
@@ -508,14 +527,14 @@ extension AIService {
         let suggestedNew = (suggestedTopicId == nil && !suggestedName.isEmpty) ? suggestedName : nil
 
         store.update(id) { d in
-            if !tldr.isEmpty { d.tldr = String(tldr.prefix(60)) }
+            if !tldr.isEmpty { d.tldr = String(tldr.prefix(limit(60))) }
             if !methods.isEmpty { d.methods = Array(methods.prefix(3)) }
             if isPending, d.triageStatus != .accepted {
                 var t = d.triage ?? Triage(status: .pending)
                 t.suggestedTopicId = suggestedTopicId
                 t.suggestedNewTopic = suggestedNew
                 t.confidence = suggestedName.isEmpty ? nil : confidence.map { min(100, max(0, $0)) }
-                t.reason = reason.isEmpty ? nil : String(reason.prefix(40))
+                t.reason = reason.isEmpty ? nil : String(reason.prefix(limit(40)))
                 d.triage = t
             }
             let fallbackTitle = (d.id as NSString).deletingPathExtension
@@ -554,6 +573,8 @@ extension AIService {
         for id in ids {
             store.aiAnalyzing.insert(id)
         }
+        // 待整理的文献在卡片内显示编目状态与重试，不再叠加提示条
+        let inInbox = ids.allSatisfy { store.data.docs[$0]?.triageStatus != .accepted }
         var failed = 0
         for id in ids {
             defer { store.aiAnalyzing.remove(id) }
@@ -565,15 +586,16 @@ extension AIService {
             } catch {
                 store.aiFailed[id] = error
                 failed += 1
-                if failed == 1 { store.toast("AI 识别失败：\(error.localizedDescription)", kind: .danger) }
+                if failed == 1 && !inInbox { store.toast(String(localized: "AI cataloging failed: \(error.localizedDescription)"), kind: .danger) }
             }
         }
         // D-3：编目补全了标题 / 作者 / 年份后，重新解析引用关系
         store.refreshCitations()
+        if inInbox { return }
         if failed == 0 {
-            store.toast("AI文献管理员已完成：分类归档、补全来源与基本信息", kind: .success)
+            store.toast(String(localized: "AI librarian finished: filed, with source and basic details completed"), kind: .success)
         } else {
-            store.toast("AI文献管理员处理完成，\(failed)/\(ids.count) 篇失败（可在详情页重试）", kind: .danger)
+            store.toast(String(localized: "AI librarian finished. \(failed) of \(ids.count) papers failed (you can retry from the details page)."), kind: .danger)
         }
     }
 
@@ -601,7 +623,7 @@ extension AIService {
         guard extracted.trimmingCharacters(in: .whitespacesAndNewlines).count >= 80 else { throw MetadataError.noText }
         if sample.count > 12000 { sample = String(sample.prefix(12000)) }
 
-        let raw = try await jsonCall(token: token, system: researchPrompt, user: sample, maxTokens: 900)
+        let raw = try await jsonCall(token: token, system: researchPrompt, user: Self.languageNote + sample, maxTokens: 900, usage: .catalog)
         let cleaned = stripJSONFence(raw)
         guard let obj = try? JSONSerialization.jsonObject(with: Data(cleaned.utf8)) as? [String: Any],
               let brief = (obj["abstractZh"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -650,8 +672,8 @@ extension AIService {
             throw AIError.noPDF
         }
         let docTitle = store.data.docs[id]?.title ?? id
-        onEvent?("连接 \(provider.displayName)，翻译第 \(page) 页（\(text.count) 字符）…")
-        let raw = try await jsonCall(token: token, system: translatePrompt, user: "文献标题：\(docTitle)\n\n以下为第 \(page) 页文本：\n\n\(text)", maxTokens: 12000)
+        onEvent?(String(localized: "Connecting to \(provider.displayName), translating page \(page) (\(text.count) characters)…"))
+        let raw = try await jsonCall(token: token, system: translatePrompt, user: "文献标题：\(docTitle)\n\n以下为第 \(page) 页文本：\n\n\(text)", maxTokens: 12000, usage: .reader)
         let cleaned = stripJSONFence(raw)
         guard let obj = try? JSONSerialization.jsonObject(with: Data(cleaned.utf8)) as? [String: Any],
               let segs = obj["segments"] as? [[String: Any]] else {

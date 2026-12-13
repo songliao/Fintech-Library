@@ -25,11 +25,11 @@ enum WebImportError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .badURL: return "请输入有效的 http(s) 网页链接。"
-        case .network: return "网络请求失败，请检查网络或链接是否可访问。"
-        case .http(let code): return "抓取失败（HTTP \(code)）。"
-        case .emptyContent: return "未能提取到正文。公众号文章可能需要先在微信中打开一次，或该页面需要登录 / 验证。"
-        case .pdf: return "生成 PDF 归档失败，请重试。"
+        case .badURL: return String(localized: "Enter a valid http(s) web link.")
+        case .network: return String(localized: "The request failed. Check your connection and whether the link opens.")
+        case .http(let code): return String(localized: "Couldn't fetch the page (HTTP \(code)).")
+        case .emptyContent: return String(localized: "No article text was found. The WeChat article may need to be opened in WeChat first, or the page may require signing in.")
+        case .pdf: return String(localized: "Couldn't create the PDF archive. Please try again.")
         }
     }
 }
@@ -160,7 +160,7 @@ enum WebImporter {
         raw = raw ?? meta(html, key: "og:title")
             ?? firstCapture(html, pattern: "(?is)<title[^>]*>([\\s\\S]*?)</title>")
         let cleaned = TitleCleanup.clean(plainText(from: raw ?? ""))
-        return cleaned.isEmpty ? (url.host ?? "网页文献") : cleaned
+        return cleaned.isEmpty ? (url.host ?? String(localized: "Web document")) : cleaned
     }
 
     private static func extractAuthor(_ html: String, isWeChat: Bool) -> String {
@@ -174,8 +174,8 @@ enum WebImporter {
     }
 
     private static func extractSite(_ html: String, isWeChat: Bool, author: String, url: URL) -> String {
-        if isWeChat { return "微信公众号" }
-        return meta(html, key: "og:site_name") ?? url.host ?? "网页"
+        if isWeChat { return String(localized: "WeChat Official Account") }
+        return meta(html, key: "og:site_name") ?? url.host ?? String(localized: "Web page")
     }
 
     private static func extractDate(_ html: String) -> String {

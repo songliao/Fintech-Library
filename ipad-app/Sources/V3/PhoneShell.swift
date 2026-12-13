@@ -1,5 +1,11 @@
 import SwiftUI
 
+/// 原型的顶部按钮距屏幕顶 54、底部工具栏距屏幕底 26（不按安全区算）；小屏与键盘弹出时退回安全区内 8pt
+enum PhoneChrome {
+    static func top(safe: CGFloat) -> CGFloat { min(8, max(-8, 54 - safe)) }
+    static func bottom(safe: CGFloat) -> CGFloat { safe > 60 ? 8 : max(-8, 26 - safe) }
+}
+
 /// iPhone 骨架（§4.1）：底部玻璃标签栏 3 项（整理、比较、书库）+ 右侧 ✨ FAB 进入问书库
 struct PhoneShell: View {
     @Environment(LibraryStore.self) private var store
@@ -21,16 +27,18 @@ struct PhoneShell: View {
                 .padding(.bottom, 80) // 原型：iPhone Toast 距底 104
                 .animation(.spring(duration: 0.35), value: store.toasts.map(\.id))
 
+            OfflineBanner(phone: true).padding(.bottom, 98)
+
             PhoneTabBar()
                 .padding(.horizontal, V3.Phone.tabSide)
                 .padding(.bottom, V3.Phone.tabBottom)
         }
         .ignoresSafeArea(edges: .bottom)
-        .fullScreenCover(isPresented: $router.phoneAsk) { PhoneAskShell().environment(router) }
-        .fullScreenCover(isPresented: $router.phoneMap) { PhoneMapShell().environment(router) }
+        .fullScreenCover(isPresented: $router.phoneAsk) { PhoneAskShell().environment(router).v3Motion() }
+        .fullScreenCover(isPresented: $router.phoneMap) { PhoneMapShell().environment(router).v3Motion() }
         .fullScreenCover(isPresented: $router.phoneReader) {
             if let id = defaultReaderDoc(store, preferred: router.readerDoc) {
-                PhoneReaderView(docId: id).environment(router).id(id)
+                PhoneReaderView(docId: id).environment(router).id(id).v3Motion()
             }
         }
     }
@@ -61,7 +69,7 @@ struct PhoneTabBar: View {
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("问书库")
+            .accessibilityLabel("Ask library")
         }
     }
 
@@ -87,6 +95,7 @@ struct PhoneTabBar: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
+        .v3LargeContent(t.title, icon: t.icon)
         .accessibilityLabel(t.title)
         .accessibilityAddTraits(on ? .isSelected : [])
         .accessibilityValue(badge > 0 ? Text("\(badge)") : Text(""))
@@ -100,10 +109,12 @@ struct PhoneLibraryView: View {
     @Environment(ShellRouter.self) private var router
     @State private var showMenu = false
     @FocusState private var searchFocused: Bool
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         @Bindable var router = router
         let docs = store.data.order.compactMap { store.data.docs[$0] }
+        let counts = store.knowledge.cardCounts
         let list = router.libraryTopic.map { tid in docs.filter { ($0.topicIds ?? []).contains(tid) } } ?? docs
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
@@ -111,22 +122,22 @@ struct PhoneLibraryView: View {
                     Spacer()
                     Button { showMenu = true } label: { Image(systemName: "plus") }
                         .buttonStyle(V3IconButtonStyle(glass: true))
-                        .accessibilityLabel("导入")
-                        .popover(isPresented: $showMenu) { ImportMenuContent().environment(router) }
+                        .accessibilityLabel("Import")
+                        .v3Popover(isPresented: $showMenu) { ImportMenuContent().environment(router) }
                     Button { router.showSettings = true } label: { Image(systemName: "gearshape") }
                         .buttonStyle(V3IconButtonStyle(glass: true))
-                        .accessibilityLabel("设置")
+                        .accessibilityLabel("Settings")
                 }
                 .padding(.horizontal, 16)
 
-                Text("书库").font(.system(size: 34, weight: .bold)).padding(.horizontal, 20).padding(.bottom, 8)
+                Text("Library").font(.v3(34, weight: .bold)).padding(.horizontal, 20).padding(.top, 2).padding(.bottom, 11)
 
                 HStack(spacing: 6) {
-                    TextField("搜索文献、概念、摘录", text: $router.searchText)
+                    TextField("Search papers, concepts, excerpts", text: $router.searchText)
                         .focused($searchFocused)
                         .submitLabel(.search)
                     if router.searchActive || searchFocused {
-                        Button("取消") {
+                        Button("Cancel") {
                             router.searchText = ""
                             router.searchActive = false
                             searchFocused = false
@@ -142,9 +153,9 @@ struct PhoneLibraryView: View {
                     V3SearchResults().padding(.horizontal, 16)
                 } else if docs.isEmpty {
                     VStack(spacing: 0) {
-                        Image(systemName: "books.vertical").font(.system(size: 48)).foregroundStyle(V3.tint)
-                        Text("书库是空的").font(.title3.weight(.semibold)).padding(.top, 10)
-                        Text("点右上角 ＋ 导入 PDF 或粘贴链接").font(.subheadline).foregroundStyle(V3.label2)
+                        Image(systemName: "books.vertical").font(.v3(48)).foregroundStyle(V3.tint)
+                        Text("Your library is empty").font(.title3.weight(.semibold)).padding(.top, 10)
+                        Text("Tap ＋ at the top right to import a PDF or paste a link").font(.subheadline).foregroundStyle(V3.label2)
                             .padding(.top, 6).padding(.bottom, 16)
                     }
                     .frame(maxWidth: .infinity)
@@ -153,7 +164,7 @@ struct PhoneLibraryView: View {
                     ScrollView(.horizontal) {
                         HStack(spacing: 8) {
                             V3Chip(on: router.libraryTopic == nil, action: { router.libraryTopic = nil }) {
-                                Text("全部 · \(docs.count)")
+                                Text("All · \(docs.count)")
                             }
                             .accessibilityIdentifier("topic-chip-all")
                             ForEach(store.knowledge.topics) { t in
@@ -170,7 +181,7 @@ struct PhoneLibraryView: View {
 
                     LazyVStack(spacing: 0) {
                         ForEach(Array(list.enumerated()), id: \.element.id) { i, doc in
-                            libraryRow(doc, separator: i > 0)
+                            libraryRow(doc, separator: i > 0, cardCount: counts[doc.id] ?? 0)
                         }
                     }
                 }
@@ -185,21 +196,20 @@ struct PhoneLibraryView: View {
         .scrollDismissesKeyboard(.immediately)
     }
 
-    private func libraryRow(_ doc: Doc, separator: Bool) -> some View {
+    private func libraryRow(_ doc: Doc, separator: Bool, cardCount: Int) -> some View {
         let topics = store.topics(of: doc)
-        let cardCount = store.knowledge.cards(forDoc: doc.id).count
         return Group {
             HStack(alignment: .top, spacing: 12) {
                 DocThumb(doc: doc, width: 40)
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(doc.title).font(.system(size: 16, weight: .semibold, design: .serif)).lineLimit(2)
+                    Text(doc.title).font(.v3(16, weight: .semibold, design: .serif)).lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                         .multilineTextAlignment(.leading)
                     Text([doc.short, doc.venue].filter { !$0.isEmpty }.joined(separator: " · "))
-                        .font(.footnote).foregroundStyle(V3.label2).lineLimit(1).padding(.top, 2)
+                        .font(.footnote).foregroundStyle(V3.label2).lineLimit(typeSize.isAccessibilitySize ? nil : 1).padding(.top, 2)
                     HStack(spacing: 6) {
                         ForEach(topics) { TopicDot(color: $0.color, size: 8) }
                         if cardCount > 0 {
-                            Label("\(cardCount) 张知识卡", systemImage: "note.text").labelStyle(TightLabelStyle(spacing: 3))
+                            Label("\(cardCount) cards", systemImage: "note.text").labelStyle(TightLabelStyle(spacing: 3))
                         }
                     }
                     .font(.caption).foregroundStyle(V3.label2).padding(.top, 5)
@@ -207,7 +217,7 @@ struct PhoneLibraryView: View {
                 Spacer(minLength: 0)
             }
             .foregroundStyle(V3.label)
-            .padding(.horizontal, 20).padding(.vertical, 10)
+            .padding(.horizontal, 20).padding(.vertical, 11.5)
             .overlay(alignment: .top) {
                 if separator { Rectangle().fill(V3.separator).frame(height: 0.5).padding(.leading, 72 - 20).padding(.leading, 20) }
             }
@@ -219,7 +229,7 @@ struct PhoneLibraryView: View {
         .accessibilityAction { router.read(doc.id) }
         // G-35（待确认）：文献详情（编目信息、AI 文献管理员、删除等现有功能）的入口
         .contextMenu {
-            Button { router.openDetail(doc.id) } label: { Label("文献详情", systemImage: "info.circle") }
+            Button { router.openDetail(doc.id) } label: { Label("Paper details", systemImage: "info.circle") }
         }
     }
 }

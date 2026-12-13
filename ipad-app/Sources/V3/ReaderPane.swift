@@ -7,9 +7,9 @@ enum ReadMode: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: LocalizedStringKey {
         switch self {
-        case .orig: return "原文"
-        case .reflow: return "重排"
-        case .dual: return "对照"
+        case .orig: return "Original"
+        case .reflow: return "Reflow"
+        case .dual: return "Side by side"
         }
     }
 }
@@ -90,7 +90,7 @@ final class ReaderDocState {
         }
         let isWeb = meta?.model == "web-import"
         return ReaderShellBridge.shell(doc: doc, body: "<div id=\"fl-body\">\(body)</div>",
-                                       kicker: isWeb ? "WEB ARCHIVE · 网页原文" : "AI REFLOW · 重排阅读版",
+                                       kicker: isWeb ? String(localized: "WEB ARCHIVE · ORIGINAL PAGE") : String(localized: "AI REFLOW · READING VERSION"),
                                        showAbstract: !isWeb)
     }
 
@@ -119,7 +119,7 @@ final class ReaderDocState {
                     setBody(ReaderContent.prepare(raw, meta: meta, id: docId), store: store)
                     if mode == .orig { mode = .reflow }
                 }
-                store.toast(String(localized: "重排完成，已缓存到本机"), kind: .success)
+                store.toast(String(localized: "Reflow finished and cached on this device"), kind: .success)
             }
         }
     }
@@ -188,18 +188,18 @@ struct ReaderLeftContent: View {
     private var translationStatus: some View {
         Group {
             if state.translating {
-                Label("AI 翻译中…", systemImage: "character.book.closed").font(.footnote)
+                Label("AI is translating…", systemImage: "character.book.closed").font(.footnote)
             } else if let err = state.translationError {
                 if case AIError.noToken = err {
-                    AIKeyLine(action: String(localized: "翻译"))
+                    AIKeyLine(action: String(localized: "Translation"))
                 } else {
-                    AIFailLine(action: String(localized: "翻译"), message: err.localizedDescription) {
+                    AIFailLine(action: String(localized: "Translation"), message: err.localizedDescription) {
                         state.ensureTranslation(store: store, force: true)
                     }
                 }
             }
         }
-        .padding(.horizontal, 14).frame(height: 36)
+        .padding(.horizontal, 14).padding(.vertical, 6).frame(minHeight: 36)
         .v3Glass(in: Capsule())
     }
 
@@ -210,18 +210,18 @@ struct ReaderLeftContent: View {
                 ProgressView()
                 Text(progressText).font(.subheadline).foregroundStyle(V3.label2)
             } else {
-                Image(systemName: "sparkles").font(.system(size: 34)).foregroundStyle(V3.tint)
-                Text("尚未重排").font(.title3.weight(.semibold))
+                Image(systemName: "sparkles").font(.v3(34)).foregroundStyle(V3.tint)
+                Text("Not reflowed yet").font(.title3.weight(.semibold))
                 if state.job.phase == .failed, let err = state.job.error {
                     if AIService.currentToken == nil {
-                        AIKeyLine(action: String(localized: "重排"))
+                        AIKeyLine(action: String(localized: "Reflow"))
                     } else {
-                        AIFailLine(action: String(localized: "重排"), message: err) { state.startGeneration(store: store) }
+                        AIFailLine(action: String(localized: "Reflow"), message: err) { state.startGeneration(store: store) }
                     }
                 } else {
-                    Text("使用「AI重排」生成可阅读版本；阅读已有缓存不消耗 token。")
+                    Text("Use “AI Reflow” to generate a readable version. Reading a cached version uses no tokens.")
                         .font(.subheadline).foregroundStyle(V3.label2).multilineTextAlignment(.center)
-                    Button { state.startGeneration(store: store) } label: { Label("AI重排", systemImage: "sparkles") }
+                    Button { state.startGeneration(store: store) } label: { Label("AI reflow", systemImage: "sparkles") }
                         .buttonStyle(V3ButtonStyle(filled: true))
                 }
             }
@@ -233,8 +233,8 @@ struct ReaderLeftContent: View {
 
     private var progressText: String {
         let j = state.job
-        if j.chunkTotal > 0 { return String(localized: "AI 重排中 \(j.chunkDone)/\(j.chunkTotal)") }
-        return String(localized: "AI 重排中…")
+        if j.chunkTotal > 0 { return String(localized: "AI reflow \(j.chunkDone)/\(j.chunkTotal)") }
+        return String(localized: "AI reflow in progress…")
     }
 }
 
@@ -253,10 +253,10 @@ final class CapturePDFView: PDFView {
             return UIAction(title: title, image: image) { [weak self] _ in self?.fire(a) }
         }
         let menu = UIMenu(options: .displayInline, children: [
-            item(String(localized: "高亮"), "highlighter", .highlight),
-            item(String(localized: "收进知识卡"), "note.text", .capture, tinted: true),
-            item(String(localized: "翻译"), "character.book.closed", .translate),
-            item(String(localized: "问 AI"), "sparkles", .ask),
+            item(String(localized: "Highlight"), "highlighter", .highlight),
+            item(String(localized: "Save to cards"), "note.text", .capture, tinted: true),
+            item(String(localized: "Translation"), "character.book.closed", .translate),
+            item(String(localized: "Ask AI"), "sparkles", .ask),
         ])
         builder.insertSibling(menu, afterMenu: .standardEdit)
     }

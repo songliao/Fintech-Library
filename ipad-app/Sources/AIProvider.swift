@@ -10,7 +10,7 @@ enum AIProvider: String, CaseIterable, Identifiable {
     var displayName: String {
         switch self {
         case .deepseek: return "DeepSeek"
-        case .zhipu: return "智谱 GLM"
+        case .zhipu: return String(localized: "Zhipu GLM")
         }
     }
 

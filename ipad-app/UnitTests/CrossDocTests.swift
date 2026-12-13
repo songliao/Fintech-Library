@@ -44,3 +44,64 @@ final class MatrixExportTests: XCTestCase {
         XCTAssertTrue(csv.contains("\"OLS | 回归\",\"4\""))
     }
 }
+
+/// M5：AI 用量统计（T-A9）、引用朗读（T-X4）、复合姓简称（G-34）
+@MainActor
+final class M5Tests: XCTestCase {
+    private func defaults() -> UserDefaults {
+        let name = "usage-\(UUID().uuidString)"
+        addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: name) }
+        return UserDefaults(suiteName: name)!
+    }
+
+    func testUsageAccumulatesPerKindAndMonthAndPersists() {
+        let d = defaults()
+        let usage = AIUsage(defaults: d)
+        let nov = Date(timeIntervalSince1970: 1_795_000_000)
+        usage.add(1200, kind: .ask)
+        usage.add(300, kind: .ask)
+        usage.add(500, kind: .matrix)
+        usage.add(9000, kind: .reader)
+        usage.add(700, kind: .ask, at: nov.addingTimeInterval(-86_400 * 60))
+        usage.add(0, kind: .card)
+        XCTAssertEqual(usage.tokens(.ask), 1500)
+        XCTAssertEqual(usage.total(), 2000, "合计只含界面展示的 5 类")
+        XCTAssertEqual(AIUsage(defaults: d).tokens(.matrix), 500)
+        XCTAssertEqual(AIUsage.thousands(41_500), "41.5")
+    }
+
+    func testUsageKeepsTwelveMonths() {
+        let usage = AIUsage(defaults: defaults())
+        for i in 0..<15 { usage.add(10, kind: .ask, at: Date(timeIntervalSince1970: 1_700_000_000 + Double(i) * 31 * 86_400)) }
+        XCTAssertEqual(usage.months.count, 12)
+    }
+
+    func testUsageParsing() {
+        XCTAssertEqual(AIUsage.tokens(in: ["usage": ["total_tokens": 42]]), 42)
+        XCTAssertEqual(AIUsage.tokens(in: ["usage": ["prompt_tokens": 5, "completion_tokens": 7]]), 12)
+        XCTAssertNil(AIUsage.tokens(in: ["usage": NSNull()]))
+        XCTAssertNil(AIUsage.tokens(in: [:]))
+    }
+
+    func testSpokenCitations() {
+        let s = AnswerText.spoken("结论一[2]。结论二[1]。") { $0 == 2 ? "Ledoit 等 2004 第 4 页" : nil }
+        XCTAssertTrue(s.contains("Ledoit 等 2004 第 4 页"))
+        XCTAssertFalse(s.contains("[2]"))
+    }
+
+    func testCompoundSurnames() {
+        XCTAssertEqual(Abbrev.surname(of: "Marcos López de Prado"), "López de Prado")
+        XCTAssertEqual(Abbrev.surname(of: "Laurens van der Maaten"), "van der Maaten")
+        XCTAssertEqual(Abbrev.surname(of: "Eugene F. Fama"), "Fama")
+    }
+
+    func testEvidenceHighlightsOnlyExistingText() {
+        var c = Citation(docId: "a", page: 1, segmentId: nil, quote: "Alpha beta. Gamma delta.")
+        c.hit = "Gamma delta"
+        let hit = AskSupport.evidence(c, near: "")
+        XCTAssertTrue(hit.runs.contains { $0.backgroundColor != nil && String(hit[$0.range].characters) == "Gamma delta" })
+        c.hit = "not in the passage"
+        let none = AskSupport.evidence(c, near: "")
+        XCTAssertFalse(none.runs.contains { $0.backgroundColor != nil })
+    }
+}

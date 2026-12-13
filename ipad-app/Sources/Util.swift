@@ -71,3 +71,5 @@ struct FlowLayout: Layout {
         }
     }
 }
+/// 并列项之间的分隔：中文「、」，英文「, 」
+var localizedListSeparator: String { String(localized: "list.separator", defaultValue: ", ") }

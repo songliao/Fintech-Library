@@ -31,9 +31,9 @@ enum ThemeMode: String, CaseIterable, Identifiable {
 
     var label: String {
         switch self {
-        case .system: return "跟随系统"
-        case .light: return "浅色"
-        case .dark: return "深色"
+        case .system: return String(localized: "Follow system")
+        case .light: return String(localized: "Light")
+        case .dark: return String(localized: "Dark")
         }
     }
 
@@ -94,15 +94,13 @@ enum Ink {
 }
 
 enum Serif {
+    @MainActor
     static func font(_ size: CGFloat, weight: Font.Weight = .regular) -> Font {
-        .system(size: size, weight: weight, design: .serif)
+        .v3(size, weight: weight, design: .serif)
     }
 }
 
 enum Design {
-    static let contentWidth: CGFloat = 1320
-    static let sidebarWidth: CGFloat = 252
-    static let readerWidth: CGFloat = 960
     /// HIG 最小点击区域
     static let minTap: CGFloat = 44
 }
@@ -127,10 +125,15 @@ extension View {
 struct GlassSurface<S: Shape>: ViewModifier {
     var shape: S
     var tint: Color?
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        if #available(iOS 26, *) {
+        if reduceTransparency {
+            content
+                .background(tint ?? Color(uiColor: .secondarySystemBackground), in: shape)
+                .overlay(shape.stroke(Ink.lineStrong, lineWidth: 0.5))
+        } else if #available(iOS 26, *) {
             if let tint {
                 content.glassEffect(.regular.tint(tint), in: shape)
             } else {

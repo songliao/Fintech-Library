@@ -105,7 +105,7 @@ extension AIService {
                         let payload = batch.map { ["id": $0.id, "orig": $0.text] }
                         let data = try JSONSerialization.data(withJSONObject: payload)
                         let user = String(decoding: data, as: UTF8.self)
-                        let raw = try await jsonCall(token: token, system: reflowTranslationPrompt, user: user, maxTokens: 16000)
+                        let raw = try await jsonCall(token: token, system: reflowTranslationPrompt, user: user, maxTokens: 16000, usage: .reader)
                         let cleaned = stripJSONFence(raw)
                         guard let object = try? JSONSerialization.jsonObject(with: Data(cleaned.utf8)) as? [String: Any],
                               let values = object["segments"] as? [[String: Any]] else {
@@ -120,11 +120,11 @@ extension AIService {
                         }
                         guard segments.count == batch.count,
                               Set(segments.map(\.id)) == Set(batch.map(\.id)) else {
-                            throw MetadataError.badJSON("翻译段落数量不完整")
+                            throw MetadataError.badJSON(String(localized: "Some translated paragraphs are missing"))
                         }
                         let segmentByID = Dictionary(uniqueKeysWithValues: segments.map { ($0.id, $0) })
                         guard batch.allSatisfy({ segmentByID[$0.id]?.orig == $0.text }) else {
-                            throw MetadataError.badJSON("翻译段落原文不一致")
+                            throw MetadataError.badJSON(String(localized: "The translated paragraphs don't match the original"))
                         }
                         output[index] = segments
                     }
@@ -172,7 +172,7 @@ extension AIService {
         h1{font:600 17px/1.4 -apple-system,'PingFang SC',sans-serif;color:#e9e4d8;margin:0 0 6px}
         .sub{font-size:11.5px;color:#8a8578;margin-bottom:14px}
         """
-        let head = "<h1>\(docTitle) · 第 \(page) 页对照翻译</h1><div class=\"sub\">模型 \(t.model) · \(t.segments.count) 段 · 公式与术语保留原文</div><table>\(rows)</table>"
+        let head = "<h1>\(docTitle) · \(String(localized: "Page \(page), side-by-side translation"))</h1><div class=\"sub\">\(String(localized: "Model \(t.model) · \(t.segments.count) segments · Formulas and terms kept as in the original"))</div><table>\(rows)</table>"
         let script = """
         <script src="flib://katex/katex.min.js"></script>
         <link rel="stylesheet" href="flib://katex/katex.min.css">

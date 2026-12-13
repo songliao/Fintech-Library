@@ -112,8 +112,18 @@ struct Relation: KnowledgeRecord, Hashable {
 
 struct MatrixDimension: Codable, Hashable, Identifiable {
     var key: String
+    /// 存盘用的列名：默认三列固定存中文，界面显示用 displayTitle
     var title: String
     var id: String { key }
+
+    var displayTitle: String {
+        switch key {
+        case "method": return String(localized: "Method")
+        case "data": return String(localized: "Data and sample")
+        case "finding": return String(localized: "Key findings")
+        default: return title
+        }
+    }
 }
 
 struct MatrixCell: Codable, Hashable {
@@ -127,6 +137,11 @@ struct MatrixCell: Codable, Hashable {
     var edited: Bool?
 
     var key: String { "\(docId)|\(dimensionKey)" }
+
+    /// 「原文未提及」是约定的存盘值，按界面语言显示
+    var displayValue: String {
+        value == MatrixDefaults.notFound ? String(localized: "Not mentioned in the paper") : value
+    }
 }
 
 /// 一个主题一份：knowledge/matrix/{topicId}.json
@@ -160,6 +175,8 @@ struct Citation: Codable, Hashable {
     var page: Int?
     var segmentId: String?
     var quote: String?
+    /// 段落里直接支持回答的原句（由模型逐字摘出并校验存在），来源栏用黄色高亮
+    var hit: String?
 }
 
 struct AskMessage: Codable, Hashable, Identifiable {
@@ -193,7 +210,8 @@ enum Abbrev {
         }
         let surname = surname(of: first)
         let yearPart = year.map { " \($0)" } ?? ""
-        return names.count > 1 ? "\(surname) 等\(yearPart)" : "\(surname)\(yearPart)"
+        // 「Fama 等 1993」；英文界面为「Fama et al. 1993」
+        return names.count > 1 ? String(localized: "\(surname) et al.\(yearPart)") : "\(surname)\(yearPart)"
     }
 
     static func surname(of name: String) -> String {
@@ -206,6 +224,12 @@ enum Abbrev {
             return (2...3).contains(compact.count) ? String(compact.prefix(1)) : compact
         }
         let parts = name.split(separator: " ").map(String.init)
+        // 复合姓：「López de Prado」「van Beethoven」「von der Leyen」；西语的 de / del / y 前面还有一个姓
+        let particles: Set<String> = ["de", "del", "della", "der", "den", "di", "da", "dos", "du", "la", "le", "van", "von", "y", "ter", "ten"]
+        if let i = parts.firstIndex(where: { particles.contains($0) }), i > 0, i < parts.count - 1 {
+            let start = ["de", "del", "y"].contains(parts[i]) && i >= 2 ? i - 1 : i
+            return parts[start...].joined(separator: " ")
+        }
         return parts.last ?? name
     }
 }

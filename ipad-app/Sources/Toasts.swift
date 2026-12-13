@@ -1,43 +1,33 @@
 import SwiftUI
 
+/// 提示条（原型 .toast）：玻璃胶囊，图标与文字同色；带撤销时右侧为 tint 色「撤销」
 struct ToastView: View {
     let toast: Toast
     var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: symbol)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(color)
+        HStack(spacing: 8) {
+            if let icon = toast.icon ?? defaultIcon {
+                Image(systemName: icon).accessibilityHidden(true)
+            }
             Text(toast.msg)
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(Ink.ink)
-                .lineLimit(2)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
             if let undo = toast.undo {
-                Button("撤销") { undo() }
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Ink.gold)
-                    .frame(minHeight: Design.minTap)
+                Button(action: undo) { Text("Undo").v3TapArea(vertical: 13, horizontal: 10) }
+                    .buttonStyle(.plain)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(V3.tint)
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 6)
-        .glassSurface(in: Capsule())
-        .shadow(color: Ink.shadow, radius: 12, y: 4)
+        .font(.v3(15, weight: .medium, upTo: .accessibility2))
+        .foregroundStyle(V3.label)
+        .padding(.horizontal, 18).padding(.vertical, 10)
+        .v3Glass(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .padding(.horizontal, 12)
     }
 
-    private var color: Color {
-        switch toast.kind {
-        case .info: return Ink.cyan
-        case .danger: return Ink.red
-        case .success: return Ink.green
-        }
-    }
-
-    private var symbol: String {
-        switch toast.kind {
-        case .info: return "info.circle.fill"
-        case .danger: return "exclamationmark.circle.fill"
-        case .success: return "checkmark.circle.fill"
-        }
+    /// 失败类提示保留警示图标；普通提示与原型一致，不带图标
+    private var defaultIcon: String? {
+        toast.kind == .danger && toast.undo == nil ? "exclamationmark.circle" : nil
     }
 }
 

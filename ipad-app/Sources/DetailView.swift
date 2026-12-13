@@ -42,13 +42,13 @@ struct DetailView: View {
                     .frame(maxWidth: compact ? .infinity : 880, alignment: .leading)
                     .padding(compact ? 18 : 28)
                 } else {
-                    Text("文献已删除")
+                    Text("This paper was deleted")
                         .foregroundStyle(Ink.muted)
                         .padding(40)
                 }
             }
             .background(Ink.bg0)
-            .navigationTitle("文献详情")
+            .navigationTitle("Paper details")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -57,7 +57,7 @@ struct DetailView: View {
                     } label: {
                         Image(systemName: "square.and.arrow.up")
                     }
-                    .accessibilityLabel("分享 PDF")
+                    .accessibilityLabel("Share PDF")
                 }
             }
         }
@@ -66,14 +66,14 @@ struct DetailView: View {
         .sheet(isPresented: $showShare) {
             ShareSheet(items: [store.pdfURL(id)])
         }
-        .confirmationDialog("删除这篇文献？", isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button("删除", role: .destructive) {
+        .confirmationDialog("Delete this paper?", isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button("Delete", role: .destructive) {
                 dismiss()
                 store.delete([id])
             }
-            Button("取消", role: .cancel) {}
+            Button("Cancel", role: .cancel) {}
         } message: {
-            Text("删除后可在底部提示中撤销。")
+            Text("You can undo this from the message at the bottom.")
         }
     }
 
@@ -81,7 +81,7 @@ struct DetailView: View {
         VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 8) {
                 TypeBadge(type: doc.type)
-                Text(doc.venue.isEmpty ? "未标注来源" : doc.venue)
+                Text(doc.venue.isEmpty ? String(localized: "No source listed") : doc.venue)
                     .font(.caption.weight(.medium))
                     .foregroundStyle(Ink.cyan)
                     .lineLimit(1)
@@ -90,7 +90,7 @@ struct DetailView: View {
                 .font(Serif.font(compact ? 23 : 29, weight: .bold))
                 .foregroundStyle(Ink.ink)
                 .fixedSize(horizontal: false, vertical: true)
-            Text(doc.authorLine.isEmpty ? "未知作者" : doc.authorLine)
+            Text(doc.authorLine.isEmpty ? String(localized: "Unknown author") : doc.authorLine)
                 .font(.subheadline)
                 .foregroundStyle(Ink.inkDim)
             LazyVGrid(columns: [GridItem(.adaptive(minimum: compact ? 132 : 148), spacing: 8)], alignment: .leading, spacing: 8) {
@@ -101,8 +101,8 @@ struct DetailView: View {
                         DetailChip(text: t, tint: TopicMeta.color(t), fill: true)
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("研究主题 \(t)")
-                    .accessibilityHint("筛选同主题文献")
+                    .accessibilityLabel("Research topic \(t)")
+                    .accessibilityHint("Show papers on the same topic")
                 }
             }
         }
@@ -113,7 +113,7 @@ struct DetailView: View {
             Button {
                 onPDF(id, 1)
             } label: {
-                Label("阅读 PDF", systemImage: "doc.richtext")
+                Label("Read PDF", systemImage: "doc.richtext")
             }
             .buttonStyle(DetailActionStyle(kind: .primary))
             Button {
@@ -121,7 +121,7 @@ struct DetailView: View {
                     await AIService.analyzeBatch(ids: [id], store: store)
                 }
             } label: {
-                Label(store.aiAnalyzing.contains(id) ? "AI文献管理员识别中…" : "AI文献管理员",
+                Label(store.aiAnalyzing.contains(id) ? "AI librarian is working…" : "AI librarian",
                       systemImage: "doc.text.magnifyingglass")
             }
             .buttonStyle(DetailActionStyle(kind: .accent))
@@ -129,14 +129,14 @@ struct DetailView: View {
             Button {
                 onReflow(id)
             } label: {
-                Label("AI重排", systemImage: "sparkles")
+                Label("AI reflow", systemImage: "sparkles")
             }
             .buttonStyle(DetailActionStyle())
             if store.aiMeta[id] != nil {
                 Button {
                     onAI(id)
                 } label: {
-                    Label(store.aiMeta[id]?.model == "web-import" ? "阅读正文" : "读重排版",
+                    Label(store.aiMeta[id]?.model == "web-import" ? "Read article" : "Read reflowed version",
                           systemImage: "book")
                 }
                 .buttonStyle(DetailActionStyle())
@@ -144,7 +144,7 @@ struct DetailView: View {
             if let raw = doc.sourceURL, !raw.isEmpty,
                let url = URL(string: raw), url.scheme?.hasPrefix("http") == true {
                 Link(destination: url) {
-                    Label("打开原文", systemImage: "safari")
+                    Label("Open original", systemImage: "safari")
                 }
                 .buttonStyle(DetailActionStyle())
             }
@@ -159,7 +159,7 @@ struct DetailView: View {
                 Button {
                     store.setRead(id, doc.readState != .read)
                 } label: {
-                    Label(doc.readState == .read ? "取消已读" : "标记已读",
+                    Label(doc.readState == .read ? "Mark as unfinished" : "Mark as finished",
                           systemImage: doc.readState == .read ? "checkmark.circle.fill" : "checkmark.circle")
                 }
                 .buttonStyle(DetailActionStyle())
@@ -178,7 +178,7 @@ struct DetailView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(doc.favorite ? "取消收藏" : "收藏")
+                .accessibilityLabel(doc.favorite ? "Remove from favorites" : "Add to favorites")
             }
         }
     }
@@ -191,19 +191,19 @@ struct DetailView: View {
             VStack(alignment: .leading, spacing: 3) {
                 if let meta = store.aiMeta[id] {
                     let webImport = meta.model == "web-import"
-                    Text(webImport ? "网页原文 · 已离线保存" : "重排缓存 · \(meta.model)")
+                    Text(webImport ? "Web page · Saved offline" : "Reflow cache · \(meta.model)")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Ink.ink)
                     Text(webImport
-                         ? "\(meta.chars) 字 · \(fmtDate(meta.createdDate)) · 图片已存入本机"
-                         : "\(meta.chunks) 段 · \(fmtDate(meta.createdDate)) · KaTeX 公式 · 仅保留最新版本")
+                         ? "\(meta.chars) characters · \(fmtDate(meta.createdDate)) · Images saved on device"
+                         : "\(meta.chunks) segments · \(fmtDate(meta.createdDate)) · KaTeX math · Only the latest version is kept")
                         .font(.caption)
                         .foregroundStyle(Ink.muted)
                 } else {
-                    Text("尚未重排")
+                    Text("Not reflowed yet")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Ink.ink)
-                    Text("使用上方「AI重排」生成可阅读版本；阅读已有缓存不消耗 token。")
+                    Text("Use “AI Reflow” above to generate a readable version. Reading a cached version uses no tokens.")
                         .font(.caption)
                         .foregroundStyle(Ink.muted)
                 }
@@ -217,14 +217,14 @@ struct DetailView: View {
     private func metaGrid(_ doc: Doc) -> some View {
         let source = [doc.venue, doc.sourceURL ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
         let items: [(String, String)] = [
-            ("年份", doc.year.map(String.init) ?? "—"),
-            ("出版日期", doc.publishedDate ?? "—"),
-            ("页数", "\(doc.pages)"),
-            ("体裁", DocType(rawValue: doc.type)?.label ?? doc.type),
+            (String(localized: "Year"), doc.year.map(String.init) ?? "—"),
+            (String(localized: "Published"), doc.publishedDate ?? "—"),
+            (String(localized: "Pages"), "\(doc.pages)"),
+            (String(localized: "Document type"), DocType(rawValue: doc.type)?.label ?? doc.type),
             ("DOI", doc.doi ?? "—"),
-            ("出版方", doc.publisher ?? "—"),
-            ("来源", source.isEmpty ? "—" : source),
-            ("文件", fmtBytes(store.fileSize(id))),
+            (String(localized: "Publisher"), doc.publisher ?? "—"),
+            (String(localized: "Source"), source.isEmpty ? "—" : source),
+            (String(localized: "File"), fmtBytes(store.fileSize(id))),
         ]
         return LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: compact ? 2 : 4), spacing: 10) {
             ForEach(items, id: \.0) { k, v in
@@ -248,7 +248,7 @@ struct DetailView: View {
 
     private func tagsSection(_ doc: Doc) -> some View {
         VStack(alignment: .leading, spacing: 9) {
-            sectionTitle("标签")
+            sectionTitle(String(localized: "Tags"))
             FlowLayout(spacing: 8) {
                 ForEach(doc.tags, id: \.self) { tag in
                     Button {
@@ -261,18 +261,18 @@ struct DetailView: View {
                         Button(role: .destructive) {
                             store.update(id) { $0.tags.removeAll { $0 == tag } }
                         } label: {
-                            Label("移除标签", systemImage: "trash")
+                            Label("Remove tag", systemImage: "trash")
                         }
                     }
-                    .accessibilityLabel("标签 \(tag)")
-                    .accessibilityHint("筛选同标签文献，长按可移除")
+                    .accessibilityLabel("Tag \(tag)")
+                    .accessibilityHint("Show papers with the same tag. Touch and hold to remove.")
                 }
             }
-            Text("点按标签或研究主题可筛选同类文献；长按标签可移除。")
+            Text("Tap a tag or topic to filter similar papers. Touch and hold a tag to remove it.")
                 .font(.caption2)
                 .foregroundStyle(Ink.faint)
             HStack(spacing: 8) {
-                TextField("添加标签…", text: $newTag)
+                TextField("Add tag…", text: $newTag)
                     .textFieldStyle(.plain)
                     .font(.subheadline)
                     .foregroundStyle(Ink.ink)
@@ -280,7 +280,7 @@ struct DetailView: View {
                     .frame(minHeight: Design.minTap)
                     .background(Ink.bg2, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     .onSubmit(addTag)
-                Button("添加", action: addTag)
+                Button("Add", action: addTag)
                     .buttonStyle(DetailActionStyle())
                     .disabled(newTag.trimmingCharacters(in: .whitespaces).isEmpty)
             }
@@ -296,7 +296,7 @@ struct DetailView: View {
 
     private func notesSection(_ doc: Doc) -> some View {
         VStack(alignment: .leading, spacing: 9) {
-            sectionTitle("笔记")
+            sectionTitle(String(localized: "Notes"))
             TextEditor(text: Binding(
                 get: { doc.notes },
                 set: { new in store.update(id) { $0.notes = new } }
@@ -307,7 +307,7 @@ struct DetailView: View {
             .frame(minHeight: 110)
             .padding(10)
             .background(Ink.bg2, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            Text("自动保存到本机")
+            Text("Saved automatically on this device")
                 .font(.caption2)
                 .foregroundStyle(Ink.faint)
         }
@@ -318,7 +318,7 @@ struct DetailView: View {
         let originalAbstract = doc.abstract.trimmingCharacters(in: .whitespacesAndNewlines)
         return VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 10) {
-                sectionTitle("AI投研 · 主要内容与结论")
+                sectionTitle(String(localized: "AI research · Main points and findings"))
                 Spacer(minLength: 8)
                 Button {
                     Task { @MainActor in
@@ -326,20 +326,20 @@ struct DetailView: View {
                         defer { researching = false }
                         do {
                             try await AIService.researchBrief(id: id, store: store)
-                            store.toast("AI投研已完成：主要内容与核心结论已更新", kind: .success)
+                            store.toast(String(localized: "AI research finished: main points and findings updated"), kind: .success)
                         } catch {
-                            store.toast("AI投研归纳失败：\(error.localizedDescription)", kind: .danger)
+                            store.toast(String(localized: "AI research failed: \(error.localizedDescription)"), kind: .danger)
                         }
                     }
                 } label: {
-                    Label(researching ? "归纳中…" : "重新归纳", systemImage: "arrow.clockwise")
+                    Label(researching ? "Summarizing…" : "Summarize again", systemImage: "arrow.clockwise")
                         .font(.caption)
                         .foregroundStyle(Ink.gold)
                 }
                 .buttonStyle(.plain)
                 .frame(minHeight: Design.minTap)
                 .disabled(researching)
-                .accessibilityLabel("AI投研重新归纳")
+                .accessibilityLabel("Re-run AI research")
             }
             if !translatedAbstract.isEmpty {
                 Text(translatedAbstract)
@@ -352,7 +352,7 @@ struct DetailView: View {
                     .background(Ink.goldSoft, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
             if originalAbstract.isEmpty && translatedAbstract.isEmpty {
-                Text("暂无归纳，点「重新归纳」由 AI投研生成主要内容与结论。")
+                Text("No summary yet. Tap “Summarize again” to have AI research generate the main points and findings.")
                     .font(.subheadline)
                     .foregroundStyle(Ink.faint)
             } else if !originalAbstract.isEmpty {
@@ -372,7 +372,7 @@ struct DetailView: View {
         Button {
             confirmDelete = true
         } label: {
-            Label("删除这篇文献", systemImage: "trash")
+            Label("Delete this paper", systemImage: "trash")
         }
         .buttonStyle(DetailActionStyle(kind: .danger))
         .padding(.top, 6)

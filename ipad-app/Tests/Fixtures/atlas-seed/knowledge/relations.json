@@ -1,0 +1,41 @@
+{
+ "schemaVersion": 1,
+ "items": [
+  {
+   "from": "gkx20.pdf",
+   "to": "ff93.pdf",
+   "kind": "cites",
+   "confidence": 100,
+   "updatedAt": 1765500000.0
+  },
+  {
+   "from": "hlz16.pdf",
+   "to": "ff93.pdf",
+   "kind": "cites",
+   "confidence": 100,
+   "updatedAt": 1765500000.0
+  },
+  {
+   "from": "lp16.pdf",
+   "to": "lw04.pdf",
+   "kind": "cites",
+   "confidence": 100,
+   "updatedAt": 1765500000.0
+  },
+  {
+   "from": "bbp17.pdf",
+   "to": "lw04.pdf",
+   "kind": "cites",
+   "confidence": 100,
+   "updatedAt": 1765500000.0
+  },
+  {
+   "from": "lp16.pdf",
+   "to": "mrt10.pdf",
+   "kind": "cites",
+   "confidence": 100,
+   "updatedAt": 1765500000.0
+  }
+ ],
+ "deleted": {}
+}

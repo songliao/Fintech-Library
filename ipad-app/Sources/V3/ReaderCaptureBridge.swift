@@ -91,8 +91,17 @@ final class ReaderCaptureBridge: NSObject, WKScriptMessageHandler {
         + '.fl-seg.fl-press{background:var(--fl-press)}'
         + '.fl-seg.fl-cap{box-shadow:inset 3px 0 0 var(--fl-tint);background:var(--fl-tint-soft)}'
         + '.fl-seg.fl-hl{background:var(--fl-hl)}'
-        + '.fl-grip{position:absolute;left:-26px;top:.35em;width:16px;height:16px;opacity:0;color:var(--fl-grip);pointer-events:none}'
-        + '.fl-seg:hover .fl-grip,.fl-seg.fl-press .fl-grip{opacity:1}';
+        + '.fl-grip{position:absolute;left:-26px;top:6px;width:16px;height:16px;color:var(--fl-grip);pointer-events:none}'
+        + 'h1 .fl-grip,h2 .fl-grip,h3 .fl-grip,h4 .fl-grip{display:none}'
+        // 版式按原型 .rw-doc / iPhone 读写页：没有标题区，正文 18、行高 1.7（iPhone 1.65），标题不带下划线与彩色
+        + 'body{--page-ink:#000;color:var(--page-ink)!important}body .ai-lead{display:none}'
+        + 'body h1,body h2,body h3,body h4{color:inherit!important;border:0;padding-bottom:0;font-weight:600}body h2::after{display:none}'
+        + 'body a{color:var(--fl-tint)}'
+        + 'body .ai-translation{border:0;border-left:2.5px solid var(--fl-tint-soft);border-radius:0;background:none;margin:-10px 0 16px;padding:0 0 0 10px;font-family:-apple-system,"PingFang SC",sans-serif;font-size:.861em;line-height:1.7;color:rgba(60,60,67,.6)}body .ai-translation>span,h1+.ai-translation,h2+.ai-translation,h3+.ai-translation,h4+.ai-translation{display:none!important}'
+        + (MODE === 'pad'
+          ? 'article{max-width:none!important;padding:0 60px 100px!important;font-size:calc(var(--fs)*.973)!important;line-height:1.7}body h2{font-size:1.333em;line-height:1.3;margin:10px 0 16px}#fl-body p{margin:0 0 16px -8px;padding:4px 8px}@media (max-width:640px){article{padding:0 36px 100px 44px!important}}'
+          : 'article{max-width:none!important;padding:110px 22px 130px!important;font-size:calc(var(--fs)*.973)!important;line-height:1.65}body h2{font-size:1.278em;line-height:1.3;margin:0 0 12px}#fl-body p{margin:0 0 14px -6px;padding:2px 6px}')
+        + '@media (prefers-color-scheme: dark){body{--page-ink:#fff}body .ai-translation{color:rgba(235,235,245,.6)}}';
       document.head.appendChild(css);
       var grip = '<svg class="fl-grip" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V12M11 11.5v-7a1.5 1.5 0 0 1 3 0v7M14 11.5V6a1.5 1.5 0 0 1 3 0v8.5a6 6 0 0 1-6 6h-.5a6 6 0 0 1-4.6-2.2L3.6 15.3a1.5 1.5 0 0 1 2.3-1.9L8 15.5"/></svg>';
       var root = document.getElementById('fl-body') || document.body;
@@ -159,7 +168,7 @@ final class ReaderCaptureBridge: NSObject, WKScriptMessageHandler {
         setTimeout(function(){
           pending = false;
           for (var i = 0; i < blocks.length; i++) {
-            if (blocks[i].getBoundingClientRect().bottom > 60) { if (i !== last) { last = i; post({t: 'visible', seg: i}); } break; }
+            if (blocks[i].getBoundingClientRect().bottom > (MODE === 'pad' ? 10 : 120)) { if (i !== last) { last = i; post({t: 'visible', seg: i}); } break; }
           }
         }, 250);
       }, {passive: true});

@@ -1,0 +1,10 @@
+{
+ "v": 2,
+ "model": "demo",
+ "createdAt": 1765500000000,
+ "chunks": 1,
+ "pages": 56,
+ "chars": 2000,
+ "truncated": false,
+ "figs": {}
+}

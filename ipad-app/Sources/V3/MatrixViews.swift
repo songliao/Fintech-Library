@@ -9,17 +9,16 @@ func currentMatrixTopic(_ store: LibraryStore, _ router: ShellRouter) -> Topic? 
 }
 
 /// 横向综述等正文里的「[简称]」渲染为引用 chip 样式
+@MainActor
 func citedText(_ raw: String) -> Text {
-    var out = Text("")
+    var out = Text(verbatim: "")
     var rest = Substring(raw)
     while let open = rest.firstIndex(of: "["), let close = rest[open...].firstIndex(of: "]") {
-        out = out + Text(String(rest[..<open]))
-        let label = String(rest[rest.index(after: open)..<close])
-        out = out + Text(" \(label) ").font(.system(size: 12, weight: .bold)).foregroundColor(V3.tint)
-            .underline(false)
+        out = out + Text(verbatim: String(rest[..<open]))
+            + CiteText.chip(String(rest[rest.index(after: open)..<close]), on: false, link: nil)
         rest = rest[rest.index(after: close)...]
     }
-    return out + Text(String(rest))
+    return out + Text(verbatim: String(rest))
 }
 
 // MARK: - T-U8 iPad 文献矩阵
@@ -27,6 +26,7 @@ func citedText(_ raw: String) -> Text {
 struct PadMatrixView: View {
     @Environment(LibraryStore.self) private var store
     @Environment(ShellRouter.self) private var router
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var hoverRow: String?
     @State private var addingDim = false
     @State private var exporting = false
@@ -50,12 +50,13 @@ struct PadMatrixView: View {
             }
         }
         .ignoresSafeArea()
-        .alert("编辑", isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
+        .alert("Edit", isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
             TextField("", text: Binding(get: { editing?.text ?? "" }, set: { editing?.text = $0 }))
-            Button("取消", role: .cancel) { editing = nil }
-            Button("完成") {
+            Button("Cancel", role: .cancel) { editing = nil }
+            Button("Done") {
                 if let e = editing, let t = currentMatrixTopic(store, router) {
                     store.editCell(topicId: t.id, docId: e.docId, dimKey: e.dimKey, value: e.text)
+                    store.toast(String(localized: "Edit saved. Extracting again won't overwrite it."))
                 }
                 editing = nil
             }
@@ -71,23 +72,23 @@ struct PadMatrixView: View {
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
-                    (Text("文献矩阵 · ") + Text(topic.name).foregroundColor(topic.color)).font(.system(size: 22, weight: .semibold))
-                    Text("AI 从每篇文献抽取同一组维度，便于横向比较；每格都带原文页码").font(.footnote).foregroundStyle(V3.label2)
+                    (Text("Matrix · ") + Text(topic.name).foregroundColor(topic.color)).font(.v3(22, weight: .semibold))
+                    Text("AI extracts the same dimensions from every paper so you can compare them side by side. Every cell shows its source page.").font(.footnote).foregroundStyle(V3.label2)
                 }
                 Spacer()
-                Button { addingDim = true } label: { Label("添加维度", systemImage: "plus") }
+                Button { addingDim = true } label: { Label("Add dimension", systemImage: "plus") }
                     .buttonStyle(V3ButtonStyle())
-                    .popover(isPresented: $addingDim) { AddDimensionPopover(topicId: topic.id, count: docs.count) { freshDims.insert($0) } }
-                Button { exporting = true } label: { Label("导出", systemImage: "square.and.arrow.up") }
+                    .v3Popover(isPresented: $addingDim) { AddDimensionPopover(topicId: topic.id, count: docs.count) { freshDims.insert($0) } }
+                Button { exporting = true } label: { Label("Export", systemImage: "square.and.arrow.up") }
                     .buttonStyle(V3ButtonStyle())
-                    .popover(isPresented: $exporting) { exportMenu(sheet: sheet, docs: docs) }
+                    .v3Popover(isPresented: $exporting) { exportMenu(sheet: sheet, docs: docs) }
             }
-            .frame(height: 50)
+            .frame(minHeight: 50)
             .padding(.top, 46)
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     if AIService.currentToken == nil && docs.contains(where: { d in sheet.dimensions.contains { dim in !sheet.cells.contains { $0.key == "\(d.id)|\(dim.key)" } } }) {
-                        AIKeyLine(action: String(localized: "抽取新维度；已有结果可以正常查看"))
+                        AIKeyLine(action: String(localized: "Extraction of new dimensions (existing results stay available)"))
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 16).padding(.vertical, 14)
                             .background(V3.cell, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -109,10 +110,10 @@ struct PadMatrixView: View {
     private func table(sheet: MatrixSheet, docs: [Doc], topicId: String, firstWidth: CGFloat) -> some View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
-                headerCell(Text("文献")).frame(width: firstWidth)
+                headerCell(Text("Paper")).frame(width: firstWidth)
                 ForEach(sheet.dimensions) { dim in
                     Divider()
-                    headerCell(Text(dim.title) + Text(" ") + Text("AI").font(.system(size: 10, weight: .bold)).foregroundColor(V3.aiText))
+                    headerCell(Text(dim.displayTitle), ai: true)
                         .frame(maxWidth: .infinity)
                 }
             }
@@ -123,12 +124,12 @@ struct PadMatrixView: View {
                 HStack(spacing: 0) {
                     HStack(alignment: .top, spacing: 10) {
                         DocThumb(doc: doc, width: 32)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(doc.short).font(.system(size: 13.5, weight: .bold))
-                            Text(doc.title).font(.caption).foregroundStyle(V3.label2).lineLimit(2)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(doc.short).font(.v3(13.5, weight: .bold))
+                            Text(doc.title).font(.caption).lineSpacing(1.7).foregroundStyle(V3.label2).lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                         }
                     }
-                    .padding(.horizontal, 14).padding(.vertical, 12)
+                    .padding(.horizontal, 14).padding(.top, 13).padding(.bottom, 14)
                     .frame(width: firstWidth, alignment: .topLeading)
                     ForEach(sheet.dimensions) { dim in
                         Divider()
@@ -147,9 +148,13 @@ struct PadMatrixView: View {
         .shadow(color: .black.opacity(0.06), radius: 1.5, y: 1)
     }
 
-    private func headerCell(_ t: Text) -> some View {
-        t.font(.system(size: 12, weight: .semibold)).foregroundStyle(V3.label2)
+    private func headerCell(_ t: Text, ai: Bool = false) -> some View {
+        HStack(spacing: 4) {
+            t.font(.v3(12, weight: .semibold)).foregroundStyle(V3.label2)
+            if ai { AITag() }
+        }
             .padding(.horizontal, 14).padding(.vertical, 12)
+            .frame(minHeight: 44)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
     }
 
@@ -162,22 +167,26 @@ struct PadMatrixView: View {
                 Shimmer(lines: 2)
             } else if let err = store.matrixRun.failed[key], c == nil {
                 HStack(spacing: 6) {
-                    Text("抽取失败").foregroundStyle(V3.red)
-                    Button("重试") { store.reextract(topicId: topicId, docId: doc.id, dimKey: dim.key) }.fontWeight(.semibold).foregroundStyle(V3.tint)
+                    Text("Extraction failed").foregroundStyle(V3.red)
+                    Button("Retry") { store.reextract(topicId: topicId, docId: doc.id, dimKey: dim.key) }.fontWeight(.semibold).foregroundStyle(V3.tint)
+                        .v3TapArea(vertical: 14, horizontal: 8)
                 }
                 .font(.footnote)
                 .accessibilityHint(err.localizedDescription)
             } else if let c {
                 Button { cellMenu = key } label: {
-                    (Text(c.value) + (c.page.map { Text(" p.\($0)").font(.system(size: 11, weight: .semibold)).foregroundColor(V3.tint) } ?? Text(""))
-                     + (c.edited == true ? Text(" 已改").font(.system(size: 10, weight: .bold)).foregroundColor(V3.orange) : Text("")))
-                        .font(.system(size: 13.5)).lineSpacing(3).foregroundStyle(V3.label)
+                    (Text(c.displayValue) + (c.page.map { Text(" p.\($0)").font(.v3(11, weight: .semibold)).foregroundColor(V3.tint) } ?? Text(""))
+                     + (c.edited == true ? Text(" Edited").font(.v3(10, weight: .bold)).foregroundColor(V3.orange) : Text("")))
+                        .font(.v3(13.5)).lineSpacing(3).foregroundStyle(V3.label)
                         .multilineTextAlignment(.leading)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                        // 整格可点（含内边距）
+                        .padding(.horizontal, 14).padding(.vertical, 12)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .popover(isPresented: Binding(get: { cellMenu == key }, set: { if !$0 { cellMenu = nil } })) {
+                .padding(.horizontal, -14).padding(.vertical, -12)
+                .v3Popover(isPresented: Binding(get: { cellMenu == key }, set: { if !$0 { cellMenu = nil } })) {
                     cellPopover(doc: doc, dim: dim, cell: c, topicId: topicId)
                 }
                 .modifier(FadeInCell(active: freshDims.contains(dim.key), delay: Double(row) * 0.18))
@@ -191,17 +200,17 @@ struct PadMatrixView: View {
     /// G-21 单元格菜单
     private func cellPopover(doc: Doc, dim: MatrixDimension, cell: MatrixCell, topicId: String) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("\(doc.short) · \(dim.title)").font(.caption.weight(.semibold)).foregroundStyle(V3.label2)
+            Text("\(doc.short) · \(dim.displayTitle)").font(.caption.weight(.semibold)).foregroundStyle(V3.label2)
                 .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 4)
-            Text(cell.value).font(.system(size: 14.5)).lineSpacing(3).padding(.horizontal, 16).padding(.bottom, 8)
+            Text(cell.displayValue).font(.v3(14.5)).lineSpacing(3).padding(.horizontal, 16).padding(.bottom, 8)
             Text(cellSource(doc: doc, cell: cell)).font(.caption).foregroundStyle(V3.label2).padding(.horizontal, 16).padding(.bottom, 6)
             Divider().padding(.vertical, 4)
-            popRow("book", "在原文中查看") { cellMenu = nil; router.read(doc.id, page: cell.page) }
-            popRow("pencil", "编辑") {
+            popRow("book", "View in source") { cellMenu = nil; router.read(doc.id, page: cell.page) }
+            popRow("pencil", "Edit") {
                 cellMenu = nil
                 editing = (doc.id, dim.key, cell.value)
             }
-            popRow("sparkles", "重新抽取") { cellMenu = nil; store.reextract(topicId: topicId, docId: doc.id, dimKey: dim.key) }
+            popRow("sparkles", "Extract again") { cellMenu = nil; store.reextract(topicId: topicId, docId: doc.id, dimKey: dim.key) }
         }
         .padding(.vertical, 6)
         .frame(width: 340)
@@ -209,9 +218,9 @@ struct PadMatrixView: View {
     }
 
     private func cellSource(doc: Doc, cell: MatrixCell) -> String {
-        var s = String(localized: "来源：\(doc.short)")
-        if let p = cell.page { s += String(localized: " 第 \(p) 页") }
-        s += cell.edited == true ? String(localized: " · 已手动修改（重新抽取不会覆盖）") : String(localized: " · AI 抽取")
+        var s = String(localized: "Source: \(doc.short)")
+        if let p = cell.page { s += String(localized: " p. \(p)") }
+        s += cell.edited == true ? String(localized: " · Edited by hand (re-extracting won't overwrite it)") : String(localized: " · Extracted by AI")
         return s
     }
 
@@ -220,17 +229,17 @@ struct PadMatrixView: View {
     private func synthesis(sheet: MatrixSheet, count: Int, topicId: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                AIBadge(text: "横向综述")
-                Text("基于上表 \(count) 篇，不引入外部观点").font(.caption).foregroundStyle(V3.label2)
+                AIBadge(text: "Synthesis")
+                Text("Based on the \(count) papers above, with no outside opinions").font(.caption).foregroundStyle(V3.label2)
             }
             if store.matrixRun.synthesizing.contains(topicId) {
                 Shimmer(lines: 3)
             } else if let t = sheet.synthesis {
-                citedText(t).font(.subheadline).lineSpacing(5)
+                citedText(t).font(.subheadline).lineSpacing(6).v3CiteChips()
             } else if let err = store.matrixRun.synthesisFailed[topicId] {
-                AIFailLine(action: String(localized: "综述生成"), message: err.localizedDescription) { store.synthesize(topicId) }
+                AIFailLine(action: String(localized: "Synthesis generation"), message: err.localizedDescription) { store.synthesize(topicId) }
             } else if AIService.currentToken == nil {
-                AIKeyLine(action: String(localized: "生成横向综述"))
+                AIKeyLine(action: String(localized: "Cross-paper synthesis"))
             } else {
                 Shimmer(lines: 3)
             }
@@ -244,17 +253,17 @@ struct PadMatrixView: View {
 
     private func exportMenu(sheet: MatrixSheet, docs: [Doc]) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            popRow("tablecells", "拷贝为 Markdown 表格") {
+            popRow("tablecells", "Copy as Markdown table") {
                 exporting = false
                 UIPasteboard.general.string = LibraryStore.markdown(sheet: sheet, docs: docs)
-                store.toast(String(localized: "已拷贝 Markdown 表格（含页码）"))
+                store.toast(String(localized: "Markdown table copied (with page numbers)"))
             }
-            popRow("doc", "导出 CSV 文件") {
+            popRow("doc", "Export CSV file") {
                 exporting = false
                 shareURL = writeTemp(LibraryStore.csv(sheet: sheet, docs: docs), ext: "csv")
             }
             Divider().padding(.vertical, 4)
-            popRow("square.and.arrow.up", "分享…") {
+            popRow("square.and.arrow.up", "Share…") {
                 exporting = false
                 shareURL = writeTemp(LibraryStore.markdown(sheet: sheet, docs: docs), ext: "md")
             }
@@ -274,11 +283,11 @@ struct PadMatrixView: View {
     private func popRow(_ icon: String, _ title: LocalizedStringKey, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 12) {
-                Image(systemName: icon).font(.system(size: 18)).foregroundStyle(V3.label2).frame(width: 22)
+                Image(systemName: icon).font(.v3(18, upTo: .xxLarge)).foregroundStyle(V3.label2).frame(width: 22)
                 Text(title).foregroundStyle(V3.label)
                 Spacer()
             }
-            .font(.system(size: 15))
+            .font(.v3(15))
             .padding(.horizontal, 16).frame(minHeight: 44)
             .contentShape(Rectangle())
         }
@@ -286,11 +295,11 @@ struct PadMatrixView: View {
     }
 
     private var emptyCard: some View {
-        V3EmptyCard(icon: "tablecells", title: "这个主题还没有文献", message: "文献归入主题后，AI 会按统一维度抽取，方便横向比较。") {
+        V3EmptyCard(icon: "tablecells", title: "No papers in this topic yet", message: "Once papers are filed into a topic, AI extracts the same dimensions from each so you can compare them.") {
             Button {
                 router.go(.atlas)
                 router.inboxOpen = true
-            } label: { Label("去整理", systemImage: "tray") }
+            } label: { Label("Go to Inbox", systemImage: "tray") }
                 .buttonStyle(V3ButtonStyle(filled: true))
         }
     }
@@ -321,30 +330,27 @@ struct AddDimensionPopover: View {
     let count: Int
     var onAdded: (String) -> Void
     @State private var draft = ""
-    static let suggestions = ["样本区间", "资产类别", "数据频率", "主要假设", "是否开源代码"]
+    static let suggestions = [String(localized: "Sample period"), String(localized: "Asset class"), String(localized: "Data frequency"), String(localized: "Key assumptions"), String(localized: "Open-source code")]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("添加维度").font(.caption.weight(.semibold)).foregroundStyle(V3.label2).padding(.top, 8).padding(.bottom, 4)
-            TextField("例如：样本区间、资产类别、是否开源代码", text: $draft)
-                .font(.system(size: 16))
-                .padding(.horizontal, 12).frame(height: 44)
+            Text("Add dimension").font(.caption.weight(.semibold)).foregroundStyle(V3.label2).padding(.top, 8).padding(.bottom, 4)
+            TextField("For example: sample period, asset class, open-source code", text: $draft)
+                .font(.v3(16))
+                .padding(.horizontal, 12).frame(minHeight: 44)
                 .background(V3.fill3, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            ScrollView(.horizontal) {
-                HStack(spacing: 6) {
-                    ForEach(Self.suggestions, id: \.self) { s in
-                        V3Chip(on: draft == s, action: { draft = s }) { Text(s) }
-                    }
+            FlowLayout(spacing: 6) {
+                ForEach(Self.suggestions, id: \.self) { s in
+                    V3Chip(on: draft == s, action: { draft = s }) { Text(s) }
                 }
             }
-            .scrollIndicators(.hidden)
             .padding(.top, 10).padding(.bottom, 4)
-            Text("AI 会为本主题的 \(count) 篇文献逐一抽取，每格附原文页码；结果缓存，不重复消耗 token。")
+            Text("AI will extract this from each of the \(count) papers in this topic, with the source page in every cell. Results are cached, so no tokens are used twice.")
                 .font(.caption).foregroundStyle(V3.label2).padding(.vertical, 8)
             HStack(spacing: 8) {
                 Spacer()
-                Button("取消") { dismiss() }.buttonStyle(V3ButtonStyle())
-                Button("添加") {
+                Button("Cancel") { dismiss() }.buttonStyle(V3ButtonStyle())
+                Button("Add") {
                     let name = draft.trimmingCharacters(in: .whitespacesAndNewlines)
                     store.addDimension(name, topicId: topicId)
                     if let dim = store.matrixSheet(topicId).dimensions.first(where: { $0.title == name }) { onAdded(dim.key) }
@@ -383,31 +389,32 @@ struct PhoneCompareView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Button { picking = true } label: {
                         HStack(spacing: 4) {
-                            Text("\(topic?.name ?? "") · \(docs.count) 篇").foregroundStyle(V3.label2)
+                            Text("\(topic?.name ?? "") · \(docs.count) papers").foregroundStyle(V3.label2)
                             Image(systemName: "chevron.down").foregroundStyle(V3.tint)
                         }
                         .font(.footnote)
+                        .v3TapArea(vertical: 13)
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("比较哪个主题")
-                    .popover(isPresented: $picking) {
-                        TopicPickerContent(title: "比较哪个主题", current: topic?.id, allowNew: false) { router.focusTopic = $0 }
+                    .accessibilityLabel("Choose a topic to compare")
+                    .v3Popover(isPresented: $picking) {
+                        TopicPickerContent(title: "Choose a topic to compare", current: topic?.id, allowNew: false) { router.focusTopic = $0 }
                             .environment(store)
                     }
-                    Text("比较").font(.system(size: 34, weight: .bold))
+                    Text("Compare").font(.v3(34, weight: .bold)).padding(.top, 2).padding(.bottom, 3)
                 }
                 .padding(.horizontal, 20)
                 if let topic, !docs.isEmpty {
                     let sheet = store.matrixSheet(topic.id)
-                    Picker("维度", selection: $dimKey) {
-                        ForEach(sheet.dimensions.prefix(3)) { Text($0.title).tag($0.key) }
+                    Picker("Dimension", selection: $dimKey) {
+                        ForEach(sheet.dimensions.prefix(3)) { Text($0.displayTitle).tag($0.key) }
                     }
                     .pickerStyle(.segmented)
                     .padding(.horizontal, 16).padding(.vertical, 12)
                     ForEach(docs) { d in compareCard(d, sheet: sheet) }
                     oneLiner(sheet: sheet, topicId: topic.id)
                 } else {
-                    Text("这个主题还没有文献").font(.subheadline).foregroundStyle(V3.label2)
+                    Text("No papers in this topic yet").font(.subheadline).foregroundStyle(V3.label2)
                         .frame(maxWidth: .infinity).padding(.vertical, 80)
                 }
             }
@@ -432,19 +439,17 @@ struct PhoneCompareView: View {
                 DocThumb(doc: d, width: 30)
                 Text(d.short).font(.subheadline.weight(.semibold))
                 Spacer()
-                Text("AI").font(.system(size: 11, weight: .bold)).foregroundStyle(V3.aiText)
-                    .padding(.horizontal, 7).padding(.vertical, 2)
-                    .background(V3.tintSoft, in: RoundedRectangle(cornerRadius: 6))
+                AITag()
             }
             if store.matrixRun.running.contains(key) || (c == nil && AIService.currentToken != nil && store.matrixRun.failed[key] == nil) {
                 Shimmer(lines: 2)
             } else if let c {
-                (Text(c.value) + (c.page.map { Text(" p.\($0)").font(.caption).foregroundColor(V3.tint) } ?? Text("")))
-                    .font(.subheadline).lineSpacing(3)
+                (Text(c.displayValue) + (c.page.map { Text(" p.\($0)").font(.caption).foregroundColor(V3.tint) } ?? Text("")))
+                    .font(.subheadline).lineSpacing(5)
             } else if AIService.currentToken == nil {
-                AIKeyLine(action: String(localized: "抽取对比维度"))
+                AIKeyLine(action: String(localized: "Dimension extraction"))
             } else {
-                AIFailLine(action: String(localized: "抽取"), message: store.matrixRun.failed[key]?.localizedDescription ?? "") {
+                AIFailLine(action: String(localized: "Extraction"), message: store.matrixRun.failed[key]?.localizedDescription ?? "") {
                     if let t = currentMatrixTopic(store, router) { store.reextract(topicId: t.id, docId: d.id, dimKey: dimKey) }
                 }
             }
@@ -459,7 +464,7 @@ struct PhoneCompareView: View {
         let text = sheet.oneLiners?[dimKey]
         if text != nil || store.matrixRun.comparing.contains("\(topicId)|\(dimKey)") {
             VStack(alignment: .leading, spacing: 6) {
-                Label("一句话比较", systemImage: "sparkles").font(.footnote.weight(.semibold)).foregroundStyle(V3.tint)
+                Label("Comparison in one line", systemImage: "sparkles").font(.footnote.weight(.semibold)).foregroundStyle(V3.tint)
                 if let text { Text(text).font(.subheadline) } else { Shimmer(lines: 1) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

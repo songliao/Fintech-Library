@@ -43,11 +43,11 @@ struct PageTranslateView: View {
         .onChange(of: target.id) { _, _ in start() }
         .onDisappear { task?.cancel() }
         .sheet(isPresented: $showSettings) { SettingsView() }
-        .confirmationDialog("重新翻译本页？", isPresented: $confirmRetry, titleVisibility: .visible) {
-            Button("重新翻译（消耗 token）", role: .destructive) { start(force: true) }
-            Button("取消", role: .cancel) {}
+        .confirmationDialog("Translate this page again?", isPresented: $confirmRetry, titleVisibility: .visible) {
+            Button("Translate again (uses tokens)", role: .destructive) { start(force: true) }
+            Button("Cancel", role: .cancel) {}
         } message: {
-            Text("将使用当前服务商与模型重新生成第 \(target.page) 页译文。")
+            Text("The current provider and model will translate page \(target.page) again.")
         }
     }
 
@@ -56,14 +56,14 @@ struct PageTranslateView: View {
             ProgressView()
                 .controlSize(.large)
                 .tint(Ink.gold)
-            Text(phase == .loading ? "正在读取翻译缓存" : "AI 正在翻译本页")
+            Text(phase == .loading ? "Reading the translation cache" : "AI is translating this page")
                 .font(.headline)
                 .foregroundStyle(Ink.ink)
-            Text("第 \(target.page) 页 · \(AIService.provider.displayName) · \(AIService.model)")
+            Text("Page \(target.page) · \(AIService.provider.displayName) · \(AIService.model)")
                 .font(.caption)
                 .foregroundStyle(Ink.muted)
                 .multilineTextAlignment(.center)
-            Text("保留公式、专业术语与原始段落结构")
+            Text("Keeps formulas, technical terms and the original paragraph structure")
                 .font(.caption)
                 .foregroundStyle(Ink.faint)
         }
@@ -80,10 +80,10 @@ struct PageTranslateView: View {
                         Image(systemName: "character.book.closed")
                             .foregroundStyle(Ink.cyan)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("第 \(target.page) 页 · AI 对照")
+                            Text("Page \(target.page) · AI side by side")
                                 .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(Ink.ink)
-                            Text("\(translation.model) · \(translation.segments.count) 段 · 已缓存")
+                            Text("\(translation.model) · \(translation.segments.count) segments · Cached")
                                 .font(.caption)
                                 .foregroundStyle(Ink.muted)
                         }
@@ -96,12 +96,12 @@ struct PageTranslateView: View {
                                 .glassSurface(in: Circle())
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel("重新翻译本页")
+                        .accessibilityLabel("Translate this page again")
                     }
                     ForEach(Array(translation.segments.enumerated()), id: \.offset) { index, segment in
                         segmentCard(index: index + 1, segment: segment)
                     }
-                    Text("译文由 AI 生成，重要术语与结论请结合原文核对。")
+                    Text("Translated by AI. Check key terms and findings against the original.")
                         .font(.caption)
                         .foregroundStyle(Ink.faint)
                         .padding(.top, 4)
@@ -122,7 +122,7 @@ struct PageTranslateView: View {
             }
             if includeOriginal {
                 VStack(alignment: .leading, spacing: 5) {
-                    caption("原文", color: Ink.muted)
+                    caption(String(localized: "Original"), color: Ink.muted)
                     Text(segment.orig)
                         .font(Serif.font(14.5))
                         .foregroundStyle(Ink.inkDim)
@@ -132,7 +132,7 @@ struct PageTranslateView: View {
                 Divider()
             }
             VStack(alignment: .leading, spacing: 5) {
-                caption("译文", color: Ink.cyan)
+                caption(String(localized: "Translated text"), color: Ink.cyan)
                 Text(segment.trans)
                     .font(.body)
                     .foregroundStyle(Ink.ink)
@@ -157,19 +157,19 @@ struct PageTranslateView: View {
             Image(systemName: "exclamationmark.triangle")
                 .font(.largeTitle.weight(.light))
                 .foregroundStyle(Ink.amber)
-            Text("本页翻译未完成")
+            Text("This page wasn't translated")
                 .font(.headline)
                 .foregroundStyle(Ink.ink)
-            Text(errorText ?? "请稍后重试。")
+            Text(errorText ?? String(localized: "Please try again later."))
                 .font(.subheadline)
                 .foregroundStyle(Ink.muted)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 380)
             HStack(spacing: 10) {
-                Button("重试") { start(force: true) }
+                Button("Retry") { start(force: true) }
                     .appProminentAction()
                 if AIService.currentToken == nil {
-                    Button("配置 API Key") { showSettings = true }
+                    Button("Set API key") { showSettings = true }
                         .buttonStyle(CyanButtonStyle())
                 }
             }
@@ -197,7 +197,7 @@ struct PageTranslateView: View {
                 )
                 translation = result
                 phase = .loaded
-                store.toast("第 \(target.page) 页对照翻译完成（\(result.segments.count) 段）", kind: .success)
+                store.toast(String(localized: "Page \(target.page) translated (\(result.segments.count) segments)"), kind: .success)
             } catch is CancellationError {
                 phase = .loading
             } catch {

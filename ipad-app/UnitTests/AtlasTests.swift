@@ -17,6 +17,15 @@ final class AtlasLayoutTests: XCTestCase {
         for p in r.topics.values { XCTAssertTrue(region.contains(p)) }
     }
 
+    /// 胶囊（半宽约 125）不伸进两侧面板（区域外还有 30 的间隔）
+    func testTopicCapsulesStayClearOfPanels() {
+        let r = AtlasLayout.compute(topics: ["a", "b", "c", "d", "e"], docs: docs(3, topic: "a"), region: region)
+        for p in r.topics.values {
+            XCTAssertLessThanOrEqual(p.x + 125, region.maxX + 30)
+            XCTAssertGreaterThanOrEqual(p.x - 125, region.minX - 30)
+        }
+    }
+
     func testDeterministic() {
         let a = AtlasLayout.compute(topics: ["t1"], docs: docs(8), region: region)
         let b = AtlasLayout.compute(topics: ["t1"], docs: docs(8), region: region)

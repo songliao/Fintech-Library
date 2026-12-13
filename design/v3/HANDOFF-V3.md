@@ -47,28 +47,22 @@
 
 ---
 
-## 1. 当前状态
+## 1. 当前状态（2026-12-13 更新）
 
-| 里程碑 | 状态 | 提交 |
-|---|---|---|
-| M0 设计补齐（原型、基线、TODO） | ✅ | `e86a029` |
-| M1 底座：数据层、本机索引、设计系统、新骨架 | ✅ | `0fc4d6a` |
-| M2 整理：待整理、知识地图、检查器、引用关系 | ✅ | `b92491f` |
-| M3 阅读沉淀：读写分屏、知识卡、AI 解读、向量 | ✅ | `40ffd21` |
-| M4 跨文献 AI：矩阵、比较、问书库 RAG | ✅ | `2a62536` |
-| **M5 打磨上线** | **未开始** | — |
+| 里程碑 | 状态 |
+|---|---|
+| M0 设计补齐 · M1 底座 · M2 整理 · M3 阅读沉淀 · M4 跨文献 AI | ✅ |
+| M5 打磨上线（含合并前对 M0–M4 的审计与修复） | ✅ |
 
-### 分支
-- `feat/v3-m1`：全部 V3 代码（M0–M4），已推送。名字沿用 M1，内容包含到 M4。
-- `design/v3-m0`：只有 M0 设计文件，已推送（历史已清理过，见第 7 节）。
-- `gh-pages`：原型站，等于 `design/v3/site/`，已推送。**Pages 尚未开启**，需仓库管理员在 Settings → Pages 选择 `gh-pages` / `(root)`。
-- `main`：仍是 v1.8.0（`7e17b9a`），是 `feat/v3-m1` 的祖先，可以快进合并。
-- **还没有合并到 `main`**：用户的安排是 M5 做完、自测通过之后再合并，并发布 GitHub Page。
+- 版本 1.9.0，代码在 `main`。M5 的改动清单、审计修复、与基线保留的差异，见 `TODO-V3.md` §14 的最后三行。
+- 发布 TestFlight：仓库所有者打 `v1.9.0` 标签触发（见根目录 `RELEASE.md`）。推送 `main` 不会触发发布。
+- GitHub Pages：`gh-pages` 分支已推送，仓库管理员需在 Settings → Pages 选择 `gh-pages` / `(root)`。
 
-### 测试现状（M4 结束时的全量回归）
-- iPad：44 项通过，6 项跳过（iPhone 专属用例和需要嵌入模型的那一项）。
-- iPhone：38 项通过，12 项跳过（iPad 专属用例）。
-- Debug 和 Release 都能编过。
+### 还没做、需要真机或真实 Key 的验收
+- T-Q6：真机验证（iOS 17 的玻璃回退、iPhone 小屏）。开发时只有 iOS 26 模拟器。
+- T-Q7：用真实 API Key 跑问书库，核对每条引用的页码。自动化测试用的是固定回复。
+- 本机向量检索：模拟器加载不了系统嵌入模型，只验证了全文检索。
+- iCloud 两台设备同步：合并、占位符、镜像逻辑有单元测试，没有在两台真机上跑过。
 
 ---
 
@@ -119,7 +113,7 @@
 - `WebRenderer.swift`：`ReaderWebView` 新增可选参数 `capture`。不传时行为不变。
 - `Theme.swift`：`Ink.gold` 一组改为 V3 靛紫（避免旧界面残留金色）。
 - `FintechLibraryApp.swift`：根视图换成 `AppShell`。
-- 旧界面文件（`LibraryView`、`BrowseView`、`LibraryHomeView`、`SearchResultsView`）**仍在工程里但不再使用**，M5 的 T-U13 负责清理。
+- 旧界面文件（`LibraryView`、`BrowseView`、`LibraryHomeView`、`SearchResultsView`、`CardView`）已在 M5 删除。
 
 ### 2.4 测试
 | Target / 文件 | 覆盖 |
@@ -129,7 +123,11 @@
 | `Tests/V3TriageUITests.swift` | 地图、检查器、Dock 筛选、待整理（接受 / 稍后 / 移回 / 换主题）、iPhone 卡堆左右滑、简化地图 |
 | `Tests/V3ReaderUITests.swift` | 读写分屏长按、拖放、新建 / 编辑 / 删除卡片、三种模式；iPhone 轻点收集与高亮模式 |
 | `Tests/V3CrossDocUITests.swift` | 矩阵、添加维度、单元格编辑、导出、问书库流式与引用、历史、范围、无依据、失败态；iPhone 比较与引用表单 |
-| `Tests/FintechLibraryUITests.swift` | **旧界面的旧测试，已经不适用**。依赖仓库里没有的种子文件；M5 清理旧界面时一起删除或改写 |
+| `Tests/AtlasSeed.swift` + `Fixtures/atlas-seed/` | 与原型相同的 8 篇示例数据，UI 测试公用 |
+| `Tests/V3BaselineUITests.swift` | 按基线同名逐屏截图（T-Q2 / T-Q3），用 `design/v3/tests/compare-baseline.py` 并排核对 |
+| `Tests/V3QualityUITests.swift` | 最大动态字体、系统辅助功能审计、英文界面无中文、300 篇文献性能 |
+| `Tests/V3ExistingFeaturesUITests.swift` | 用学术骇客打开、链接导入、详情与删除撤销、关于 |
+| `UnitTests/AuditTests.swift` | 合并前审计修复的回归用例 |
 
 ---
 
@@ -167,6 +165,7 @@ TEST_RUNNER_FLIB_SEED_DIR=<种子目录> xcodebuild test -project FintechLibrary
 ### 3.4 已知的测试坑
 - 截图是设备原始方向。iPad 横屏截图要旋转 90° 才能和基线对比。
 - 同屏同时有多条 Toast 时，测试里点「撤销」可能点错条。删除撤销已改由单元测试 `DeleteUndoTests` 覆盖。
+- 测试固定用简体中文界面（scheme 的 Test 语言设置），英文界面由 `testEnglishInterfaceHasNoChinese` 单独覆盖。
 - 按钮内嵌套很多文字时，XCUI 可能把它识别成按钮而不是文本，断言要用 `descendants(matching: .any)` 按 label 匹配。
 - 带系统长按菜单的列表行要用点击手势，不能用 Button，否则长按会同时触发点击（书库行已这样处理）。
 - 模拟器沙盒无法加载系统嵌入模型（日志里有 `e5bundlecache Permission denied`）。向量只在真机可用，模拟器上检索自动只用全文索引。
@@ -176,50 +175,19 @@ TEST_RUNNER_FLIB_SEED_DIR=<种子目录> xcodebuild test -project FintechLibrary
 
 ## 4. 待确认事项（交付时必须提醒用户）
 
-| 编号 | 内容 | 现状 |
-|---|---|---|
-| **G-35** | 文献详情入口：原型里点文献一律进入读写页，现有「文献详情」（编目信息、AI 文献管理员、标记已读、删除）失去入口 | **暂行**：iPhone 书库行、iPad 与 iPhone 地图文献节点长按出现系统菜单「文献详情」。**原型没有这一项，需先补原型、经用户 / 老板确认** |
-| Pages | GitHub Pages 未开启 | 需要仓库管理员（老板账号）在 Settings → Pages 选择 `gh-pages` |
-| 合并 main | 用户安排在 M5 完成后 | 见第 5 节 |
+| 编号 | 内容 |
+|---|---|
+| **G-35** | 文献详情入口：暂为长按书库行 / 地图文献节点出现「文献详情」，原型没有 |
+| **G-36** | 「AI 用量」按原型只有 5 类，不含「重排与翻译」；这部分已记录但不显示 |
+| **G-37** | 设置里 API Key、模型的下一层页面，原型没有画 |
+| G-31 | 英文文案已全部翻译，待确认 |
+| Pages | 需要仓库管理员在 Settings → Pages 开启一次 |
 
-已记录在 `TODO-V3.md` §14、且与原型存在细微差别的实现说明（交付时请复述给用户）：
-- 原文模式的「收进知识卡」：系统编辑菜单不能给文字上色，改用 tint 色图标。原文高亮只在本次打开期间显示，不写回 PDF 文件。
-- 选中文字的「翻译」用系统翻译面板，需要 iOS 17.4 以上。
-- 输入栏麦克风：聚焦输入框，使用键盘自带的听写。
-- 引用关系解析在本机匹配，没有调用 AI。
-- 「存为知识卡」存为概念卡（「问题：回答」）；「生成对比矩阵」由 AI 从问答中取一个维度名。
-
----
-
-## 5. 剩余工作：M5 打磨上线 → 合并 main → GitHub Page
-
-### 5.1 M5 任务（详见 `TODO-V3.md` §7、§8、§13）
-| ID | 任务 | 要点 / 现状 |
-|---|---|---|
-| T-X1 | 深色模式 | 16 张浅 / 深基线逐张对照。颜色已用系统语义色和 V3 动态色，但还没有逐屏比过深色 |
-| T-X2 | 降低透明度 | `V3Glass` 已有实色回退。需要逐屏检查，并核对对比度 ≥ 4.5:1 |
-| T-X3 | 动态字体 | 当前多处用固定字号（照原型尺寸）。要改成随动态字体缩放，并保证最大档不截断关键文字、地图标签只显示一行省略 |
-| T-X4 | VoiceOver | 地图节点、卡堆自定义动作、编号引用已部分处理；要整体走查，引用 chip 朗读改为「引用 {i}，{简称} 第 {p} 页」 |
-| T-X5 | 减少动态效果 | 卡堆飞出、新卡入场、矩阵新列已处理；其余动画要走查 |
-| T-X6 | 点击区 ≥ 44pt | 地图小节点已扩大点击区；其余元素要走查（例如引用 chip、表格单元格） |
-| T-X7 | 性能 | 300 篇文献、1000 张卡：地图拖动 60fps、首屏 < 1s。需要造一份大数据种子来测 |
-| T-X8 | 离线 | 原型「离线」状态：iPad 顶部 / iPhone 底部 98pt 的玻璃提示条「离线 · 已缓存的内容可以正常查看，AI 功能暂不可用」，问书库输入栏改为离线文案。**尚未实现**（需要网络监测） |
-| T-I18N | 本地化 | 新建 `Localizable.xcstrings`，key 用英文，简体中文**逐字等于原型文案**；英文翻译另行确认（G-31）。当前代码里的中文多数直接写在 `Text("…")` 里（`LocalizedStringKey`），抽取时注意带插值的字符串 |
-| T-A9 | AI 用量 | 设置里「AI 用量 · 本月（千 tokens）」按 5 类能力的条形图 + 合计（G-29，基线 `ix-atlas-ipad-settings`）。需要在各 AI 调用处记录 token 用量。设置页的分组也要按 G-05 对齐原型 |
-| T-U13 | 清理旧界面 | 删除 `LibraryView`、`BrowseView`、`LibraryHomeView`、`SearchResultsView` 及旧 Tab 逻辑；删除或改写 `FintechLibraryUITests.swift`；确认没有入口还在引用 |
-| T-Q | 截图对比全部通过 | 119 张基线逐张对照（第 6 节）。只有用真实数据替换示例数据造成的差异可以接受，并要在说明里逐条列出 |
-
-### 5.2 合并到 main（M5 全部自测通过后，且用户确认）
-1. 在 `feat/v3-m1` 上把 M5 提交推送，iPad 和 iPhone 全量回归通过。
-2. `git fetch` 后确认 `origin/main` 仍是 `feat/v3-m1` 的祖先，然后快进合并：`git checkout main && git merge --ff-only feat/v3-m1 && git push origin main`。如果 main 期间有新提交，先变基或合并、重跑全量测试，并告知用户。
-3. 版本号：`MARKETING_VERSION` 目前仍是 1.8.0，V3 应升到 1.9.0（原型设置页显示「版本 1.9.0」）。
-4. 决策 D-5：TestFlight 发独立的 V3 测试版给老板验收。签名、上传需要老板的开发者账号，交给用户决定。
-
-### 5.3 GitHub Page
-- 现在的 `gh-pages` 是 M0 的原型规格站（`design/v3/site/` 用 `git subtree split --prefix design/v3/site` 生成），内容只有设计原型和基线截图。
-- 用户要「写一个 GitHub Page」：建议在现有原型站首页（`design/v3/site/index.html`）上增加 V3 版本介绍和功能说明，放上真机或模拟器截图与原型的对照，再重新 `subtree split` 推送到 `gh-pages`。**页面风格和文案先给用户看过再发布**，因为它是公开页面。
-- 仓库和 Pages 都是**公开**的：页面里不能放任何安全问题细节、密钥、个人数据或本机路径。
-- Pages 需要管理员在仓库设置里开启一次（见第 4 节）。
+实现上的约定：
+- 界面文案的 key 是英文，中文在 `Sources/Localizable.xcstrings`；新增文案两种语言都要写，中文逐字照原型。
+- AI 归纳、解读、回答的语言跟随界面语言；逐段翻译的目标语言固定为中文。
+- 字号用 `Font.v3(...)`，会随系统文字大小缩放；默认档等于原型数值。
+- 控件视觉尺寸按原型，点击区用 `.v3TapArea(...)` 外扩。
 
 ---
 

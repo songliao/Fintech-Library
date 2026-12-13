@@ -11,8 +11,8 @@ private enum ReadingMode: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .original: return "PDF 原文"
-        case .translated: return "AI 对照"
+        case .original: return String(localized: "Original PDF")
+        case .translated: return String(localized: "AI side by side")
         }
     }
 }
@@ -157,12 +157,12 @@ struct PDFReaderView: View {
                 await Task.yield()
             }
         }
-        .alert("跳转到指定页", isPresented: $showJumpAlert) {
-            TextField("页码（1-\(max(total, 1))）", text: $jump)
-            Button("跳转") { jumpSubmit() }
-            Button("取消", role: .cancel) { jump = "" }
+        .alert("Go to page", isPresented: $showJumpAlert) {
+            TextField("Page number (1–\(max(total, 1)))", text: $jump)
+            Button("Go") { jumpSubmit() }
+            Button("Cancel", role: .cancel) { jump = "" }
         } message: {
-            Text("输入页码后跳转，当前共 \(max(total, 1)) 页")
+            Text("Enter a page number. This document has \(max(total, 1)) pages.")
         }
         .fullScreenCover(item: $aiTarget) { t in
             AIReaderView(id: t.id, onBackToDetail: onBackToDetail)
@@ -171,10 +171,10 @@ struct PDFReaderView: View {
             ReaderSettingsSheet(
                 prefs: $prefs,
                 translationEnabled: $translationEnabled,
-                cacheStatus: store.aiMeta[target.id] != nil ? "AI 重排已缓存" : nil,
-                typographyNote: "文字大小将在 AI 重排版中生效",
+                cacheStatus: store.aiMeta[target.id] != nil ? String(localized: "AI reflow cached") : nil,
+                typographyNote: String(localized: "Text size applies to the AI reflow version"),
                 onOpenReflow: openReflow,
-                shareTitle: "分享 PDF",
+                shareTitle: String(localized: "Share PDF"),
                 onShare: shareFromSettings,
                 thumbnails: $showThumbs
             )
@@ -225,7 +225,7 @@ struct PDFReaderView: View {
                     .allowsHitTesting(false)
             }
         }
-        .accessibilityLabel("PDF 原文阅读区")
+        .accessibilityLabel("Original PDF reading area")
     }
 
     private var head: some View {
@@ -295,7 +295,7 @@ struct PDFReaderView: View {
                         }
                         .buttonStyle(.plain)
                         .id(p)
-                        .accessibilityLabel("缩略图 第 \(p) 页")
+                        .accessibilityLabel("Thumbnail, page \(p)")
                     }
                 }
                 .padding(.horizontal, 14)
@@ -314,14 +314,14 @@ struct PDFReaderView: View {
             Button { goPage(page - 1) } label: { Image(systemName: "chevron.left") }
                 .buttonStyle(QuietButtonStyle())
                 .disabled(page <= 1)
-                .accessibilityLabel("上一页")
-            Text("第 \(page) / \(max(total, 1)) 页")
+                .accessibilityLabel("Previous page")
+            Text("Page \(page) of \(max(total, 1))")
                 .font(.subheadline.weight(.medium).monospacedDigit())
                 .foregroundStyle(Ink.inkDim)
             Button { goPage(page + 1) } label: { Image(systemName: "chevron.right") }
                 .buttonStyle(QuietButtonStyle())
                 .disabled(page >= total)
-                .accessibilityLabel("下一页")
+                .accessibilityLabel("Next page")
             if total > 1 && !compact {
                 Slider(
                     value: Binding(
@@ -336,7 +336,7 @@ struct PDFReaderView: View {
                 Spacer()
             }
             if !compact {
-                TextField("页码", text: $jump)
+                TextField("Page number", text: $jump)
                     .keyboardType(.numberPad)
                     .textFieldStyle(.plain)
                     .font(.subheadline.monospacedDigit())
@@ -345,16 +345,16 @@ struct PDFReaderView: View {
                     .padding(.horizontal, 10)
                     .background(Ink.bg3, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                     .onSubmit { jumpSubmit() }
-                Button("跳转") { jumpSubmit() }
+                Button("Go") { jumpSubmit() }
                     .buttonStyle(QuietButtonStyle())
             } else {
                 Spacer()
                 Menu {
-                    Button { showJumpAlert = true } label: { Label("跳转到指定页…", systemImage: "arrow.right.circle") }
+                    Button { showJumpAlert = true } label: { Label("Go to page…", systemImage: "arrow.right.circle") }
                     Button { showThumbs.toggle() } label: {
-                        Label(showThumbs ? "隐藏缩略图" : "显示缩略图", systemImage: "rectangle.split.3x1")
+                        Label(showThumbs ? "Hide thumbnails" : "Show thumbnails", systemImage: "rectangle.split.3x1")
                     }
-                    Button { showShare = true } label: { Label("分享 PDF", systemImage: "square.and.arrow.up") }
+                    Button { showShare = true } label: { Label("Share PDF", systemImage: "square.and.arrow.up") }
                 } label: {
                     Image(systemName: "ellipsis.circle")
                         .font(.title3)
@@ -362,7 +362,7 @@ struct PDFReaderView: View {
                         .frame(width: Design.minTap, height: Design.minTap)
                         .contentShape(Rectangle())
                 }
-                .accessibilityLabel("更多翻页操作")
+                .accessibilityLabel("More page controls")
             }
         }
         .padding(.horizontal, 16)

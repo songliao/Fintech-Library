@@ -20,6 +20,10 @@ struct AppShell: View {
         }
         .environment(router)
         .tint(V3.tint)
+        // 原型图标在 1em 方框内约占 0.7，SF Symbols 用小号比例才等大
+        .imageScale(.small)
+        .modifier(TracksTypeSize())
+        .v3Motion()
         .onOpenURL { url in inbox.accept([url]) }
         .task { consumeIncomingPDFs() }
         .onChange(of: inbox.pending.count) { _, _ in consumeIncomingPDFs() }
@@ -31,23 +35,25 @@ struct AppShell: View {
                 onReflow: { id in router.openAI(id, reformat: true) },
                 onFilter: { kind, value in applyDetailFilter(kind, value: value) }
             )
+            .imageScale(.medium)
         }
         .fullScreenCover(item: $router.pdfTarget) { target in
             PDFReaderView(target: target, onBackToDetail: { router.returnToDetail(target.id) })
+                .imageScale(.medium)
         }
         .fullScreenCover(item: $router.aiTarget) { target in
             AIReaderView(id: target.id, reformat: target.reformat, onBackToDetail: { router.returnToDetail(target.id) })
+                .imageScale(.medium)
         }
         .fileImporter(isPresented: $router.showImporter, allowedContentTypes: [.pdf], allowsMultipleSelection: true) { result in
             if case .success(let urls) = result { store.importPDFs(urls) }
         }
         .sheet(isPresented: $router.showAddLink) {
-            AddLinkView(onSaved: { _ in router.showAddLink = false })
+            AddLinkView()
         }
         .sheet(isPresented: $router.showSettings) {
             // G-05：iPad 为居中表单，iPhone 为底部全高表单
-            NavigationStack { SettingsView(showsDone: true) }
-                .presentationDetents([.large])
+            SettingsView()
         }
     }
 
@@ -86,16 +92,16 @@ struct ImportMenuContent: View {
     @Environment(\.dismiss) private var dismiss
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            menuRow("doc", "导入 PDF") {
+            menuRow("doc", "Import PDF") {
                 dismiss()
                 router.showImporter = true
             }
-            menuRow("link", "从链接导入") {
+            menuRow("link", "Import from link") {
                 dismiss()
                 router.showAddLink = true
             }
             Divider().padding(.vertical, 4)
-            Text("也可以在微信、邮件、Safari 或「文件」里对 PDF 选择「用学术骇客打开」。导入后 AI 会自动编目，并放进「待整理」。")
+            Text("You can also open a PDF from WeChat, Mail, Safari or Files with “Open in Scholar Hacker”. After import, AI catalogs it and puts it in Inbox.")
                 .font(.caption)
                 .foregroundStyle(V3.label2)
                 .fixedSize(horizontal: false, vertical: true)
@@ -111,8 +117,8 @@ struct ImportMenuContent: View {
     private func menuRow(_ icon: String, _ title: LocalizedStringKey, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 12) {
-                Image(systemName: icon).font(.system(size: 18)).foregroundStyle(V3.label2).frame(width: 22)
-                Text(title).font(.system(size: 15)).foregroundStyle(V3.label)
+                Image(systemName: icon).font(.v3(18, upTo: .xxLarge)).foregroundStyle(V3.label2).frame(width: 22)
+                Text(title).font(.v3(15)).foregroundStyle(V3.label)
                 Spacer()
             }
             .padding(.horizontal, 16)

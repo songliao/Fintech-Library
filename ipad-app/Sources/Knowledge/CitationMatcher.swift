@@ -18,7 +18,7 @@ enum CitationMatcher {
         var evidence: String
     }
 
-    static let version = "v1"
+    static let version = "v2"
 
     /// 参考文献部分：最后一个「References / Bibliography / 参考文献」标题之后；找不到时取最后 30% 文本
     static func referenceSection(_ pages: [String]) -> String {
@@ -91,6 +91,17 @@ enum CitationMatcher {
         return out
     }
 
+    /// 参考文献文本缓存在本机 Caches：书库元数据变化时只需重新匹配，不必重读整本 PDF
+    static func cachedReferences(_ url: URL, id: String, size: Int64) -> String {
+        let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("refs", isDirectory: true)
+        let file = dir.appendingPathComponent("\(AtlasLayout.stableHash(id))-\(size).txt")
+        if let hit = try? String(contentsOf: file, encoding: .utf8) { return hit }
+        let refs = referenceSection(SearchIndex.pageTexts(url))
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try? refs.write(to: file, atomically: true, encoding: .utf8)
+        return refs
+    }
+
     private static func snippet(_ s: String, around probe: String) -> String {
         guard let r = s.range(of: probe) else { return probe }
         let start = s.index(r.lowerBound, offsetBy: -40, limitedBy: s.startIndex) ?? s.startIndex
@@ -107,27 +118,33 @@ extension LibraryStore {
             CitationMatcher.Candidate(id: $0.id, title: $0.title, surname: $0.authors.first.map(Abbrev.surname(of:)) ?? "",
                                       year: $0.year, doi: $0.doi)
         }
+        // 任何一篇的标题 / 作者 / 年份 / DOI 变化都会影响「谁引用了它」，所以签名包含全部候选
+        let library = AtlasLayout.stableHash(candidates.map { "\($0.id)|\($0.title)|\($0.surname)|\($0.year ?? 0)|\($0.doi ?? "")" }.joined(separator: "\n"))
         let defaults = UserDefaults.standard
-        var jobs: [(id: String, url: URL, sig: String)] = []
+        var jobs: [(id: String, url: URL, size: Int64, sig: String)] = []
         for d in docs {
             let url = pdfURL(d.id)
             guard FileManager.default.fileExists(atPath: url.path) else { continue }
-            let sig = "\(CitationMatcher.version)|\(fileSize(d.id))|\(candidates.count)|\(AtlasLayout.stableHash(d.title))"
+            let size = fileSize(d.id)
+            let sig = "\(CitationMatcher.version)|\(size)|\(library)"
             if force.contains(d.id) || defaults.string(forKey: "citeSig.\(d.id)") != sig {
-                jobs.append((d.id, url, sig))
+                jobs.append((d.id, url, size, sig))
             }
         }
         guard !jobs.isEmpty else { return }
-        Task.detached(priority: .utility) {
+        citationTask?.cancel()
+        citationTask = Task.detached(priority: .utility) {
             for job in jobs {
-                let pages = SearchIndex.pageTexts(job.url)
-                let refs = CitationMatcher.referenceSection(pages)
+                guard !Task.isCancelled else { return }
+                let refs = CitationMatcher.cachedReferences(job.url, id: job.id, size: job.size)
                 let matches = CitationMatcher.match(references: refs, candidates: candidates, selfID: job.id)
                 await MainActor.run {
-                    guard self.data.docs[job.id] != nil else { return }
+                    guard !Task.isCancelled, self.data.docs[job.id] != nil else { return }
                     let current = Set(self.knowledge.cites(job.id))
-                    if current != Set(matches.map(\.id)) {
-                        self.knowledge.setCitations(from: job.id, to: matches.map { ($0.id, $0.confidence, $0.evidence) })
+                    // 期间被删除的文献不再建立关系
+                    let found = matches.filter { self.data.docs[$0.id] != nil }
+                    if current != Set(found.map(\.id)) {
+                        self.knowledge.setCitations(from: job.id, to: found.map { ($0.id, $0.confidence, $0.evidence) })
                     }
                     defaults.set(job.sig, forKey: "citeSig.\(job.id)")
                 }

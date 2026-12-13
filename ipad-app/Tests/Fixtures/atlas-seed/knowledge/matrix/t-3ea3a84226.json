@@ -1,0 +1,104 @@
+{
+ "schemaVersion": 1,
+ "items": [
+  {
+   "topicId": "t-3ea3a84226",
+   "dimensions": [
+    {
+     "key": "method",
+     "title": "方法"
+    },
+    {
+     "key": "data",
+     "title": "数据与样本"
+    },
+    {
+     "key": "finding",
+     "title": "核心结论"
+    }
+   ],
+   "cells": [
+    {
+     "docId": "lw04.pdf",
+     "dimensionKey": "method",
+     "value": "样本协方差向常相关目标收缩，解析求解最优收缩强度",
+     "page": 4,
+     "model": "demo",
+     "createdAt": 1765500000.0
+    },
+    {
+     "docId": "lw04.pdf",
+     "dimensionKey": "data",
+     "value": "美股月度收益",
+     "page": 9,
+     "model": "demo",
+     "createdAt": 1765500000.0
+    },
+    {
+     "docId": "lw04.pdf",
+     "dimensionKey": "finding",
+     "value": "收缩估计构建的最小方差组合样本外波动更低、跟踪误差更小",
+     "page": 18,
+     "model": "demo",
+     "createdAt": 1765500000.0
+    },
+    {
+     "docId": "mrt10.pdf",
+     "dimensionKey": "method",
+     "value": "解析推导 + 数值优化求解 ERC 权重",
+     "page": 7,
+     "model": "demo",
+     "createdAt": 1765500000.0
+    },
+    {
+     "docId": "mrt10.pdf",
+     "dimensionKey": "data",
+     "value": "全球股票、债券、商品指数",
+     "page": 12,
+     "model": "demo",
+     "createdAt": 1765500000.0
+    },
+    {
+     "docId": "mrt10.pdf",
+     "dimensionKey": "finding",
+     "value": "σ(MV) ≤ σ(ERC) ≤ σ(1/N)；ERC 在分散度与稳定性上折中较好",
+     "page": 21,
+     "model": "demo",
+     "createdAt": 1765500000.0
+    },
+    {
+     "docId": "lp16.pdf",
+     "dimensionKey": "method",
+     "value": "树状聚类 → 准对角化 → 递归二分；蒙特卡洛对比 CLA 与 IVP",
+     "page": 10,
+     "model": "demo",
+     "createdAt": 1765500000.0
+    },
+    {
+     "docId": "lp16.pdf",
+     "dimensionKey": "data",
+     "value": "模拟数据",
+     "page": 15,
+     "model": "demo",
+     "createdAt": 1765500000.0
+    },
+    {
+     "docId": "lp16.pdf",
+     "dimensionKey": "finding",
+     "value": "HRP 的样本外方差低于 CLA 与逆方差组合",
+     "page": 24,
+     "model": "demo",
+     "createdAt": 1765500000.0
+    }
+   ],
+   "synthesis": "三篇配置类文献都在回避“对协方差矩阵求逆”带来的不稳定：ERC 只用风险贡献约束 [Maillard 等 2010]，HRP 用层次聚类绕开求逆 [López de Prado 2016]，而 LW04 从估计端降低误差 [Ledoit 等 2004]。两条路线可以组合：先收缩或清洗协方差，再做 ERC/HRP。",
+   "oneLiners": {
+    "method": "ERC 用风险贡献约束、HRP 用聚类绕开求逆、LW04 从估计端降误差。",
+    "data": "仅 MRT10 用真实多资产数据；HRP 只有模拟证据，需自行回测。",
+    "finding": "共同结论：降低协方差估计误差的影响，比追求理论最优更能改善样本外表现。"
+   },
+   "updatedAt": 1765500000.0
+  }
+ ],
+ "deleted": {}
+}

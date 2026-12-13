@@ -10,23 +10,23 @@ struct V3SearchResults: View {
         VStack(alignment: .leading, spacing: 0) {
             let docs = results.docs.compactMap { store.data.docs[$0] }
             if !docs.isEmpty {
-                header("文献 · \(docs.count)")
+                header(String(localized: "Papers · \(docs.count)"))
                 ForEach(docs) { doc in
                     row(action: { router.read(doc.id) }) {
                         DocThumb(doc: doc, width: 34)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(highlighted(doc.title)).font(.system(size: 15, weight: .semibold, design: .serif))
+                            Text(highlighted(doc.title)).font(.v3(15, weight: .semibold, design: .serif))
                             Text("\(doc.short) · \(doc.venue)").font(.caption).foregroundStyle(V3.label2).lineLimit(1)
                         }
                     }
                 }
             }
             if !results.cards.isEmpty {
-                header("知识卡 · \(results.cards.count)")
+                header(String(localized: "Cards · \(results.cards.count)"))
                 ForEach(results.cards) { hit in
                     let card = store.knowledge.cards.first { $0.id == hit.ref }
                     row(action: { if let d = card?.source?.docId, store.data.docs[d] != nil { router.read(d, page: card?.source?.page) } }) {
-                        Image(systemName: "note.text").font(.system(size: 20)).foregroundStyle(V3.tint).frame(width: 34)
+                        Image(systemName: "note.text").font(.v3(20)).foregroundStyle(V3.tint).frame(width: 34)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(highlighted(card?.text ?? hit.text)).font(.subheadline)
                             if let card { Text(cardCaption(card)).font(.caption).foregroundStyle(V3.label2) }
@@ -35,10 +35,10 @@ struct V3SearchResults: View {
                 }
             }
             if !results.passages.isEmpty {
-                header("原文段落 · \(results.passages.count)")
+                header(String(localized: "Passages · \(results.passages.count)"))
                 ForEach(results.passages) { hit in
                     row(action: { router.read(hit.docId, page: hit.page) }) {
-                        Image(systemName: "quote.opening").font(.system(size: 20)).foregroundStyle(V3.tint).frame(width: 34)
+                        Image(systemName: "quote.opening").font(.v3(20)).foregroundStyle(V3.tint).frame(width: 34)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(highlighted(hit.text)).font(.system(.subheadline, design: .serif)).lineLimit(3)
                             Text(passageCaption(hit)).font(.caption).foregroundStyle(V3.label2)
@@ -47,7 +47,7 @@ struct V3SearchResults: View {
                 }
             }
             if results.isEmpty && !results.query.isEmpty {
-                Text("没有找到“\(results.query)”").font(.subheadline).foregroundStyle(V3.label2).padding(.top, 14)
+                Text("Nothing found for “\(results.query)”").font(.subheadline).foregroundStyle(V3.label2).padding(.top, 14)
             }
         }
         .task(id: router.searchText) {
@@ -75,13 +75,13 @@ struct V3SearchResults: View {
     private func cardCaption(_ card: KnowledgeCard) -> String {
         let kind: String
         switch card.kind {
-        case .excerpt: kind = String(localized: "摘录")
-        case .concept: kind = String(localized: "概念")
-        case .question: kind = String(localized: "问题")
+        case .excerpt: kind = String(localized: "Excerpt")
+        case .concept: kind = String(localized: "Concept")
+        case .question: kind = String(localized: "Question")
         }
         var parts = [kind]
         if let src = card.source, let d = store.data.docs[src.docId] {
-            parts.append(src.page.map { String(localized: "\(d.short) 第 \($0) 页") } ?? d.short)
+            parts.append(src.page.map { String(localized: "\(d.short) p. \($0)") } ?? d.short)
         }
         if let t = store.knowledge.topic(card.topicId) { parts.append(t.name) }
         return parts.joined(separator: " · ")
@@ -89,7 +89,7 @@ struct V3SearchResults: View {
 
     private func passageCaption(_ hit: SearchIndex.Hit) -> String {
         let short = store.data.docs[hit.docId]?.short ?? hit.docId
-        return hit.page.map { String(localized: "\(short) 第 \($0) 页") } ?? short
+        return hit.page.map { String(localized: "\(short) p. \($0)") } ?? short
     }
 
     private func highlighted(_ text: String) -> AttributedString {
@@ -113,11 +113,11 @@ struct PadSearchPane: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 HStack {
-                    Text("“\(router.searchText)” 的搜索结果").font(.title3.weight(.semibold))
+                    Text("Results for “\(router.searchText)”").font(.title3.weight(.semibold))
                     Spacer()
                     Button { router.searchActive = false; router.searchText = "" } label: { Image(systemName: "xmark") }
                         .buttonStyle(V3IconButtonStyle(size: 36, background: V3.fill3))
-                        .accessibilityLabel("关闭搜索")
+                        .accessibilityLabel("Close search")
                 }
                 V3SearchResults()
             }

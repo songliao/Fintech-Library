@@ -20,7 +20,7 @@ struct PadShell: View {
                     Button { router.go(.atlas) } label: { Image(systemName: "chevron.backward") }
                         .buttonStyle(V3IconButtonStyle(glass: true))
                         .offset(x: V3.Pad.sideLeft, y: V3.Pad.sideTop)
-                        .accessibilityLabel("返回")
+                        .accessibilityLabel("Back")
                 } else if portrait {
                     if router.sidebarOpen {
                         Color.black.opacity(0.22)
@@ -35,7 +35,7 @@ struct PadShell: View {
                         Button { router.sidebarOpen = true } label: { Image(systemName: "sidebar.left") }
                             .buttonStyle(V3IconButtonStyle(glass: true))
                             .offset(x: V3.Pad.sideLeft, y: V3.Pad.sideTop)
-                            .accessibilityLabel("显示侧栏")
+                            .accessibilityLabel("Show sidebar")
                     }
                 } else {
                     PadSidebar(portrait: false)
@@ -58,6 +58,7 @@ struct PadShell: View {
                     .padding(.bottom, 16)
                     .animation(.spring(duration: 0.35), value: store.toasts.map(\.id))
             }
+            .overlay(alignment: .top) { OfflineBanner().padding(.top, V3.Pad.sideTop) }
             .animation(.spring(duration: 0.3), value: router.sidebarOpen)
         }
         .ignoresSafeArea()
@@ -110,6 +111,7 @@ struct PadSidebar: View {
     @Environment(ShellRouter.self) private var router
     var portrait: Bool
     @FocusState private var searchFocused: Bool
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         @Bindable var router = router
@@ -117,35 +119,38 @@ struct PadSidebar: View {
         VStack(alignment: .leading, spacing: 0) {
             // 品牌行
             HStack(spacing: 10) {
-                Text("学")
+                Text("S")
                     .font(.system(size: 17, weight: .heavy))
                     .foregroundStyle(.white)
                     .frame(width: 34, height: 34)
                     .background(V3.brandGradient, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("研究工作台").font(.system(size: 15, weight: .semibold))
-                    Text(statsLine).font(.caption).foregroundStyle(V3.label2).lineLimit(1)
+                    Text("Research Atlas").font(.v3(15, weight: .semibold))
+                    Text(statsLine).font(.caption).foregroundStyle(V3.label2).lineLimit(typeSize.isAccessibilitySize ? nil : 1)
                 }
+                .frame(minHeight: 37)
                 Spacer(minLength: 0)
                 if portrait {
                     Button { router.sidebarOpen = false } label: { Image(systemName: "sidebar.left") }
                         .buttonStyle(V3IconButtonStyle(size: 36))
-                        .accessibilityLabel("收起侧栏")
+                        .accessibilityLabel("Hide sidebar")
                 }
             }
             .padding(.horizontal, 6).padding(.bottom, 12)
 
             // 搜索（G-07）
-            TextField("搜索文献、概念、摘录", text: $router.searchText)
+            TextField("Search papers, concepts, excerpts", text: $router.searchText)
                 .focused($searchFocused)
                 .submitLabel(.search)
                 .modifier(V3SearchFieldStyle())
-                .font(.system(size: 15))
+                .font(.v3(15))
                 .padding(.horizontal, 4).padding(.bottom, 10)
                 .onChange(of: router.searchText) { _, v in router.searchActive = !v.isEmpty }
                 .onChange(of: router.searchFocusTick) { _, _ in searchFocused = true }
 
+            ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
             ForEach(PadSection.allCases) { s in
                 navItem(icon: s.icon, title: s.title, on: router.section == s && !router.inboxOpen && !router.searchActive) {
                     searchFocused = false
@@ -154,7 +159,7 @@ struct PadSidebar: View {
                 }
             }
             let pending = empty ? 0 : store.pendingDocs.count
-            navItem(icon: "tray", title: "待整理", on: router.inboxOpen && router.section == .atlas && !router.searchActive,
+            navItem(icon: "tray", title: "Inbox", on: router.inboxOpen && router.section == .atlas && !router.searchActive,
                     badge: pending) {
                 router.searchText = ""
                 router.searchActive = false
@@ -164,30 +169,29 @@ struct PadSidebar: View {
             }
             .padding(.top, 4)
 
-            Text("研究主题").font(.footnote.weight(.semibold)).foregroundStyle(V3.label2)
+            Text("Research topics").font(.footnote.weight(.semibold)).foregroundStyle(V3.label2)
                 .padding(.horizontal, 10).padding(.top, 16).padding(.bottom, 6)
             if store.knowledge.topics.isEmpty {
-                Text("还没有研究主题。导入文献后，AI 会建议归入哪个主题。")
+                Text("No topics yet. After you import papers, AI suggests a topic for each.")
                     .font(.footnote).foregroundStyle(V3.label3).padding(.horizontal, 10)
             } else {
-                ScrollView {
-                    VStack(spacing: 0) {
-                        ForEach(store.knowledge.topics) { t in
-                            topicRow(t)
-                        }
-                    }
+                ForEach(store.knowledge.topics) { t in
+                    topicRow(t)
                 }
-                .scrollIndicators(.hidden)
             }
+            }
+            }
+            .scrollIndicators(.hidden)
+            .scrollBounceBehavior(.basedOnSize)
             Spacer(minLength: 8)
 
             HStack(spacing: 8) {
-                Button { router.showImportMenu = true } label: { Label("导入", systemImage: "plus").frame(maxWidth: .infinity) }
+                Button { router.showImportMenu = true } label: { Label("Import", systemImage: "plus").frame(maxWidth: .infinity) }
                     .buttonStyle(V3ButtonStyle())
-                    .popover(isPresented: $router.showImportMenu, arrowEdge: .bottom) { ImportMenuContent().environment(router) }
+                    .v3Popover(isPresented: $router.showImportMenu, edge: .bottom) { ImportMenuContent().environment(router) }
                 Button { router.showSettings = true } label: { Image(systemName: "gearshape") }
                     .buttonStyle(V3IconButtonStyle(size: 36, background: V3.fill3))
-                    .accessibilityLabel("设置")
+                    .accessibilityLabel("Settings")
             }
             .padding(.horizontal, 6)
         }
@@ -197,25 +201,25 @@ struct PadSidebar: View {
 
     private var statsLine: String {
         let n = store.data.order.count, m = store.knowledge.topics.count, k = store.knowledge.cards.count
-        return String(localized: "\(n) 篇 · \(m) 个主题 · \(k) 张知识卡")
+        return String(localized: "Papers \(n) · Topics \(m) · Cards \(k)")
     }
 
     private func navItem(icon: String, title: LocalizedStringKey, on: Bool, badge: Int = 0, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 10) {
-                Image(systemName: icon).font(.system(size: 14)).frame(width: 18)
+                Image(systemName: icon).font(.v3(14, upTo: .xxLarge)).frame(width: 18)
                 Text(title)
                 Spacer(minLength: 0)
                 if badge > 0 {
-                    Text("\(badge)").font(.system(size: 13).monospacedDigit()).foregroundStyle(.white)
+                    Text("\(badge)").font(.v3(13).monospacedDigit()).foregroundStyle(.white)
                         .padding(.horizontal, 7).frame(minHeight: 18)
                         .background(V3.red, in: Capsule())
                 }
             }
-            .font(.system(size: 15, weight: on ? .semibold : .regular))
+            .font(.v3(15, weight: on ? .semibold : .regular))
             .foregroundStyle(on ? V3.tint : V3.label)
-            .padding(.horizontal, 10)
-            .frame(height: 38)
+            .padding(.horizontal, 10).padding(.vertical, 4)
+            .frame(minHeight: 38)
             .background(on ? V3.tintSoft : .clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .contentShape(Rectangle())
         }
@@ -239,14 +243,14 @@ struct PadSidebar: View {
         } label: {
             HStack(spacing: 10) {
                 TopicDot(color: t.color)
-                Text(t.name).lineLimit(1)
+                Text(t.name).lineLimit(typeSize.isAccessibilitySize ? nil : 1).multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
-                Text("\(store.docs(inTopic: t.id).count)").font(.system(size: 13)).foregroundStyle(V3.label2)
+                Text("\(store.docs(inTopic: t.id).count)").font(.v3(13)).foregroundStyle(V3.label2)
             }
-            .font(.system(size: 15, weight: on ? .semibold : .regular))
+            .font(.v3(15, weight: on ? .semibold : .regular))
             .foregroundStyle(on ? V3.tint : V3.label)
-            .padding(.horizontal, 10)
-            .frame(height: 38)
+            .padding(.horizontal, 10).padding(.vertical, 4)
+            .frame(minHeight: 38)
             .background(on ? V3.tintSoft : .clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .contentShape(Rectangle())
         }
@@ -259,12 +263,12 @@ struct PadSidebar: View {
 struct AtlasEmptyCard: View {
     @Environment(ShellRouter.self) private var router
     var body: some View {
-        V3EmptyCard(icon: "point.3.connected.trianglepath.dotted", title: "从第一篇文献开始",
-                    message: "导入 PDF 或粘贴链接后，AI 文献管理员会自动编目，并建议放进哪个研究主题。主题和文献会在这里连成知识地图。") {
+        V3EmptyCard(icon: "point.3.connected.trianglepath.dotted", title: "Start with your first paper",
+                    message: "After you import a PDF or paste a link, the AI librarian catalogs it and suggests a research topic. Topics and papers then connect here as a knowledge map.") {
             HStack(spacing: 10) {
-                Button { router.showImporter = true } label: { Label("导入 PDF", systemImage: "doc") }
+                Button { router.showImporter = true } label: { Label("Import PDF", systemImage: "doc") }
                     .buttonStyle(V3ButtonStyle(filled: true))
-                Button { router.showAddLink = true } label: { Label("从链接导入", systemImage: "link") }
+                Button { router.showAddLink = true } label: { Label("Import from link", systemImage: "link") }
                     .buttonStyle(V3ButtonStyle())
             }
         }
@@ -276,11 +280,11 @@ struct AskEmptyCard: View {
     @State private var showMenu = false
     var width: CGFloat = 460
     var body: some View {
-        V3EmptyCard(icon: "bubble.left", title: "书库还是空的",
-                    message: "导入文献后，就可以基于原文提问；每个回答都会标出引用的原文页码。", width: width) {
-            Button { showMenu = true } label: { Label("导入文献", systemImage: "plus") }
+        V3EmptyCard(icon: "bubble.left", title: "Your library is still empty",
+                    message: "Once you import papers, you can ask questions based on their text. Every answer cites the source pages.", width: width) {
+            Button { showMenu = true } label: { Label("Import papers", systemImage: "plus") }
                 .buttonStyle(V3ButtonStyle(filled: true))
-                .popover(isPresented: $showMenu) { ImportMenuContent().environment(router) }
+                .v3Popover(isPresented: $showMenu) { ImportMenuContent().environment(router) }
         }
     }
 }
@@ -290,11 +294,11 @@ struct ReaderEmptyCard: View {
     @State private var showMenu = false
     var width: CGFloat = 460
     var body: some View {
-        V3EmptyCard(icon: "rectangle.split.2x1", title: "还没有正在读的文献",
-                    message: "导入一篇文献，边读边把段落收进知识卡。", width: width) {
-            Button { showMenu = true } label: { Label("导入文献", systemImage: "plus") }
+        V3EmptyCard(icon: "rectangle.split.2x1", title: "Nothing to read yet",
+                    message: "Import a paper, then turn paragraphs into cards as you read.", width: width) {
+            Button { showMenu = true } label: { Label("Import papers", systemImage: "plus") }
                 .buttonStyle(V3ButtonStyle(filled: true))
-                .popover(isPresented: $showMenu) { ImportMenuContent().environment(router) }
+                .v3Popover(isPresented: $showMenu) { ImportMenuContent().environment(router) }
         }
     }
 }

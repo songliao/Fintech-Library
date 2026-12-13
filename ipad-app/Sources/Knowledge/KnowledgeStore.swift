@@ -20,10 +20,36 @@ final class KnowledgeStore {
     @ObservationIgnored var onCardsSaved: (() -> Void)?
 
     let io: KnowledgeFileIO
+    /// iCloud 工作目录对应的本机镜像（没有用 iCloud 时为 nil）
+    @ObservationIgnored private let mirror: KnowledgeFileIO?
 
-    init(root: URL) {
+    init(root: URL, mirrorRoot: URL? = nil) {
         io = KnowledgeFileIO(dir: root.appendingPathComponent("knowledge", isDirectory: true))
+        mirror = mirrorRoot.map { KnowledgeFileIO(dir: $0.appendingPathComponent("knowledge", isDirectory: true)) }
         io.bootstrap()
+        mirror?.bootstrap()
+        let waiting = io.requestDownloads()
+        if let mirror { io.sync(with: mirror) }
+        reload()
+        if waiting > 0 { waitForDownloads() }
+    }
+
+    /// 新设备首次启动时 knowledge/ 可能还是 iCloud 占位符：等落地后合并并重读
+    private func waitForDownloads() {
+        Task { @MainActor [weak self] in
+            for _ in 0..<60 {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                guard let self else { return }
+                if self.io.requestDownloads() == 0 { break }
+            }
+            self?.refreshFromDisk()
+        }
+    }
+
+    /// 回到前台或下载完成后：先写出未保存的改动，再读回磁盘（含另一台设备的更新）
+    func refreshFromDisk() {
+        flushAll()
+        if let mirror { io.sync(with: mirror) }
         reload()
     }
 
@@ -37,6 +63,11 @@ final class KnowledgeStore {
         let r = io.read(io.relationsURL, as: Relation.self)
         relations = r.items
         relationDeleted = r.deleted
+        var sheets: [String: MatrixSheet] = [:]
+        for id in io.listIDs(in: io.matrixDir) {
+            if let m = io.read(io.matrixDir.appendingPathComponent(id + ".json"), as: MatrixSheet.self).items.first { sheets[m.topicId] = m }
+        }
+        if sheets != matrices { matrices = sheets }
         sessions = io.listIDs(in: io.askDir).compactMap { io.read(io.askURL($0), as: AskSession.self).items.first }
             .sorted { $0.updatedAt > $1.updatedAt }
     }
@@ -70,17 +101,21 @@ final class KnowledgeStore {
         return t
     }
 
-    func renameTopic(_ id: String, to name: String) {
-        guard let i = topics.firstIndex(where: { $0.id == id }) else { return }
-        topics[i].name = name
-        topics[i].updatedAt = nowStamp()
-        scheduleSave(.topics)
-    }
-
     // MARK: - 知识卡
 
     func cards(forDoc docId: String) -> [KnowledgeCard] {
         cards.filter { $0.source?.docId == docId || $0.docRefs.contains(docId) }
+    }
+
+    /// 每篇文献的知识卡数（一次遍历；列表与地图用，避免逐篇过滤全部卡片）
+    var cardCounts: [String: Int] {
+        var out: [String: Int] = [:]
+        for c in cards {
+            var ids = Set(c.docRefs)
+            if let d = c.source?.docId { ids.insert(d) }
+            for id in ids { out[id, default: 0] += 1 }
+        }
+        return out
     }
 
     func cards(forTopic topicId: String) -> [KnowledgeCard] {
@@ -131,19 +166,15 @@ final class KnowledgeStore {
     // MARK: - 矩阵（T-D6）
 
     func matrix(for topicId: String) -> MatrixSheet {
-        if let m = matrices[topicId] { return m }
-        let m = io.read(io.matrixURL(topicId), as: MatrixSheet.self).items.first
-            ?? MatrixSheet(topicId: topicId, dimensions: [], cells: [], synthesis: nil, oneLiners: nil, updatedAt: 0)
-        matrices[topicId] = m
-        return m
+        // 启动时已全部读入；视图 body 里会调用，不能在这里改状态
+        matrices[topicId] ?? MatrixSheet(topicId: topicId, dimensions: [], cells: [], synthesis: nil, oneLiners: nil, updatedAt: 0)
     }
 
     func saveMatrix(_ sheet: MatrixSheet) {
         var sheet = sheet
         sheet.updatedAt = nowStamp()
         matrices[sheet.topicId] = sheet
-        let io = io
-        try? io.mergeAndWrite(KnowledgeEnvelope(items: [sheet]), to: io.matrixURL(sheet.topicId))
+        write([sheet], to: io.matrixURL(sheet.topicId))
     }
 
     // MARK: - 问答（T-D7）
@@ -153,7 +184,7 @@ final class KnowledgeStore {
         session.updatedAt = nowStamp()
         sessions.removeAll { $0.id == session.id }
         sessions.insert(session, at: 0)
-        try? io.mergeAndWrite(KnowledgeEnvelope(items: [session]), to: io.askURL(session.id))
+        write([session], to: io.askURL(session.id))
     }
 
     // MARK: - G-33 删除文献的连带处理
@@ -178,7 +209,7 @@ final class KnowledgeStore {
         for r in touchedRelations { relationDeleted[r.id] = now }
         relations.removeAll { set.contains($0.from) || set.contains($0.to) }
         var touchedMatrices: [MatrixSheet] = []
-        for topicId in io.listIDs(in: io.matrixDir) {
+        for topicId in matrices.keys.sorted() {
             var m = matrix(for: topicId)
             guard m.cells.contains(where: { set.contains($0.docId) }) else { continue }
             touchedMatrices.append(m)
@@ -212,7 +243,10 @@ final class KnowledgeStore {
 
     enum FileKind: String { case topics, cards, relations }
 
+    @ObservationIgnored private var dirty: Set<FileKind> = []
+
     func scheduleSave(_ kind: FileKind) {
+        dirty.insert(kind)
         saveTasks[kind.rawValue]?.cancel()
         saveTasks[kind.rawValue] = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 250_000_000)
@@ -222,27 +256,51 @@ final class KnowledgeStore {
     }
 
     func flushAll() {
-        for k in [FileKind.topics, .cards, .relations] { flush(k) }
+        for k in [FileKind.topics, .cards, .relations] where dirty.contains(k) { flush(k) }
+    }
+
+    /// 云端文件尚未下载时稍后重试，内容先留在内存
+    private func write<T: KnowledgeRecord>(_ items: [T], to url: URL, attempt: Int = 0) {
+        do {
+            try io.mergeAndWrite(KnowledgeEnvelope(items: items), to: url)
+        } catch KnowledgeFileIO.Failure.notDownloaded where attempt < 60 {
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                self?.write(items, to: url, attempt: attempt + 1)
+            }
+        } catch {}
+    }
+
+    private func retryIfWaiting(_ kind: FileKind, _ url: URL) {
+        guard KnowledgeFileIO.isPlaceholder(url) else { return }
+        saveTasks[kind.rawValue] = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            guard !Task.isCancelled else { return }
+            self?.flush(kind)
+        }
     }
 
     private func flush(_ kind: FileKind) {
         switch kind {
         case .topics:
             if let env = try? io.mergeAndWrite(KnowledgeEnvelope(items: topics, deleted: topicDeleted), to: io.topicsURL) {
+                dirty.remove(.topics)
                 topics = env.items.sorted { $0.order < $1.order }
                 topicDeleted = env.deleted
-            }
+            } else { retryIfWaiting(kind, io.topicsURL) }
         case .cards:
             if let env = try? io.mergeAndWrite(KnowledgeEnvelope(items: cards, deleted: cardDeleted), to: io.cardsURL) {
+                dirty.remove(.cards)
                 cards = env.items
                 cardDeleted = env.deleted
-            }
+            } else { retryIfWaiting(kind, io.cardsURL) }
             onCardsSaved?()
         case .relations:
             if let env = try? io.mergeAndWrite(KnowledgeEnvelope(items: relations, deleted: relationDeleted), to: io.relationsURL) {
+                dirty.remove(.relations)
                 relations = env.items
                 relationDeleted = env.deleted
-            }
+            } else { retryIfWaiting(kind, io.relationsURL) }
         }
     }
 }

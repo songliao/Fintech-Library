@@ -167,7 +167,7 @@ final class V3CrossDocUITests: XCTestCase {
         XCTAssertTrue(any("引用").exists)
         XCTAssertFalse(button("追问一").exists, "iPhone 不显示追问 chip（G-23）")
         shot("m4-iphone-ask")
-        app.buttons.matching(NSPredicate(format: "label CONTAINS ' p.'")).firstMatch.tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH '引用 1，'")).firstMatch.tap()
         XCTAssertTrue(any("打开原文第").waitForExistence(timeout: 3))
         shot("m4-iphone-cite-sheet")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)).tap()

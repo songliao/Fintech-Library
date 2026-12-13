@@ -86,12 +86,12 @@ extension LibraryStore {
 }
 
 extension AIService {
-    static let glossPrompt = [
+    static var glossPrompt: String { [
         "You annotate a reader's knowledge card. Input: one paragraph quoted from a paper and the section it is in.",
         "Return strict JSON only: {\"gloss\":\"...\",\"tag\":\"...\"}.",
-        "gloss: one sentence in Simplified Chinese, at most 50 characters, explaining what the paragraph says. Use only the paragraph; no outside facts.",
-        "tag: one short keyword (keep English technical terms as-is, otherwise Chinese, at most 12 characters), no leading #.",
-    ].joined(separator: "\n")
+        "gloss: one sentence in \(AIService.outputLanguage), at most \(AIService.limit(50)) characters, explaining what the paragraph says. Use only the paragraph; no outside facts.",
+        "tag: one short keyword (keep English technical terms as-is, otherwise \(AIService.outputLanguage), at most \(AIService.limit(12)) characters), no leading #.",
+    ].joined(separator: "\n") }
 
     struct CardGloss {
         var gloss: String
@@ -101,13 +101,13 @@ extension AIService {
     static func cardGloss(quote: String, section: String?) async throws -> CardGloss {
         guard let token = currentToken else { throw AIError.noToken }
         let user = "Section: \(section ?? "-")\nParagraph:\n\(String(quote.prefix(2400)))"
-        let raw = try await jsonCall(token: token, system: glossPrompt, user: user, maxTokens: 300)
+        let raw = try await jsonCall(token: token, system: glossPrompt, user: user, maxTokens: 300, usage: .card)
         let cleaned = stripJSONFence(raw)
         guard let obj = try? JSONSerialization.jsonObject(with: Data(cleaned.utf8)) as? [String: Any],
               let gloss = (obj["gloss"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !gloss.isEmpty else {
             throw AIError.empty
         }
         let tag = (obj["tag"] as? String)?.trimmingCharacters(in: CharacterSet(charactersIn: "# ").union(.whitespacesAndNewlines))
-        return CardGloss(gloss: String(gloss.prefix(60)), tag: (tag?.isEmpty ?? true) ? nil : String(tag!.prefix(12)))
+        return CardGloss(gloss: String(gloss.prefix(AIService.limit(60))), tag: (tag?.isEmpty ?? true) ? nil : String(tag!.prefix(AIService.limit(12))))
     }
 }

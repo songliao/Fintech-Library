@@ -139,9 +139,6 @@ struct Doc: Codable, Identifiable, Hashable {
     var triageStatus: TriageStatus { triage?.status ?? .accepted }
 
     var authorLine: String { authors.joined(separator: " · ") }
-    var topicColor: Color {
-        topics.first.map { TopicMeta.color($0) } ?? Ink.gold
-    }
     /// 阅读状态不再由人手动切换：已读靠人工标记，阅读中靠是否打开过阅读器推导
     var readState: ReadStatus {
         if status == ReadStatus.read.rawValue { return .read }
@@ -171,13 +168,13 @@ enum DocType: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var label: String {
         switch self {
-        case .paper: return "论文"
-        case .book: return "书籍"
-        case .lecture: return "讲义"
-        case .slides: return "幻灯片"
-        case .web: return "网页"
-        case .poster: return "海报"
-        case .article: return "行业文章"
+        case .paper: return String(localized: "Research paper")
+        case .book: return String(localized: "Book")
+        case .lecture: return String(localized: "Lecture notes")
+        case .slides: return String(localized: "Slides")
+        case .web: return String(localized: "Web page")
+        case .poster: return String(localized: "Poster")
+        case .article: return String(localized: "Industry article")
         }
     }
     var icon: String {
@@ -198,9 +195,9 @@ enum ReadStatus: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var label: String {
         switch self {
-        case .unread: return "待读"
-        case .reading: return "阅读中"
-        case .read: return "已读"
+        case .unread: return String(localized: "To read")
+        case .reading: return String(localized: "Reading")
+        case .read: return String(localized: "Finished")
         }
     }
     var color: Color {
@@ -219,30 +216,6 @@ enum TopicMeta {
     static func color(_ key: String) -> Color {
         let scalarSum = key.unicodeScalars.reduce(0) { $0 + Int($1.value) }
         return palette[scalarSum % palette.count]
-    }
-}
-
-enum SortKey: String, CaseIterable, Identifiable {
-    case openedDesc = "opened-desc"
-    case manual = "manual"
-    case addedDesc = "added-desc"
-    case yearDesc = "year-desc"
-    case yearAsc = "year-asc"
-    case title = "title"
-    case pagesDesc = "pages-desc"
-    case sizeDesc = "size-desc"
-    var id: String { rawValue }
-    var label: String {
-        switch self {
-        case .openedDesc: return "最近打开"
-        case .manual: return "自定义顺序"
-        case .addedDesc: return "最近添加"
-        case .yearDesc: return "年份 · 新→旧"
-        case .yearAsc: return "年份 · 旧→新"
-        case .title: return "标题 A→Z"
-        case .pagesDesc: return "页数最多"
-        case .sizeDesc: return "文件最大"
-        }
     }
 }
 

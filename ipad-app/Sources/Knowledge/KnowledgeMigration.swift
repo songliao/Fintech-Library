@@ -28,7 +28,9 @@ enum KnowledgeMigration {
             if let t = byName[normalized(name)] { return t.id }
             let order = (topics.map(\.order).max() ?? -1) + 1
             let t = Topic(id: Topic.stableID(for: name), name: name, colorIndex: topics.count % paletteCount,
-                          order: order, createdAt: now, updatedAt: now)
+                          order: order, createdAt: now,
+                          // 已是新库却缺主题实体（多半是 topics.json 还没从 iCloud 下载）：时间记 0，真正的实体到了以它为准
+                          updatedAt: data.schemaVersion == currentSchema ? 0 : now)
             topics.append(t)
             byName[normalized(name)] = t
             changed = true

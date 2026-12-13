@@ -8,6 +8,8 @@ struct Toast: Identifiable {
     let id = UUID()
     var msg: String
     var kind: Kind = .info
+    /// SF Symbol；原型里部分提示带图标
+    var icon: String?
     var undo: (() -> Void)?
     enum Kind { case info, danger, success }
 }
@@ -17,18 +19,6 @@ struct Toast: Identifiable {
 final class LibraryStore {
     var data = LibraryData(order: [], docs: [:])
 
-    var query = ""
-    var libraryType = "all"
-    var browseType = "all"
-    var browseTopic = "all"
-    var browseTag = "all"
-    /// 从详情页点标签 / 主题跳转时递增，浏览页据此滚动到筛选结果
-    var browseResultFocus = 0
-    var sort: SortKey = .openedDesc
-    var layout = "grid"
-
-    var selecting = false
-    var selection = Set<String>()
     /// AI 元数据识别进行中的文献
     var aiAnalyzing: Set<String> = []
     /// G-30：最近一次 AI 编目失败的原因（用于待整理卡片的「失败 / 无 Key」状态）
@@ -40,14 +30,21 @@ final class LibraryStore {
     var toasts: [Toast] = []
     var aiMeta: [String: AICacheMeta] = [:]
 
-    private var trash: [(id: String, doc: Doc, index: Int)] = []
-    /// G-33：删除文献时一并撤销的知识层快照
-    private var trashKnowledge: [KnowledgeStore.DocRemoval] = []
+    /// 每次删除一批：撤销只恢复对应的那一批（G-33：连同知识层快照）
+    private struct DeletedBatch {
+        var id = UUID()
+        var docs: [(id: String, doc: Doc, index: Int)]
+        var knowledge: KnowledgeStore.DocRemoval
+    }
+    private var trash: [DeletedBatch] = []
     /// V3 知识层（主题、知识卡、关系、矩阵、问答）
     let knowledge: KnowledgeStore
     /// T-D5：本机检索索引（不同步）
     let index: SearchIndex
     private var saveTask: Task<Void, Never>?
+    /// 本次运行是否已读到过磁盘上的书库
+    @ObservationIgnored private var libraryLoaded = false
+    @ObservationIgnored var citationTask: Task<Void, Never>?
 
     let root: URL
     /// iCloud Drive 可用时以 iCloud 文件夹为工作目录（多端共享）；否则回退本机
@@ -63,7 +60,8 @@ final class LibraryStore {
         let resolved = Self.resolveRoot()
         root = resolved.url
         isICloudRoot = resolved.iCloud
-        knowledge = KnowledgeStore(root: resolved.url)
+        let local = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("Library", isDirectory: true)
+        knowledge = KnowledgeStore(root: resolved.url, mirrorRoot: resolved.iCloud ? local : nil)
         index = SearchIndex(url: SearchIndex.defaultURL)
         bootstrap()
         knowledge.onCardsSaved = { [weak self] in
@@ -106,7 +104,7 @@ final class LibraryStore {
                 try? fm.removeItem(at: container.appendingPathComponent("Documents/Library", isDirectory: true))
             }
             UserDefaults.standard.removeObject(forKey: "readerPrefs")
-            for key in UserDefaults.standard.dictionaryRepresentation().keys where key.hasPrefix("readerTranslation.") {
+            for key in UserDefaults.standard.dictionaryRepresentation().keys where key.hasPrefix("readerTranslation.") || key.hasPrefix("v3.highlights.") {
                 UserDefaults.standard.removeObject(forKey: key)
             }
         }
@@ -216,6 +214,17 @@ final class LibraryStore {
         }
         guard let seed, fm.fileExists(atPath: seed.appendingPathComponent("seed.json").path) else { return }
         try? fm.copyItem(at: seed.appendingPathComponent("seed.json"), to: libraryURL)
+        #if DEBUG
+        // UI 测试种子可以带知识层（主题、卡片、矩阵、对话）
+        let seedKnowledge = seed.appendingPathComponent("knowledge", isDirectory: true)
+        if fm.fileExists(atPath: seedKnowledge.path) {
+            let dst = root.appendingPathComponent("knowledge", isDirectory: true)
+            try? fm.removeItem(at: dst)
+            try? fm.copyItem(at: seedKnowledge, to: dst)
+            knowledge.io.bootstrap()
+            knowledge.reload()
+        }
+        #endif
         for sub in ["pdfs", "cache", "figs"] {
             let src = seed.appendingPathComponent(sub, isDirectory: true)
             let dst = root.appendingPathComponent(sub, isDirectory: true)
@@ -234,11 +243,16 @@ final class LibraryStore {
         if let raw = try? Data(contentsOf: libraryURL),
            let decoded = try? JSONDecoder().decode(LibraryData.self, from: raw) {
             data = decoded
+            libraryLoaded = true
             for key in data.order { data.docs[key]?.id = key }
             for (key, _) in data.docs where !data.order.contains(key) {
                 data.docs[key]?.id = key
             }
             migrateIfNeeded(raw: raw)
+        } else if let raw = try? Data(contentsOf: libraryURL), !raw.isEmpty {
+            // 读不懂的书库文件：先留一份，避免之后的保存把它覆盖掉
+            let backup = root.appendingPathComponent("library.unreadable-\(AtlasLayout.stableHash(String(decoding: raw, as: UTF8.self))).json")
+            if !FileManager.default.fileExists(atPath: backup.path) { try? raw.write(to: backup, options: .atomic) }
         }
         refreshAllMeta()
         index.scheduleRebuild(store: self)
@@ -270,17 +284,57 @@ final class LibraryStore {
         }
     }
 
+    /// 进入后台前立即写出防抖中的改动
+    func flushNow() {
+        if saveTask != nil { saveNow() }
+        knowledge.flushAll()
+    }
+
     func persist() {
         saveTask?.cancel()
         saveTask = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 250_000_000)
             guard let self, !Task.isCancelled else { return }
-            let enc = JSONEncoder()
-            enc.outputFormatting = [.prettyPrinted, .sortedKeys]
-            if let raw = try? enc.encode(self.data) { try? raw.write(to: self.libraryURL, options: .atomic) }
-            // 文献元数据变了：增量更新本机检索索引（按签名跳过未变的文献）
-            self.index.scheduleRebuild(store: self)
+            self.saveNow()
         }
+    }
+
+    private func saveNow() {
+        saveTask?.cancel()
+        saveTask = nil
+        if !libraryLoaded, FileManager.default.fileExists(atPath: libraryURL.path) || KnowledgeFileIO.isPlaceholder(libraryURL) {
+            // 启动时没读到书库（iCloud 还没下载完）就有了新改动：先等它落地并并入，不能直接覆盖
+            guard !KnowledgeFileIO.isPlaceholder(libraryURL) else {
+                try? FileManager.default.startDownloadingUbiquitousItem(at: libraryURL)
+                saveTask = Task { @MainActor [weak self] in
+                    try? await Task.sleep(nanoseconds: 1_000_000_000)
+                    guard let self, !Task.isCancelled else { return }
+                    self.saveNow()
+                }
+                return
+            }
+            mergeLibraryFromDisk()
+        }
+        libraryLoaded = true
+        let enc = JSONEncoder()
+        enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+        if let raw = try? enc.encode(data) { try? raw.write(to: libraryURL, options: .atomic) }
+        // 文献元数据变了：增量更新本机检索索引（按签名跳过未变的文献）
+        index.scheduleRebuild(store: self)
+    }
+
+    /// 把磁盘上已有、内存里没有的文献补进来
+    private func mergeLibraryFromDisk() {
+        guard let raw = try? Data(contentsOf: libraryURL), let disk = try? JSONDecoder().decode(LibraryData.self, from: raw) else { return }
+        for id in disk.order where data.docs[id] == nil {
+            guard var doc = disk.docs[id] else { continue }
+            doc.id = id
+            data.docs[id] = doc
+            data.order.append(id)
+        }
+        let result = KnowledgeMigration.migrate(data, existing: knowledge.topics)
+        data = result.data
+        if result.topics != knowledge.topics { knowledge.replaceTopics(result.topics) }
     }
 
     func pdfURL(_ id: String) -> URL { pdfsDir.appendingPathComponent(id) }
@@ -303,115 +357,6 @@ final class LibraryStore {
     }
 
     var totalBytes: Int64 { data.order.reduce(0) { $0 + fileSize($1) } }
-
-    // MARK: - 过滤与排序
-
-    private func sorted(_ ids: [String]) -> [Doc] {
-        var docs = ids.compactMap { data.docs[$0] }
-        switch sort {
-        case .openedDesc:
-            // 最近打开的排最前；未打开过的保持原有自定义顺序
-            let rank = Dictionary(uniqueKeysWithValues: ids.enumerated().map { ($1, $0) })
-            docs.sort { a, b in
-                let ta = a.lastOpenedAt ?? 0
-                let tb = b.lastOpenedAt ?? 0
-                if ta != tb { return ta > tb }
-                return (rank[a.id] ?? 0) < (rank[b.id] ?? 0)
-            }
-        case .manual: break
-        case .addedDesc: docs.reverse()
-        case .yearDesc: docs.sort { ($0.year ?? 0) > ($1.year ?? 0) }
-        case .yearAsc: docs.sort { ($0.year ?? 9999) < ($1.year ?? 9999) }
-        case .title: docs.sort { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
-        case .pagesDesc: docs.sort { $0.pages > $1.pages }
-        case .sizeDesc: docs.sort { fileSize($0.id) > fileSize($1.id) }
-        }
-        return docs
-    }
-
-    var filtered: [Doc] {
-        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        guard !q.isEmpty else { return sorted(data.order) }
-        return sorted(data.order.filter { id in
-            guard let d = data.docs[id] else { return false }
-            let hay = [d.title, d.authorLine, d.venue, d.abstract, d.abstractZh ?? "", d.topics.joined(separator: " "), d.tags.joined(separator: " "),
-                       d.doi ?? "", d.publisher ?? "", d.publishedDate ?? "", d.sourceURL ?? ""]
-                .joined(separator: " ").lowercased()
-            return hay.contains(q)
-        })
-    }
-
-    var libraryDocuments: [Doc] {
-        sorted(data.order.filter {
-            libraryType == "all" || data.docs[$0]?.type == libraryType
-        })
-    }
-
-    private var typeDocuments: [Doc] {
-        data.order.compactMap { data.docs[$0] }.filter { browseType == "all" || $0.type == browseType }
-    }
-
-    private var topicDocuments: [Doc] {
-        typeDocuments.filter { browseTopic == "all" || $0.topics.contains(browseTopic) }
-    }
-
-    var browseDocuments: [Doc] {
-        sorted(topicDocuments.filter { browseTag == "all" || $0.tags.contains(browseTag) }.map(\.id))
-    }
-
-    var hasSearchFilter: Bool { !query.trimmingCharacters(in: .whitespaces).isEmpty }
-    var hasLibraryFilter: Bool { libraryType != "all" }
-    var hasBrowseFilter: Bool { browseType != "all" || browseTopic != "all" || browseTag != "all" }
-
-    func clearSearch() { query = "" }
-    func clearLibraryFilter() { libraryType = "all" }
-    func clearBrowseFilters() {
-        browseType = "all"
-        browseTopic = "all"
-        browseTag = "all"
-    }
-
-    func selectLibraryType(_ type: String) {
-        libraryType = libraryType == type ? "all" : type
-    }
-
-    func selectBrowseType(_ type: String) {
-        browseType = browseType == type ? "all" : type
-        let validTopics = Set(typeDocuments.flatMap(\.topics))
-        if browseTopic != "all" && !validTopics.contains(browseTopic) { browseTopic = "all" }
-        let validTags = Set(topicDocuments.flatMap(\.tags))
-        if browseTag != "all" && !validTags.contains(browseTag) { browseTag = "all" }
-    }
-
-    func selectBrowseTopic(_ topic: String) {
-        browseTopic = browseTopic == topic ? "all" : topic
-        let validTags = Set(topicDocuments.flatMap(\.tags))
-        if browseTag != "all" && !validTags.contains(browseTag) { browseTag = "all" }
-    }
-
-    func selectBrowseTag(_ tag: String) {
-        browseTag = browseTag == tag ? "all" : tag
-    }
-
-    var browseTypes: [(key: String, count: Int)] {
-        DocType.allCases.map { type in
-            (key: type.rawValue, count: data.order.filter { data.docs[$0]?.type == type.rawValue }.count)
-        }
-    }
-
-    var allTopics: [(key: String, count: Int)] { aggregate(\.topics, in: data.order.compactMap { data.docs[$0] }) }
-    var allTags: [(key: String, count: Int)] { aggregate(\.tags, in: data.order.compactMap { data.docs[$0] }) }
-    var browseTopics: [(key: String, count: Int)] { aggregate(\.topics, in: typeDocuments) }
-    var browseTags: [(key: String, count: Int)] { aggregate(\.tags, in: topicDocuments) }
-
-    private func aggregate(_ keyPath: KeyPath<Doc, [String]>, in docs: [Doc]) -> [(key: String, count: Int)] {
-        var counts: [String: Int] = [:]
-        for doc in docs {
-            for item in doc[keyPath: keyPath] { counts[item, default: 0] += 1 }
-        }
-        return counts.map { ($0.key, $0.value) }
-            .sorted { $0.count == $1.count ? $0.key < $1.key : $0.count > $1.count }
-    }
 
     // MARK: - 变更
 
@@ -498,61 +443,28 @@ final class LibraryStore {
             return (id, doc, idx)
         }
         guard !removed.isEmpty else { return }
-        trash.append(contentsOf: removed)
-        trashKnowledge.append(knowledge.handleDocsDeleted(removed.map(\.0)))
+        let batch = DeletedBatch(docs: removed.map { (id: $0.0, doc: $0.1, index: $0.2) },
+                                 knowledge: knowledge.handleDocsDeleted(removed.map(\.0)))
+        trash.append(batch)
         for (id, _, _) in removed {
             data.docs.removeValue(forKey: id)
             data.order.removeAll { $0 == id }
-            selection.remove(id)
         }
         persist()
-        let names = removed.count == 1 ? "「\(removed[0].1.title)」" : "\(removed.count) 篇文献"
-        toast("已删除 \(names)", kind: .danger, undo: { [weak self] in self?.undoDelete() })
+        let names = removed.count == 1 ? "「\(removed[0].1.title)」" : String(localized: "\(removed.count) papers")
+        toast(String(localized: "Deleted \(names)"), kind: .danger, undo: { [weak self] in self?.undoDelete(batch.id) })
     }
 
-    func undoDelete() {
-        guard !trash.isEmpty else { return }
-        let batch = trash
-        trash = []
-        for snap in trashKnowledge { knowledge.undoDocRemoval(snap) }
-        trashKnowledge = []
-        for (id, doc, idx) in batch.sorted(by: { $0.index < $1.index }) {
+    private func undoDelete(_ batchID: UUID) {
+        guard let i = trash.firstIndex(where: { $0.id == batchID }) else { return }
+        let batch = trash.remove(at: i)
+        knowledge.undoDocRemoval(batch.knowledge)
+        for (id, doc, idx) in batch.docs.sorted(by: { $0.index < $1.index }) {
             data.docs[id] = doc
             data.order.insert(id, at: min(idx, data.order.count))
         }
         persist()
-        toast("已恢复删除的文献", kind: .success)
-    }
-
-    func moveFiltered(from: IndexSet, to: Int, in filteredIDs: [String]) {
-        let moving = from.map { filteredIDs[$0] }
-        var rest = filteredIDs
-        for id in moving { rest.removeAll { $0 == id } }
-        let anchor = to < filteredIDs.count ? filteredIDs[to] : nil
-        var order = data.order
-        for id in moving { order.removeAll { $0 == id } }
-        let insertAt: Int
-        if let anchor, let idx = order.firstIndex(of: anchor) {
-            insertAt = idx
-        } else {
-            insertAt = order.count
-        }
-        order.insert(contentsOf: moving, at: insertAt)
-        data.order = order
-        persist()
-    }
-
-    func bulkSet(status: String? = nil, favorite: Bool? = nil) {
-        for id in selection {
-            update(id) { doc in
-                if let status { doc.status = status }
-                if let favorite { doc.favorite = favorite }
-            }
-        }
-        let n = selection.count
-        selection = []
-        selecting = false
-        toast("已更新 \(n) 篇文献", kind: .success)
+        toast(String(localized: "Deleted papers restored"), kind: .success)
     }
 
     // MARK: - 导入
@@ -567,7 +479,7 @@ final class LibraryStore {
         for url in urls where url.startAccessingSecurityScopedResource() { scoped.append(url) }
         let pending = sources.filter { !Self.isLocalPDF($0) }
         for url in pending { try? fm.startDownloadingUbiquitousItem(at: url) }
-        if !pending.isEmpty { toast("正在准备 \(pending.count) 个 PDF（iCloud 下载中）…") }
+        if !pending.isEmpty { toast(String(localized: "Preparing \(pending.count) PDFs (downloading from iCloud)…")) }
         Task { @MainActor [weak self] in
             defer { for url in scoped { url.stopAccessingSecurityScopedResource() } }
             await self?.importPDFsAsync(sources, onImported: onImported)
@@ -700,8 +612,8 @@ final class LibraryStore {
         }
         if added > 0 {
             persist()
-            toast(failed == 0 ? "已导入 \(added) 篇文献"
-                  : "已导入 \(added) 篇，\(failed) 个文件未能读取（iCloud 可能仍在下载）",
+            toast(failed == 0 ? String(localized: "Imported \(added) papers")
+                  : String(localized: "Imported \(added) papers. \(failed) files couldn't be read (iCloud may still be downloading)."),
                   kind: failed == 0 ? .success : .info)
             // 从其他 App「用…打开」进来时，导入完成即打开该文献
             onImported?(addedNames)
@@ -710,7 +622,7 @@ final class LibraryStore {
                 await AIService.analyzeBatch(ids: addedNames, store: self)
             }
         } else {
-            toast("导入失败：无法读取 PDF（iCloud 文件可能尚未下载完成，请稍后重试）", kind: .danger)
+            toast(String(localized: "Import failed: the PDF can't be read. The iCloud file may not have finished downloading. Try again later."), kind: .danger)
         }
     }
 
@@ -719,18 +631,18 @@ final class LibraryStore {
     /// 网页 / 公众号文章保存为文献：文字版 PDF 归档 + 离线阅读 HTML + 本地图片
     func importWebArticle(_ article: WebArticle, completion: ((String?) -> Void)? = nil) {
         if let existing = data.docs.values.first(where: { $0.sourceURL == article.url }) {
-            toast("该链接已在书库中：\(existing.title)", kind: .info)
+            toast(String(localized: "This link is already in your library: \(existing.title)"), kind: .info)
             completion?(existing.id)
             return
         }
-        toast("正在离线保存正文与图片…")
+        toast(String(localized: "Saving text and images for offline use…"))
         Task { @MainActor [weak self] in
             guard let self else { completion?(nil); return }
             do {
                 let id = try await self.saveWebArticle(article)
                 completion?(id)
             } catch {
-                self.toast("导入失败：\(error.localizedDescription)", kind: .danger)
+                self.toast(String(localized: "Import failed: \(error.localizedDescription)"), kind: .danger)
                 completion?(nil)
             }
         }
@@ -779,7 +691,7 @@ final class LibraryStore {
         data.docs[id] = doc
         data.order.insert(id, at: 0)
         persist()
-        toast("已保存《\(article.title)》到书库", kind: .success)
+        toast(String(localized: "Saved “\(article.title)” to your library"), kind: .success)
         // 第一层编目 + 第二层归纳沿用现有管线（从归档 PDF 取文本）
         Task { @MainActor in
             await AIService.analyzeBatch(ids: [id], store: self)
@@ -792,7 +704,7 @@ final class LibraryStore {
             .replacingOccurrences(of: "&", with: "&amp;")
             .replacingOccurrences(of: "\"", with: "&quot;")
             .replacingOccurrences(of: "<", with: "&lt;")
-        return html + "<p class=\"web-source\">原文链接：<a href=\"\(link)\">\(link)</a></p>"
+        return html + "<p class=\"web-source\">\(String(localized: "Original link: "))<a href=\"\(link)\">\(link)</a></p>"
     }
 
     // MARK: - AI 缓存
@@ -825,8 +737,8 @@ final class LibraryStore {
 
     // MARK: - Toast
 
-    func toast(_ msg: String, kind: Toast.Kind = .info, undo: (() -> Void)? = nil) {
-        var t = Toast(msg: msg, kind: kind, undo: nil)
+    func toast(_ msg: String, kind: Toast.Kind = .info, icon: String? = nil, undo: (() -> Void)? = nil) {
+        var t = Toast(msg: msg, kind: kind, icon: icon, undo: nil)
         let id = t.id
         // 点「撤销」后同时收起这条提示，避免重复撤销
         t.undo = undo.map { action in { [weak self] in

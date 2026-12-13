@@ -84,7 +84,7 @@ final class V3ReaderUITests: XCTestCase {
         XCTAssertTrue(text("摘录卡请从左侧拖入段落创建。").exists)
         shot("m3-ipad-noteadd")
         button("新建概念卡").tap()
-        XCTAssertTrue(app.navigationBars["新建知识卡"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["新建知识卡"].waitForExistence(timeout: 3))
         let field = app.textFields["概念名称与释义"].exists ? app.textFields["概念名称与释义"] : app.textViews.firstMatch
         field.tap()
         field.typeText("Mimicking portfolio: long-short returns proxy a risk factor")
@@ -94,7 +94,7 @@ final class V3ReaderUITests: XCTestCase {
 
         // 编辑 → 删除（可撤销）
         contains("Mimicking portfolio").tap()
-        XCTAssertTrue(app.navigationBars["编辑知识卡"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["编辑知识卡"].waitForExistence(timeout: 3))
         button("删除知识卡").tap()
         XCTAssertTrue(text("已删除知识卡").waitForExistence(timeout: 3))
         // 撤销在单元测试里覆盖（DeleteUndoTests）；这里只验证删除生效

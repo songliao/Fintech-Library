@@ -48,7 +48,7 @@ enum Keychain {
             let status = SecItemAdd(attrs as CFDictionary, nil)
             if status != errSecSuccess {
                 keychainOK = false
-                lastWriteError = "钥匙串写入失败（错误码 \(status)），已降级保存到本机偏好设置"
+                lastWriteError = String(localized: "Couldn't write to the keychain (error \(status)). Saved in this device's preferences instead.")
             }
         }
         UserDefaults.standard.set(keychainOK ? nil : token, forKey: "aiTokenFallback.\(provider)")

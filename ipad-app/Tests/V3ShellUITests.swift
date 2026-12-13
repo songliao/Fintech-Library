@@ -73,7 +73,7 @@ final class V3ShellUITests: XCTestCase {
         XCTAssertTrue(app.buttons["从链接导入"].exists)
         shot("ipad-import")
         app.buttons["从链接导入"].tap()
-        XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["会离线保存标题、作者、发布时间、正文与图片，并进入「待整理」。"].waitForExistence(timeout: 3))
         shot("ipad-linkimport")
         app.buttons["取消"].firstMatch.tap()
 

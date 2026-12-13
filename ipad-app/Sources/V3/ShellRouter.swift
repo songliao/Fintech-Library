@@ -1,16 +1,19 @@
 import SwiftUI
 import Observation
 
+/// 现有「文献详情」页的呈现目标
+struct DetailTarget: Identifiable, Hashable { var id: String }
+
 /// iPad 侧栏导航（§4.1）：知识地图、文献矩阵、问书库、读写分屏
 enum PadSection: String, CaseIterable, Identifiable {
     case atlas, matrix, ask, reader
     var id: String { rawValue }
     var title: LocalizedStringKey {
         switch self {
-        case .atlas: return "知识地图"
-        case .matrix: return "文献矩阵"
-        case .ask: return "问书库"
-        case .reader: return "读写分屏"
+        case .atlas: return "Knowledge map"
+        case .matrix: return "Matrix"
+        case .ask: return "Ask library"
+        case .reader: return "Read & note"
         }
     }
     var icon: String {
@@ -29,9 +32,9 @@ enum PhoneTab: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: LocalizedStringKey {
         switch self {
-        case .triage: return "整理"
-        case .compare: return "比较"
-        case .library: return "书库"
+        case .triage: return "Sort"
+        case .compare: return "Compare"
+        case .library: return "Library"
         }
     }
     var icon: String {
@@ -48,10 +51,10 @@ enum RelationFilter: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: LocalizedStringKey {
         switch self {
-        case .all: return "全部关系"
-        case .cite: return "引用"
-        case .method: return "同方法"
-        case .notes: return "我的笔记"
+        case .all: return "All relations"
+        case .cite: return "Citations"
+        case .method: return "Same method"
+        case .notes: return "My notes"
         }
     }
 }

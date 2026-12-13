@@ -1,0 +1,489 @@
+{
+ "schemaVersion": 1,
+ "items": [
+  {
+   "id": "c0",
+   "kind": "excerpt",
+   "topicId": "t-f71b4dfbfa",
+   "text": "We document that a small set of common factors explains much of the variation in stock and bond returns.",
+   "tags": [
+    "共同因子"
+   ],
+   "docRefs": [
+    "ff93.pdf"
+   ],
+   "createdAt": 1765500003.0,
+   "updatedAt": 1765500003.0,
+   "source": {
+    "docId": "ff93.pdf",
+    "page": 3,
+    "segmentId": "seg-1",
+    "quote": "We document that a small set of common factors explains much of the variation in stock and bond returns."
+   },
+   "aiGloss": "本文发现，少数几个共同因子即可解释股票与债券收益的大部分变动。"
+  },
+  {
+   "id": "concept1",
+   "kind": "concept",
+   "topicId": "t-f71b4dfbfa",
+   "text": "模拟组合（factor-mimicking portfolio）：用按特征分组的多空组合收益代理不可观测风险因子。",
+   "tags": [],
+   "docRefs": [
+    "ff93.pdf",
+    "jt93.pdf",
+    "gkx20.pdf"
+   ],
+   "createdAt": 1765500002.0,
+   "updatedAt": 1765500002.0
+  },
+  {
+   "id": "q1",
+   "kind": "question",
+   "topicId": "t-f71b4dfbfa",
+   "text": "A 股复现时小盘组受壳价值污染，如何处理？",
+   "tags": [],
+   "docRefs": [
+    "ff93.pdf"
+   ],
+   "createdAt": 1765500001.0,
+   "updatedAt": 1765500001.0
+  },
+  {
+   "id": "lwq",
+   "kind": "excerpt",
+   "topicId": "t-ea77223346",
+   "text": "我们的 300 只股票 × 250 日样本正好落在样本协方差误差很大的区间",
+   "tags": [],
+   "docRefs": [
+    "lw04.pdf"
+   ],
+   "createdAt": 1765500000.0,
+   "updatedAt": 1765500000.0,
+   "source": {
+    "docId": "lw04.pdf",
+    "page": 4,
+    "quote": "我们的 300 只股票 × 250 日样本正好落在样本协方差误差很大的区间"
+   },
+   "aiGloss": "样本长度不足时协方差误差很大。"
+  },
+  {
+   "id": "lw04-0",
+   "kind": "excerpt",
+   "topicId": "t-ea77223346",
+   "text": "示例摘录 lw04 1",
+   "tags": [],
+   "docRefs": [
+    "lw04.pdf"
+   ],
+   "createdAt": 1765499990.0,
+   "updatedAt": 1765499990.0,
+   "source": {
+    "docId": "lw04.pdf",
+    "page": 1,
+    "quote": "示例摘录 lw04 1"
+   },
+   "aiGloss": "示例解读。"
+  },
+  {
+   "id": "lw04-1",
+   "kind": "excerpt",
+   "topicId": "t-ea77223346",
+   "text": "示例摘录 lw04 2",
+   "tags": [],
+   "docRefs": [
+    "lw04.pdf"
+   ],
+   "createdAt": 1765499989.0,
+   "updatedAt": 1765499989.0,
+   "source": {
+    "docId": "lw04.pdf",
+    "page": 2,
+    "quote": "示例摘录 lw04 2"
+   },
+   "aiGloss": "示例解读。"
+  },
+  {
+   "id": "lw04-2",
+   "kind": "excerpt",
+   "topicId": "t-ea77223346",
+   "text": "示例摘录 lw04 3",
+   "tags": [],
+   "docRefs": [
+    "lw04.pdf"
+   ],
+   "createdAt": 1765499988.0,
+   "updatedAt": 1765499988.0,
+   "source": {
+    "docId": "lw04.pdf",
+    "page": 3,
+    "quote": "示例摘录 lw04 3"
+   },
+   "aiGloss": "示例解读。"
+  },
+  {
+   "id": "bbp17-0",
+   "kind": "excerpt",
+   "topicId": "t-ea77223346",
+   "text": "示例摘录 bbp17 1",
+   "tags": [],
+   "docRefs": [
+    "bbp17.pdf"
+   ],
+   "createdAt": 1765499990.0,
+   "updatedAt": 1765499990.0,
+   "source": {
+    "docId": "bbp17.pdf",
+    "page": 1,
+    "quote": "示例摘录 bbp17 1"
+   },
+   "aiGloss": "示例解读。"
+  },
+  {
+   "id": "bbp17-1",
+   "kind": "excerpt",
+   "topicId": "t-ea77223346",
+   "text": "示例摘录 bbp17 2",
+   "tags": [],
+   "docRefs": [
+    "bbp17.pdf"
+   ],
+   "createdAt": 1765499989.0,
+   "updatedAt": 1765499989.0,
+   "source": {
+    "docId": "bbp17.pdf",
+    "page": 2,
+    "quote": "示例摘录 bbp17 2"
+   },
+   "aiGloss": "示例解读。"
+  },
+  {
+   "id": "jt93-0",
+   "kind": "excerpt",
+   "topicId": "t-d0dda9890f",
+   "text": "示例摘录 jt93 1",
+   "tags": [],
+   "docRefs": [
+    "jt93.pdf"
+   ],
+   "createdAt": 1765499990.0,
+   "updatedAt": 1765499990.0,
+   "source": {
+    "docId": "jt93.pdf",
+    "page": 1,
+    "quote": "示例摘录 jt93 1"
+   },
+   "aiGloss": "示例解读。"
+  },
+  {
+   "id": "x10",
+   "kind": "question",
+   "topicId": "t-413708f5b2",
+   "text": "示例问题 10",
+   "tags": [],
+   "docRefs": [],
+   "createdAt": 1765499890.0,
+   "updatedAt": 1765499890.0
+  },
+  {
+   "id": "x11",
+   "kind": "question",
+   "topicId": "t-413708f5b2",
+   "text": "示例问题 11",
+   "tags": [],
+   "docRefs": [],
+   "createdAt": 1765499889.0,
+   "updatedAt": 1765499889.0
+  },
+  {
+   "id": "x12",
+   "kind": "question",
+   "topicId": "t-413708f5b2",
+   "text": "示例问题 12",
+   "tags": [],
+   "docRefs": [],
+   "createdAt": 1765499888.0,
+   "updatedAt": 1765499888.0
+  },
+  {
+   "id": "x13",
+   "kind": "question",
+   "topicId": "t-413708f5b2",
+   "text": "示例问题 13",
+   "tags": [],
+   "docRefs": [],
+   "createdAt": 1765499887.0,
+   "updatedAt": 1765499887.0
+  },
+  {
+   "id": "x14",
+   "kind": "question",
+   "topicId": "t-413708f5b2",
+   "text": "示例问题 14",
+   "tags": [],
+   "docRefs": [],
+   "createdAt": 1765499886.0,
+   "updatedAt": 1765499886.0
+  },
+  {
+   "id": "x15",
+   "kind": "question",
+   "topicId": "t-413708f5b2",
+   "text": "示例问题 15",
+   "tags": [],
+   "docRefs": [],
+   "createdAt": 1765499885.0,
+   "updatedAt": 1765499885.0
+  },
+  {
+   "id": "x16",
+   "kind": "question",
+   "topicId": "t-413708f5b2",
+   "text": "示例问题 16",
+   "tags": [],
+   "docRefs": [],
+   "createdAt": 1765499884.0,
+   "updatedAt": 1765499884.0
+  },
+  {
+   "id": "x17",
+   "kind": "question",
+   "topicId": "t-413708f5b2",
+   "text": "示例问题 17",
+   "tags": [],
+   "docRefs": [],
+   "createdAt": 1765499883.0,
+   "updatedAt": 1765499883.0
+  },
+  {
+   "id": "x18",
+   "kind": "question",
+   "topicId": "t-413708f5b2",
+   "text": "示例问题 18",
+   "tags": [],
+   "docRefs": [],
+   "createdAt": 1765499882.0,
+   "updatedAt": 1765499882.0
+  },
+  {
+   "id": "x19",
+   "kind": "question",
+   "topicId": "t-413708f5b2",
+   "text": "示例问题 19",
+   "tags": [],
+   "docRefs": [],
+   "createdAt": 1765499881.0,
+   "updatedAt": 1765499881.0
+  },
+  {
+   "id": "x20",
+   "kind": "question",
+   "topicId": "t-413708f5b2",
+   "text": "示例问题 20",
+   "tags": [],
+   "docRefs": [],
+   "createdAt": 1765499880.0,
+   "updatedAt": 1765499880.0
+  },
+  {
+   "id": "x21",
+   "kind": "question",
+   "topicId": "t-413708f5b2",
+   "text": "示例问题 21",
+   "tags": [],
+   "docRefs": [],
+   "createdAt": 1765499879.0,
+   "updatedAt": 1765499879.0
+  },
+  {
+   "id": "x22",
+   "kind": "question",
+   "topicId": "t-413708f5b2",
+   "text": "示例问题 22",
+   "tags": [],
+   "docRefs": [],
+   "createdAt": 1765499878.0,
+   "updatedAt": 1765499878.0
+  },
+  {
+   "id": "x23",
+   "kind": "question",
+   "topicId": "t-413708f5b2",
+   "text": "示例问题 23",
+   "tags": [],
+   "docRefs": [],
+   "createdAt": 1765499877.0,
+   "updatedAt": 1765499877.0
+  },
+  {
+   "id": "x24",
+   "kind": "question",
+   "topicId": "t-413708f5b2",
+   "text": "示例问题 24",
+   "tags": [],
+   "docRefs": [],
+   "createdAt": 1765499876.0,
+   "updatedAt": 1765499876.0
+  },
+  {
+   "id": "x25",
+   "kind": "question",
+   "topicId": "t-413708f5b2",
+   "text": "示例问题 25",
+   "tags": [],
+   "docRefs": [],
+   "createdAt": 1765499875.0,
+   "updatedAt": 1765499875.0
+  },
+  {
+   "id": "x26",
+   "kind": "question",
+   "topicId": "t-413708f5b2",
+   "text": "示例问题 26",
+   "tags": [],
+   "docRefs": [],
+   "createdAt": 1765499874.0,
+   "updatedAt": 1765499874.0
+  },
+  {
+   "id": "x27",
+   "kind": "question",
+   "topicId": "t-413708f5b2",
+   "text": "示例问题 27",
+   "tags": [],
+   "docRefs": [],
+   "createdAt": 1765499873.0,
+   "updatedAt": 1765499873.0
+  },
+  {
+   "id": "x28",
+   "kind": "question",
+   "topicId": "t-413708f5b2",
+   "text": "示例问题 28",
+   "tags": [],
+   "docRefs": [],
+   "createdAt": 1765499872.0,
+   "updatedAt": 1765499872.0
+  },
+  {
+   "id": "x29",
+   "kind": "question",
+   "topicId": "t-413708f5b2",
+   "text": "示例问题 29",
+   "tags": [],
+   "docRefs": [],
+   "createdAt": 1765499871.0,
+   "updatedAt": 1765499871.0
+  },
+  {
+   "id": "x30",
+   "kind": "question",
+   "topicId": "t-413708f5b2",
+   "text": "示例问题 30",
+   "tags": [],
+   "docRefs": [],
+   "createdAt": 1765499870.0,
+   "updatedAt": 1765499870.0
+  },
+  {
+   "id": "x31",
+   "kind": "question",
+   "topicId": "t-413708f5b2",
+   "text": "示例问题 31",
+   "tags": [],
+   "docRefs": [],
+   "createdAt": 1765499869.0,
+   "updatedAt": 1765499869.0
+  },
+  {
+   "id": "x32",
+   "kind": "question",
+   "topicId": "t-413708f5b2",
+   "text": "示例问题 32",
+   "tags": [],
+   "docRefs": [],
+   "createdAt": 1765499868.0,
+   "updatedAt": 1765499868.0
+  },
+  {
+   "id": "x33",
+   "kind": "question",
+   "topicId": "t-413708f5b2",
+   "text": "示例问题 33",
+   "tags": [],
+   "docRefs": [],
+   "createdAt": 1765499867.0,
+   "updatedAt": 1765499867.0
+  },
+  {
+   "id": "x34",
+   "kind": "question",
+   "topicId": "t-413708f5b2",
+   "text": "示例问题 34",
+   "tags": [],
+   "docRefs": [],
+   "createdAt": 1765499866.0,
+   "updatedAt": 1765499866.0
+  },
+  {
+   "id": "x35",
+   "kind": "question",
+   "topicId": "t-413708f5b2",
+   "text": "示例问题 35",
+   "tags": [],
+   "docRefs": [],
+   "createdAt": 1765499865.0,
+   "updatedAt": 1765499865.0
+  },
+  {
+   "id": "x36",
+   "kind": "question",
+   "topicId": "t-413708f5b2",
+   "text": "示例问题 36",
+   "tags": [],
+   "docRefs": [],
+   "createdAt": 1765499864.0,
+   "updatedAt": 1765499864.0
+  },
+  {
+   "id": "x37",
+   "kind": "question",
+   "topicId": "t-413708f5b2",
+   "text": "示例问题 37",
+   "tags": [],
+   "docRefs": [],
+   "createdAt": 1765499863.0,
+   "updatedAt": 1765499863.0
+  },
+  {
+   "id": "x38",
+   "kind": "question",
+   "topicId": "t-413708f5b2",
+   "text": "示例问题 38",
+   "tags": [],
+   "docRefs": [],
+   "createdAt": 1765499862.0,
+   "updatedAt": 1765499862.0
+  },
+  {
+   "id": "x39",
+   "kind": "question",
+   "topicId": "t-413708f5b2",
+   "text": "示例问题 39",
+   "tags": [],
+   "docRefs": [],
+   "createdAt": 1765499861.0,
+   "updatedAt": 1765499861.0
+  },
+  {
+   "id": "x40",
+   "kind": "question",
+   "topicId": "t-413708f5b2",
+   "text": "示例问题 40",
+   "tags": [],
+   "docRefs": [],
+   "createdAt": 1765499860.0,
+   "updatedAt": 1765499860.0
+  }
+ ],
+ "deleted": {}
+}

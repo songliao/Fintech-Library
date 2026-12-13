@@ -18,6 +18,7 @@ struct FintechLibraryApp: App {
     @UIApplicationDelegateAdaptor(OpenInAppDelegate.self) private var appDelegate
     @State private var store = LibraryStore()
     @AppStorage("appTheme") private var themeRaw = ThemeMode.system.rawValue
+    @Environment(\.scenePhase) private var scenePhase
 
     init() {
         UITextView.appearance().tintColor = UIColor(Ink.gold)
@@ -42,6 +43,11 @@ struct FintechLibraryApp: App {
                 .environment(store)
                 .tint(V3.tint)
                 .preferredColorScheme(ThemeMode(rawValue: themeRaw)?.colorScheme)
+                .onChange(of: scenePhase) { old, phase in
+                    if phase == .background { store.flushNow() }
+                    // 另一台设备可能在此期间更新过知识层
+                    if phase == .active && old != .active && store.isICloudRoot { store.knowledge.refreshFromDisk() }
+                }
         }
     }
 }

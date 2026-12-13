@@ -1,0 +1,37 @@
+{
+ "signature": "2-1765500000000",
+ "segments": [
+  {
+   "id": 0,
+   "orig": "1. Introduction",
+   "trans": "1. 引言"
+  },
+  {
+   "id": 1,
+   "orig": "We document that a small set of common factors explains much of the variation in stock and bond returns. For stocks, a market factor is joined by two factors tied to firm size and to the ratio of book equity to market equity. For bonds, the relevant factors capture term and default risk.",
+   "trans": "本文发现，少数几个共同因子即可解释股票与债券收益的大部分变动。股票方面，除市场因子外，还有与公司规模和账面市值比相关的两个因子；债券方面，相关因子刻画期限风险与违约风险。"
+  },
+  {
+   "id": 2,
+   "orig": "To mimic the risk factors related to size and book-to-market equity, we form six portfolios from the intersection of two size groups and three book-to-market groups. Monthly value-weighted returns on the six portfolios are computed from July of year t to June of t+1.",
+   "trans": "为构造与规模和账面市值比相关的模拟因子，我们将两个规模组与三个账面市值比组交叉形成六个组合，并计算其自 t 年 7 月至 t+1 年 6 月的市值加权月收益。"
+  },
+  {
+   "id": 3,
+   "orig": "SMB (small minus big) is the difference between the average return on the three small-stock portfolios and the average return on the three big-stock portfolios. HML (high minus low) is defined analogously, as the spread between the high and low book-to-market portfolios.",
+   "trans": "SMB（小减大）为三个小盘组合与三个大盘组合平均收益之差；HML（高减低）同理，为高、低账面市值比组合的收益差。"
+  },
+  {
+   "id": 4,
+   "orig": "In time-series regressions on 25 stock portfolios, the slopes on SMB and HML are reliably different from zero. The three-factor model leaves intercepts close to zero for most portfolios, which suggests it captures the cross-section of average returns.",
+   "trans": "在对 25 个股票组合的时间序列回归中，SMB 与 HML 的系数显著不为零。三因子模型使多数组合的截距接近零，说明它较好地刻画了平均收益的横截面差异。"
+  },
+  {
+   "id": 5,
+   "orig": "The results suggest that, at least for the portfolios examined here, size and book-to-market proxy for sensitivity to common risk factors in returns. Bond-market factors, in turn, link the stock and bond markets through shared term and default exposures.",
+   "trans": "结果表明，至少就本文所考察的组合而言，规模与账面市值比反映了对收益中共同风险因子的敏感度；债券市场因子则通过共同的期限与违约暴露把股票和债券市场联系起来。"
+  }
+ ],
+ "model": "demo",
+ "createdAt": 1765500000000
+}

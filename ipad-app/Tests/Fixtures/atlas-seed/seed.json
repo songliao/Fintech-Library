@@ -1,0 +1,286 @@
+{
+ "schemaVersion": 2,
+ "order": [
+  "ff93.pdf",
+  "gkx20.pdf",
+  "lw04.pdf",
+  "bbp17.pdf",
+  "mrt10.pdf",
+  "lp16.pdf",
+  "hlz16.pdf",
+  "jt93.pdf"
+ ],
+ "docs": {
+  "ff93.pdf": {
+   "title": "Common Risk Factors in the Returns on Stocks and Bonds",
+   "authors": [
+    "Eugene F. Fama",
+    "Kenneth R. French"
+   ],
+   "year": 1993,
+   "type": "paper",
+   "venue": "Journal of Financial Economics",
+   "topics": [
+    "因子定价理论",
+    "因子模拟组合"
+   ],
+   "topicIds": [
+    "t-f71b4dfbfa",
+    "t-d0dda9890f"
+   ],
+   "tags": [
+    "三因子",
+    "SMB",
+    "HML"
+   ],
+   "abstract": "",
+   "status": "unread",
+   "rating": 0,
+   "favorite": false,
+   "notes": "",
+   "pages": 56,
+   "tldr": "市场、规模、价值三个股票因子加上期限、违约两个债券因子，可解释股票和债券组合收益的大部分变动。",
+   "methods": [
+    "组合排序"
+   ],
+   "lastOpenedAt": 1765500000.0
+  },
+  "gkx20.pdf": {
+   "title": "Empirical Asset Pricing via Machine Learning",
+   "authors": [
+    "Shihao Gu",
+    "Bryan Kelly",
+    "Dacheng Xiu"
+   ],
+   "year": 2020,
+   "type": "paper",
+   "venue": "Review of Financial Studies",
+   "topics": [
+    "机器学习资产定价",
+    "因子定价理论"
+   ],
+   "topicIds": [
+    "t-413708f5b2",
+    "t-f71b4dfbfa"
+   ],
+   "tags": [
+    "神经网络",
+    "树模型",
+    "预测"
+   ],
+   "abstract": "",
+   "status": "unread",
+   "rating": 0,
+   "favorite": false,
+   "notes": "",
+   "pages": 47,
+   "tldr": "在大规模特征集上比较多种机器学习方法预测个股收益，树模型与神经网络显著优于线性模型，主要收益来自非线性交互。",
+   "methods": [
+    "机器学习"
+   ]
+  },
+  "lw04.pdf": {
+   "title": "Honey, I Shrunk the Sample Covariance Matrix",
+   "authors": [
+    "Olivier Ledoit",
+    "Michael Wolf"
+   ],
+   "year": 2004,
+   "type": "paper",
+   "venue": "Journal of Portfolio Management",
+   "topics": [
+    "随机矩阵与协方差清洗"
+   ],
+   "topicIds": [
+    "t-ea77223346"
+   ],
+   "tags": [
+    "收缩估计",
+    "协方差"
+   ],
+   "abstract": "",
+   "status": "read",
+   "rating": 0,
+   "favorite": false,
+   "notes": "",
+   "pages": 22,
+   "tldr": "资产数接近样本长度时样本协方差误差极大；向结构化目标做最优收缩可显著改善组合优化。",
+   "methods": [
+    "收缩估计"
+   ]
+  },
+  "bbp17.pdf": {
+   "title": "Cleaning Large Correlation Matrices: Tools from Random Matrix Theory",
+   "authors": [
+    "Joël Bun",
+    "Jean-Philippe Bouchaud",
+    "Marc Potters"
+   ],
+   "year": 2017,
+   "type": "paper",
+   "venue": "Physics Reports",
+   "topics": [
+    "随机矩阵与协方差清洗"
+   ],
+   "topicIds": [
+    "t-ea77223346"
+   ],
+   "tags": [
+    "RMT",
+    "RIE",
+    "特征值"
+   ],
+   "abstract": "",
+   "status": "unread",
+   "rating": 0,
+   "favorite": false,
+   "notes": "",
+   "pages": 109,
+   "tldr": "系统综述用随机矩阵理论清洗高维相关矩阵的方法，旋转不变估计（RIE）在样本外风险上表现最好。",
+   "methods": [
+    "收缩估计"
+   ]
+  },
+  "mrt10.pdf": {
+   "title": "The Properties of Equally Weighted Risk Contribution Portfolios",
+   "authors": [
+    "Sébastien Maillard",
+    "Thierry Roncalli",
+    "Jérôme Teïletche"
+   ],
+   "year": 2010,
+   "type": "paper",
+   "venue": "Journal of Portfolio Management",
+   "topics": [
+    "风险平价与分散化"
+   ],
+   "topicIds": [
+    "t-3ea3a84226"
+   ],
+   "tags": [
+    "ERC",
+    "风险预算"
+   ],
+   "abstract": "",
+   "status": "unread",
+   "rating": 0,
+   "favorite": false,
+   "notes": "",
+   "pages": 23,
+   "tldr": "等风险贡献（ERC）组合不依赖预期收益，其波动率介于最小方差组合与等权组合之间。",
+   "methods": [
+    "风险预算"
+   ],
+   "triage": {
+    "status": "accepted",
+    "suggestedTopicId": "t-3ea3a84226",
+    "confidence": 92,
+    "reason": "研究对象为风险贡献与分散化配置；与 HRP 强相关"
+   }
+  },
+  "lp16.pdf": {
+   "title": "Building Diversified Portfolios that Outperform Out of Sample",
+   "authors": [
+    "Marcos López de Prado"
+   ],
+   "year": 2016,
+   "type": "paper",
+   "venue": "Journal of Portfolio Management",
+   "topics": [
+    "风险平价与分散化",
+    "随机矩阵与协方差清洗"
+   ],
+   "topicIds": [
+    "t-3ea3a84226",
+    "t-ea77223346"
+   ],
+   "tags": [
+    "HRP",
+    "层次聚类"
+   ],
+   "abstract": "",
+   "status": "unread",
+   "rating": 0,
+   "favorite": false,
+   "notes": "",
+   "pages": 31,
+   "tldr": "层次风险平价（HRP）用聚类与递归二分配权，无需对协方差矩阵求逆，样本外比均值方差更稳健。",
+   "methods": [
+    "风险预算"
+   ],
+   "triage": {
+    "status": "accepted",
+    "suggestedTopicId": "t-3ea3a84226",
+    "confidence": 88,
+    "reason": "研究对象为风险贡献与分散化配置；与 LW04 协方差估计强相关"
+   }
+  },
+  "hlz16.pdf": {
+   "title": "… and the Cross-Section of Expected Returns",
+   "authors": [
+    "Campbell R. Harvey",
+    "Yan Liu",
+    "Heqing Zhu"
+   ],
+   "year": 2016,
+   "type": "paper",
+   "venue": "Review of Financial Studies",
+   "topics": [
+    "因子定价理论"
+   ],
+   "topicIds": [
+    "t-f71b4dfbfa"
+   ],
+   "tags": [
+    "多重检验",
+    "t 统计量"
+   ],
+   "abstract": "",
+   "status": "unread",
+   "rating": 0,
+   "favorite": false,
+   "notes": "",
+   "pages": 64,
+   "tldr": "在数百个已发表因子的多重检验框架下，新因子的 t 统计量门槛应提高到约 3.0。",
+   "methods": [
+    "多重检验"
+   ],
+   "triage": {
+    "status": "accepted",
+    "suggestedTopicId": "t-f71b4dfbfa",
+    "confidence": 81,
+    "reason": "讨论因子显著性检验门槛；与 FF93 强相关"
+   }
+  },
+  "jt93.pdf": {
+   "title": "Returns to Buying Winners and Selling Losers",
+   "authors": [
+    "Narasimhan Jegadeesh",
+    "Sheridan Titman"
+   ],
+   "year": 1993,
+   "type": "paper",
+   "venue": "Journal of Finance",
+   "topics": [
+    "因子模拟组合"
+   ],
+   "topicIds": [
+    "t-d0dda9890f"
+   ],
+   "tags": [
+    "动量",
+    "反转"
+   ],
+   "abstract": "",
+   "status": "read",
+   "rating": 0,
+   "favorite": false,
+   "notes": "",
+   "pages": 28,
+   "tldr": "买入过去 3–12 个月赢家、卖出输家的策略在随后 3–12 个月获得显著超额收益（动量效应）。",
+   "methods": [
+    "组合排序"
+   ]
+  }
+ }
+}

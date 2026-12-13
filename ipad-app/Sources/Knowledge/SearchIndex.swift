@@ -99,14 +99,21 @@ final class SearchIndex: @unchecked Sendable {
 
     // MARK: - 重建
 
+    /// 最新一次重建请求的编号。旧请求在下一个检查点自动放弃
+    private let genLock = NSLock()
+    private func nextGeneration() -> Int { genLock.lock(); defer { genLock.unlock() }; rebuildGeneration += 1; return rebuildGeneration }
+    private func isCurrent(_ g: Int) -> Bool { genLock.lock(); defer { genLock.unlock() }; return g == rebuildGeneration }
+
     @MainActor
     func scheduleRebuild(store: LibraryStore) {
         let docs = store.data.order.compactMap { store.data.docs[$0] }.map { d in
-            DocSnapshot(
+            let meta = [d.title, d.authors.joined(separator: " "), d.venue, d.tldr ?? "", d.abstract, d.abstractZh ?? "",
+                        d.tags.joined(separator: " "), d.topics.joined(separator: " ")].filter { !$0.isEmpty }.joined(separator: "\n")
+            return DocSnapshot(
                 id: d.id,
-                signature: "\(d.modifiedAt ?? 0)|\(store.fileSize(d.id))",
-                meta: [d.title, d.authors.joined(separator: " "), d.venue, d.tldr ?? "", d.abstract, d.abstractZh ?? "",
-                       d.tags.joined(separator: " "), d.topics.joined(separator: " ")].filter { !$0.isEmpty }.joined(separator: "\n"),
+                // 只看影响检索的内容：阅读进度、打开时间等变化不重建（重建要重读整本 PDF 并重算向量）
+                signature: "\(store.fileSize(d.id))|\(AtlasLayout.stableHash(meta))",
+                meta: meta,
                 pdf: FileManager.default.fileExists(atPath: store.pdfURL(d.id).path) ? store.pdfURL(d.id) : nil
             )
         }
@@ -115,70 +122,100 @@ final class SearchIndex: @unchecked Sendable {
                          text: [c.text, c.source?.quote ?? "", c.aiGloss ?? ""].filter { !$0.isEmpty }.joined(separator: "\n"))
         }
         isRebuilding = true
+        let gen = nextGeneration()
         queue.async { [weak self] in
-            guard let self else { return }
-            self.rebuildGeneration += 1
-            self.applyRebuild(docs: docs, cards: cards, generation: self.rebuildGeneration)
-            Task { @MainActor in self.isRebuilding = false }
+            guard let self, self.db != nil, self.isCurrent(gen) else { return }
+            let stale = self.prepareRebuild(docs: docs, cards: cards)
+            self.indexStep(stale[...], gen: gen)
         }
     }
 
-    /// 只在队列上调用；也供单元测试同步调用
+    /// 一次只处理一篇，然后把自己重新排到队尾：期间用户的搜索与提问可以插队
+    private func indexStep(_ docs: ArraySlice<DocSnapshot>, gen: Int) {
+        guard isCurrent(gen) else { return }
+        guard let doc = docs.first else {
+            Task { @MainActor in if self.isCurrent(gen) { self.isRebuilding = false } }
+            embedStep(after: 0, gen: gen)
+            return
+        }
+        indexDoc(doc)
+        queue.async { [weak self] in self?.indexStep(docs.dropFirst(), gen: gen) }
+    }
+
+    private func embedStep(after rowid: Int64, gen: Int) {
+        guard isCurrent(gen), let last = embedBatch(after: rowid, limit: 24) else { return }
+        queue.async { [weak self] in self?.embedStep(after: last, gen: gen) }
+    }
+
+    /// 同步完成全部步骤，供单元测试调用
     func rebuildNow(docs: [DocSnapshot], cards: [CardSnapshot]) {
+        _ = nextGeneration()
         queue.sync {
-            rebuildGeneration += 1
-            applyRebuild(docs: docs, cards: cards, generation: rebuildGeneration)
+            guard db != nil else { return }
+            for d in prepareRebuild(docs: docs, cards: cards) { indexDoc(d) }
+            var last: Int64 = 0
+            while let next = embedBatch(after: last, limit: 24) { last = next }
         }
     }
 
-    private func applyRebuild(docs: [DocSnapshot], cards: [CardSnapshot], generation: Int) {
-        guard db != nil else { return }
+    /// 去掉已删除的文献、增量同步知识卡；返回需要（重新）索引的文献
+    private func prepareRebuild(docs: [DocSnapshot], cards: [CardSnapshot]) -> [DocSnapshot] {
         var indexed: [String: String] = [:]
         query("SELECT doc_id, signature FROM indexed_docs") { stmt in
             indexed[Self.col(stmt, 0)] = Self.col(stmt, 1)
         }
         let live = Set(docs.map(\.id))
         _ = exec("BEGIN")
-        for (id, _) in indexed where !live.contains(id) {
-            removeDoc(id)
-        }
-        _ = exec("COMMIT")
-        for doc in docs where indexed[doc.id] != doc.signature {
-            // 有新的重建请求时放弃本轮，避免重复劳动
-            if generation != rebuildGeneration { return }
-            let pages = doc.pdf.map(Self.pageTexts) ?? []
-            _ = exec("BEGIN")
-            removeDoc(doc.id)
-            insertChunk(kind: .doc, docId: doc.id, ref: "meta", page: nil, text: doc.meta)
-            for (i, text) in pages.enumerated() {
-                for (j, para) in Self.chunk(text).enumerated() {
-                    insertChunk(kind: .page, docId: doc.id, ref: "p\(i + 1).\(j)", page: i + 1, text: para)
-                }
+        for (id, _) in indexed where !live.contains(id) { removeDoc(id) }
+        // 没变的卡片保留原行，已算好的向量不丢
+        var keep = Set<String>()
+        var drop: [Int64] = []
+        let wanted = Dictionary(cards.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        query("SELECT rowid, ref, doc_id, page, text FROM chunks WHERE kind='card'") { stmt in
+            let ref = Self.col(stmt, 1)
+            if let c = wanted[ref], !keep.contains(ref), c.docId == Self.col(stmt, 2), (c.page.map(String.init) ?? "") == Self.col(stmt, 3),
+               c.text.trimmingCharacters(in: .whitespacesAndNewlines) == Self.col(stmt, 4) {
+                keep.insert(ref)
+            } else {
+                drop.append(sqlite3_column_int64(stmt, 0))
             }
-            run("INSERT OR REPLACE INTO indexed_docs(doc_id, signature) VALUES(?, ?)", [doc.id, doc.signature])
-            _ = exec("COMMIT")
         }
-        _ = exec("BEGIN")
-        _ = exec("DELETE FROM chunks WHERE kind='card'")
-        for c in cards {
+        for r in drop {
+            run("DELETE FROM vectors WHERE chunk_rowid=?", [String(r)])
+            run("DELETE FROM chunks WHERE rowid=?", [String(r)])
+        }
+        for c in cards where !keep.contains(c.id) {
             insertChunk(kind: .card, docId: c.docId, ref: c.id, page: c.page, text: c.text)
         }
-        _ = exec("DELETE FROM vectors WHERE chunk_rowid NOT IN (SELECT rowid FROM chunks)")
         _ = exec("COMMIT")
-        embedMissing(generation: generation)
+        return docs.filter { indexed[$0.id] != $0.signature }
     }
 
-    /// T-D5：给还没有向量的段落 / 知识卡补算本机嵌入（模型资源不可用时跳过，下次重建再补）
-    private func embedMissing(generation: Int) {
+    private func indexDoc(_ doc: DocSnapshot) {
+        let pages = doc.pdf.map(Self.pageTexts) ?? []
+        _ = exec("BEGIN")
+        removeDoc(doc.id)
+        insertChunk(kind: .doc, docId: doc.id, ref: "meta", page: nil, text: doc.meta)
+        for (i, text) in pages.enumerated() {
+            for (j, para) in Self.chunk(text).enumerated() {
+                insertChunk(kind: .page, docId: doc.id, ref: "p\(i + 1).\(j)", page: i + 1, text: para)
+            }
+        }
+        run("INSERT OR REPLACE INTO indexed_docs(doc_id, signature) VALUES(?, ?)", [doc.id, doc.signature])
+        _ = exec("COMMIT")
+    }
+
+    /// T-D5：给还没有向量的段落 / 知识卡补算本机嵌入。返回本批最后一个 rowid；没有可做的或模型不可用时返回 nil
+    private func embedBatch(after rowid: Int64, limit: Int) -> Int64? {
         var todo: [(Int64, String)] = []
-        query("SELECT rowid, text FROM chunks WHERE kind != 'doc' AND rowid NOT IN (SELECT chunk_rowid FROM vectors) LIMIT 4000") { stmt in
+        query("SELECT rowid, text FROM chunks WHERE kind != 'doc' AND rowid > CAST(? AS INTEGER) AND rowid NOT IN (SELECT chunk_rowid FROM vectors) ORDER BY rowid LIMIT \(limit)", [String(rowid)]) { stmt in
             todo.append((sqlite3_column_int64(stmt, 0), Self.col(stmt, 1)))
         }
-        guard !todo.isEmpty else { return }
-        var batch = 0
+        guard let last = todo.last?.0 else { return nil }
+        // 两个模型都不可用（未下载 / 模拟器）：这次不做，下次重建再补
+        guard Embedder.Model.allCases.contains(where: Embedder.shared.isAvailable) else { return nil }
         _ = exec("BEGIN")
         for (rowid, text) in todo {
-            if generation != rebuildGeneration { break }
             guard let (model, v) = Embedder.shared.vector(text) else { continue }
             guard let stmt = prepare("INSERT OR REPLACE INTO vectors(chunk_rowid, model, dim, data) VALUES(?, ?, ?, ?)", []) else { continue }
             sqlite3_bind_int64(stmt, 1, rowid)
@@ -188,34 +225,55 @@ final class SearchIndex: @unchecked Sendable {
             _ = blob.withUnsafeBytes { sqlite3_bind_blob(stmt, 4, $0.baseAddress, Int32(blob.count), Self.transient) }
             sqlite3_step(stmt)
             sqlite3_finalize(stmt)
-            batch += 1
-            if batch % 200 == 0 { _ = exec("COMMIT"); _ = exec("BEGIN") }
         }
         _ = exec("COMMIT")
+        return last
     }
 
     // MARK: - 混合召回（T-A6 用：FTS5 + 向量，RRF 融合）
 
-    /// 在给定文献范围内取最相关的原文段落与知识卡
-    func hybridSync(_ raw: String, docIds: Set<String>?, limit: Int = 8) -> [Hit] {
+    /// 拆出全文检索词。trigram 只能匹配 ≥3 个字符：外文按词，中文连续片段按 3 字滑窗（整句很少逐字出现）
+    static func searchTerms(_ q: String) -> [String] {
+        var out: [String] = []
+        func flush(_ run: String, han: Bool) {
+            guard run.count >= 3 else { return }
+            if !han || run.count == 3 { out.append(run); return }
+            let chars = Array(run)
+            for i in 0...(chars.count - 3) { out.append(String(chars[i..<(i + 3)])) }
+        }
+        var run = "", runHan = false
+        for ch in q {
+            let han = ch.unicodeScalars.contains { $0.properties.isIdeographic }
+            let word = han || ch.isLetter || ch.isNumber || ch == "-"
+            if !word || (han != runHan && !run.isEmpty) { flush(run, han: runHan); run = "" }
+            if word { run.append(ch); runHan = han }
+        }
+        flush(run, han: runHan)
+        var seen = Set<String>()
+        return out.filter { seen.insert($0.lowercased()).inserted }.prefix(60).map { $0 }
+    }
+
+    /// 在给定文献范围内取最相关的原文段落（pagesOnly = false 时也含知识卡）。
+    /// extra：补充检索词（如中文提问对应的英文术语），只参与全文检索
+    func hybridSync(_ raw: String, docIds: Set<String>?, limit: Int = 8, extra: [String] = [], pagesOnly: Bool = false) -> [Hit] {
         let q = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty, db != nil else { return [] }
+        if let docIds, docIds.isEmpty { return [] }
         var byRow: [Int64: Hit] = [:]
-        let inScope: (String) -> Bool = { docIds == nil || docIds!.contains($0) }
+        // 范围过滤必须在 SQL 里做：先取前 N 条再过滤，会让单篇范围在大书库里查不到任何内容
+        let ids = docIds.map(Array.init) ?? []
+        let scope = (docIds == nil ? "" : " AND doc_id IN (\(ids.map { _ in "?" }.joined(separator: ",")))") + (pagesOnly ? " AND kind = 'page'" : " AND kind != 'doc'")
         func hit(_ stmt: OpaquePointer) -> Hit {
             Hit(kind: Hit.Kind(rawValue: Self.col(stmt, 0)) ?? .page, docId: Self.col(stmt, 1), ref: Self.col(stmt, 2),
                 page: Int(Self.col(stmt, 3)), text: Self.col(stmt, 4), rowid: sqlite3_column_int64(stmt, 5))
         }
-        // 1) 全文：整句短语 + 拆词 OR（trigram 只能匹配 ≥3 字符的词）
+        // 1) 全文：拆词 OR
         var fts: [Int64] = []
-        let terms = q.split(whereSeparator: { $0.isWhitespace || "，。？！,.?!；;：:".contains($0) })
-            .map(String.init).filter { $0.count >= 3 }
-        let match = ([q] + terms).filter { $0.count >= 3 }
-            .map { "\"" + $0.replacingOccurrences(of: "\"", with: "\"\"") + "\"" }.joined(separator: " OR ")
+        let terms = Self.searchTerms(q) + extra.filter { $0.count >= 3 }
+        let match = terms.map { "\"" + $0.replacingOccurrences(of: "\"", with: "\"\"") + "\"" }.joined(separator: " OR ")
         if !match.isEmpty {
-            query("SELECT kind, doc_id, ref, page, text, rowid FROM chunks WHERE chunks MATCH ? AND kind != 'doc' ORDER BY bm25(chunks) LIMIT 60", [match]) { stmt in
+            query("SELECT kind, doc_id, ref, page, text, rowid FROM chunks WHERE chunks MATCH ?\(scope) ORDER BY bm25(chunks) LIMIT 60", [match] + ids) { stmt in
                 let h = hit(stmt)
-                guard inScope(h.docId) else { return }
                 byRow[h.rowid] = h
                 fts.append(h.rowid)
             }
@@ -224,8 +282,8 @@ final class SearchIndex: @unchecked Sendable {
         var vec: [(Int64, Float)] = []
         for m in Embedder.Model.allCases {
             guard let (_, qv) = Embedder.shared.vector(q, model: m) else { continue }
-            query("SELECT v.chunk_rowid, v.data, c.doc_id FROM vectors v, chunks c WHERE v.model = ? AND c.rowid = v.chunk_rowid", [m.rawValue]) { stmt in
-                guard inScope(Self.col(stmt, 2)), let bytes = sqlite3_column_blob(stmt, 1) else { return }
+            query("SELECT chunk_rowid, data FROM vectors WHERE model = ? AND chunk_rowid IN (SELECT rowid FROM chunks WHERE 1=1\(scope))", [m.rawValue] + ids) { stmt in
+                guard let bytes = sqlite3_column_blob(stmt, 1) else { return }
                 let data = Data(bytes: bytes, count: Int(sqlite3_column_bytes(stmt, 1)))
                 vec.append((sqlite3_column_int64(stmt, 0), Embedder.cosine(qv, Embedder.decode(data))))
             }
@@ -243,9 +301,9 @@ final class SearchIndex: @unchecked Sendable {
         return fused.compactMap { byRow[$0] }
     }
 
-    func hybrid(_ q: String, docIds: Set<String>?, limit: Int = 8) async -> [Hit] {
+    func hybrid(_ q: String, docIds: Set<String>?, limit: Int = 8, extra: [String] = [], pagesOnly: Bool = false) async -> [Hit] {
         await withCheckedContinuation { cont in
-            queue.async { cont.resume(returning: self.hybridSync(q, docIds: docIds, limit: limit)) }
+            queue.async { cont.resume(returning: self.hybridSync(q, docIds: docIds, limit: limit, extra: extra, pagesOnly: pagesOnly)) }
         }
     }
 

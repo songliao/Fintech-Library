@@ -1,130 +1,109 @@
 import SwiftUI
 import UIKit
 
-/// 从微信公众号文章 / 普通网页链接导入正文，保存为一篇离线文献
+/// 从链接导入（G-06，基线 ix-atlas-ipad-linkimport）：取消 / 导入 + 一个输入框。
+/// 点「导入」后抓取正文并离线保存为一篇文献，进入「待整理」。
 struct AddLinkView: View {
     @Environment(LibraryStore.self) private var store
     @Environment(\.dismiss) private var dismiss
-    var onSaved: ((String) -> Void)? = nil
-
     @State private var urlText = ""
-    @State private var article: WebArticle?
     @State private var busy = false
-    @State private var saving = false
     @State private var errorText: String?
+    @State private var task: Task<Void, Never>?
+    @FocusState private var focused: Bool
+
+    private var trimmed: String { urlText.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    TextField("粘贴公众号文章或网页链接", text: $urlText)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .keyboardType(.URL)
-                        .textContentType(.URL)
-                    Button {
-                        if let s = UIPasteboard.general.string, !s.isEmpty {
-                            urlText = s
-                            article = nil
-                            errorText = nil
-                        }
-                    } label: {
-                        Label("从剪贴板粘贴", systemImage: "doc.on.clipboard")
+        VStack(spacing: 0) {
+            ZStack {
+                Text("Import from link").font(.headline).accessibilityAddTraits(.isHeader)
+                HStack {
+                    headButton("Cancel") {
+                        task?.cancel()
+                        dismiss()
                     }
-                    Button {
-                        Task { await fetch() }
-                    } label: {
-                        HStack {
-                            Label("抓取内容", systemImage: "arrow.down.circle")
-                            Spacer()
-                            if busy { ProgressView() }
-                        }
+                    Spacer()
+                    if busy {
+                        ProgressView().frame(minWidth: 44, minHeight: 44)
+                    } else {
+                        headButton("Import", bold: true, action: run)
+                            .disabled(trimmed.isEmpty)
+                            .opacity(trimmed.isEmpty ? 0.4 : 1)
                     }
-                    .disabled(busy || saving || urlText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                } header: {
-                    Text("链接")
-                } footer: {
-                    Text("支持微信公众号文章与普通网页。正文、图片与文字版 PDF 会离线存入书库，之后可搜索、编目、逐段翻译。")
                 }
-
+            }
+            .padding(.horizontal, 20).padding(.top, 8)
+            VStack(alignment: .leading, spacing: 10) {
+                TextField("Paste a WeChat article or web page link", text: $urlText)
+                    .focused($focused)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .keyboardType(.URL)
+                    .textContentType(.URL)
+                    .submitLabel(.go)
+                    .onSubmit(run)
+                    .font(.v3(16))
+                    .padding(.horizontal, 12).frame(minHeight: 44)
+                    .background(V3.fill3, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .disabled(busy)
                 if let errorText {
-                    Section {
-                        Text(errorText)
-                            .font(.footnote)
-                            .foregroundStyle(Ink.red)
-                    }
-                }
-
-                if let a = article {
-                    Section("内容预览") {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(a.title)
-                                .font(.headline)
-                            Text([a.site, a.author, a.publishedDate].filter { !$0.isEmpty }.joined(separator: " · "))
-                                .font(.caption)
-                                .foregroundStyle(Ink.muted)
-                            Text("正文约 \(a.plainText.count) 字 · \(WebImporter.imageURLs(in: a.bodyHTML).count) 张图片")
-                                .font(.caption)
-                                .foregroundStyle(Ink.faint)
-                        }
-                        .padding(.vertical, 4)
-                    }
-                    Section {
-                        Button {
-                            save()
-                        } label: {
-                            HStack {
-                                Spacer()
-                                if saving { ProgressView().padding(.trailing, 6) }
-                                Text("保存到书库")
-                                Spacer()
-                            }
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .tint(Ink.gold)
-                        .disabled(saving)
-                        .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
-                    }
+                    Text(errorText).font(.footnote).foregroundStyle(V3.red)
+                } else {
+                    Text("The title, author, date, text and images are saved for offline use, and the paper goes to Inbox.")
+                        .font(.footnote).foregroundStyle(V3.label2)
                 }
             }
-            .navigationTitle("从链接导入")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("取消") { dismiss() }
-                }
-            }
+            .padding(.horizontal, 20).padding(.top, 4)
+            Spacer(minLength: 0)
         }
-        .task {
+        .background(V3.grouped.ignoresSafeArea())
+        .frame(idealWidth: 560, idealHeight: 300)
+        .modifier(FittedSheet())
+        .onAppear {
+            focused = true
             #if DEBUG
             // UI 测试钩子：用本地 HTML 文件模拟一次公众号文章抓取
             if let path = ProcessInfo.processInfo.environment["FLIB_WEB_IMPORT_FIXTURE"], !path.isEmpty {
                 urlText = "https://mp.weixin.qq.com/s/fixture-article"
-                await fetch()
             }
             #endif
         }
     }
 
-    private func fetch() async {
-        guard !busy else { return }
-        errorText = nil
-        article = nil
-        busy = true
-        defer { busy = false }
-        do {
-            article = try await WebImporter.fetch(urlText)
-        } catch {
-            errorText = error.localizedDescription
+    private func headButton(_ title: LocalizedStringKey, bold: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).font(.v3(16, weight: bold ? .semibold : .regular)).foregroundStyle(V3.tint)
+                .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
     }
 
-    private func save() {
-        guard let a = article, !saving else { return }
-        saving = true
-        store.importWebArticle(a) { id in
-            saving = false
-            if let id { onSaved?(id) }
+    private func run() {
+        guard !busy, !trimmed.isEmpty else { return }
+        errorText = nil
+        busy = true
+        task = Task { @MainActor in
+            defer { busy = false }
+            do {
+                let article = try await WebImporter.fetch(trimmed)
+                guard !Task.isCancelled else { return }
+                store.importWebArticle(article)
+                dismiss()
+            } catch {
+                errorText = error.localizedDescription
+            }
+        }
+    }
+}
+
+/// iPad 上按内容理想尺寸显示（560 × 300）；iPhone 为全高底部表单
+struct FittedSheet: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 18, *), UIDevice.current.userInterfaceIdiom == .pad {
+            content.presentationSizing(.fitted)
+        } else {
+            content.presentationDetents([.large])
         }
     }
 }

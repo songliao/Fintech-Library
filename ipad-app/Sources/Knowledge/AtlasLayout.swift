@@ -47,7 +47,8 @@ enum AtlasLayout {
         let center = CGPoint(x: region.midX, y: region.midY)
 
         // 1. 主题锚点：椭圆，从正上方顺时针
-        let rx = region.width * 0.34, ry = region.height * 0.32
+        // 横向给主题胶囊的半宽留位置，长主题名也不会伸到两侧面板下面
+        let rx = min(region.width * 0.38, region.width / 2 - 110 * max(nodeScale, 0.6)), ry = region.height * 0.38
         for (i, t) in topics.enumerated() {
             if topics.count == 1 {
                 result.topics[t] = center
@@ -90,7 +91,9 @@ enum AtlasLayout {
         }
 
         // 4. 力导向松弛（主题固定）
-        let minDoc = 96 * nodeScale, minTopic = 110 * nodeScale
+        // 互不遮挡所需的最小间距（椭圆半轴）：主题胶囊横向更宽
+        let minDoc = CGSize(width: 118 * max(nodeScale, 0.76), height: 96 * nodeScale)
+        let minTopic = CGSize(width: 160 * max(nodeScale, 0.76), height: 112 * nodeScale)
         let ids = visible.map(\.id)
         let inset = region.insetBy(dx: 30 * nodeScale, dy: 34 * nodeScale)
         for step in 0..<iterations {
@@ -134,12 +137,12 @@ enum AtlasLayout {
         return result
     }
 
-    private static func repel(_ a: CGPoint, _ b: CGPoint, minDist: CGFloat) -> CGPoint {
+    private static func repel(_ a: CGPoint, _ b: CGPoint, minDist m: CGSize) -> CGPoint {
         var dx = a.x - b.x, dy = a.y - b.y
-        var d = (dx * dx + dy * dy).squareRoot()
-        if d < 0.01 { dx = 1; dy = 0.5; d = 1.1 }
-        guard d < minDist else { return .zero }
-        let k = (minDist - d) / d * 0.5
+        if abs(dx) < 0.01 && abs(dy) < 0.01 { dx = 1; dy = 0.5 }
+        let d = ((dx / m.width) * (dx / m.width) + (dy / m.height) * (dy / m.height)).squareRoot()
+        guard d < 1 else { return .zero }
+        let k = (1 - d) / max(d, 0.05) * 0.5
         return CGPoint(x: dx * k, y: dy * k)
     }
 

@@ -55,7 +55,7 @@ struct AIReaderView: View {
     private var shellHTML: String {
         ReaderShellBridge.shell(
             doc: doc, body: displayBodyHTML ?? "",
-            kicker: isWebImport ? "WEB ARCHIVE · 网页原文" : "AI REFLOW · 重排阅读版",
+            kicker: isWebImport ? String(localized: "WEB ARCHIVE · ORIGINAL PAGE") : String(localized: "AI REFLOW · READING VERSION"),
             showAbstract: !isWebImport
         )
     }
@@ -117,12 +117,12 @@ struct AIReaderView: View {
                 translationEnabled: $translationEnabled,
                 translationBusy: translationBusy,
                 translationError: translationError,
-                cacheStatus: isWebImport ? "网页原文 · 离线可读"
-                    : (cached && !generating ? "已缓存 · 零 token" : nil),
+                cacheStatus: isWebImport ? String(localized: "Web page · Available offline")
+                    : (cached && !generating ? String(localized: "Cached · No tokens") : nil),
                 onTranslationRetry: { startTranslation(force: true) },
                 onReadPDF: openOriginalPDF,
                 onRegenerate: isWebImport ? nil : { requestRegeneration() },
-                shareTitle: "分享 HTML",
+                shareTitle: String(localized: "Share HTML"),
                 onShare: shareFromSettings
             )
         }
@@ -133,8 +133,8 @@ struct AIReaderView: View {
         )) {
             if let url = shareURL { ShareSheet(items: [url]) }
         }
-        .confirmationDialog("重新生成重排版？", isPresented: $showRegen, titleVisibility: .visible) {
-            Button("重新生成（消耗 token）", role: .destructive) {
+        .confirmationDialog("Regenerate the reflowed version?", isPresented: $showRegen, titleVisibility: .visible) {
+            Button("Regenerate (uses tokens)", role: .destructive) {
                 translationTask?.cancel()
                 translation = nil
                 translationBusy = false
@@ -145,9 +145,9 @@ struct AIReaderView: View {
                 cached = false
                 startGeneration()
             }
-            Button("取消", role: .cancel) {}
+            Button("Cancel", role: .cancel) {}
         } message: {
-            Text("将删除当前缓存并重新调用 \(AIService.provider.displayName)；阅读已有缓存不消耗 token。")
+            Text("This deletes the current cache and calls \(AIService.provider.displayName) again. Reading a cached version uses no tokens.")
         }
     }
 
@@ -171,7 +171,7 @@ struct AIReaderView: View {
 
     private func startGeneration() {
         guard AIService.currentToken != nil else {
-            job.error = "尚未配置 \(AIService.provider.displayName) API Key。请到设置中填入后重试。"
+            job.error = String(localized: "No \(AIService.provider.displayName) API key yet. Add one in Settings and try again.")
             job.phase = .failed
             return
         }
@@ -189,7 +189,7 @@ struct AIReaderView: View {
                     cached = true
                     if translationEnabled { startTranslation() }
                 }
-                store.toast("重排完成，已缓存到本机", kind: .success)
+                store.toast(String(localized: "Reflow finished and cached on this device"), kind: .success)
             }
         }
     }
@@ -235,7 +235,7 @@ struct AIReaderView: View {
                 )
                 translation = result
                 translationBusy = false
-                store.toast("AI 翻译完成，已缓存到本机", kind: .success)
+                store.toast(String(localized: "AI translation finished and cached on this device"), kind: .success)
             } catch is CancellationError {
                 translationBusy = false
             } catch {
@@ -274,7 +274,7 @@ struct AIReaderView: View {
     private var translationProgress: some View {
         HStack(spacing: 8) {
             ProgressView().controlSize(.small)
-            Text("AI 正在翻译重排版")
+            Text("AI is translating the reflowed version")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(Ink.cyan)
         }
@@ -299,16 +299,16 @@ struct AIReaderView: View {
             ProgressView()
                 .controlSize(.large)
                 .tint(Ink.gold)
-            Text("正在恢复阅读排版")
+            Text("Restoring the reading layout")
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(Ink.inkDim)
-            Text("公式与图版将从本机缓存加载")
+            Text("Formulas and figures load from the cache on this device")
                 .font(.caption)
                 .foregroundStyle(Ink.muted)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Ink.bg0)
-        .accessibilityLabel("正在加载阅读内容")
+        .accessibilityLabel("Loading the reading view")
     }
 
     // MARK: - 生成进度 / 错误
@@ -319,12 +319,12 @@ struct AIReaderView: View {
             ProgressView()
                 .controlSize(.large)
                 .tint(Ink.gold)
-            Text("AI 重排中")
+            Text("AI reflow in progress")
                 .font(Serif.font(17, weight: .semibold))
                 .foregroundStyle(Ink.ink)
             if let start = generationStart {
                 let secs = Int(context.date.timeIntervalSince(start))
-                Text("已用时 \(secs / 60) 分 \(secs % 60) 秒")
+                Text("Elapsed: \(secs / 60) min \(secs % 60) sec")
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(Ink.muted)
             }
@@ -336,15 +336,15 @@ struct AIReaderView: View {
                     .minimumScaleFactor(0.8)
             }
             VStack(alignment: .leading, spacing: 9) {
-                stepRow(1, "提取 PDF 文本", done: job.phase != .extract, detail: job.chars > 0 ? "\(job.chars) 字符" : nil)
-                stepRow(2, "分段重排", done: job.chunkTotal > 0 && job.chunkDone >= job.chunkTotal, detail: job.chunkTotal > 0 ? "\(job.chunkDone) / \(job.chunkTotal) 段" : nil)
-                stepRow(3, "组装与图版渲染", done: job.phase == .done, detail: nil)
+                stepRow(1, String(localized: "Extract PDF text"), done: job.phase != .extract, detail: job.chars > 0 ? String(localized: "\(job.chars) characters") : nil)
+                stepRow(2, String(localized: "Reflow by section"), done: job.chunkTotal > 0 && job.chunkDone >= job.chunkTotal, detail: job.chunkTotal > 0 ? String(localized: "\(job.chunkDone) / \(job.chunkTotal) segments") : nil)
+                stepRow(3, String(localized: "Assemble and render figures"), done: job.phase == .done, detail: nil)
             }
             .frame(maxWidth: 280, alignment: .leading)
-            Text("公式重建为 KaTeX · 图版保留原文页码")
+            Text("Formulas rebuilt with KaTeX · Figures keep their original page numbers")
                 .font(.caption)
                 .foregroundStyle(Ink.muted)
-            Button("取消") {
+            Button("Cancel") {
                 task?.cancel()
                 generating = false
                 job.phase = .idle
@@ -379,22 +379,22 @@ struct AIReaderView: View {
             Image(systemName: "exclamationmark.triangle")
                 .font(.system(size: 26, weight: .light))
                 .foregroundStyle(Ink.amber)
-            Text("重排失败")
+            Text("Reflow failed")
                 .font(Serif.font(17, weight: .semibold))
                 .foregroundStyle(Ink.ink)
-            Text(job.error ?? "未知错误")
+            Text(job.error ?? String(localized: "Unknown error"))
                 .font(.subheadline)
                 .foregroundStyle(Ink.muted)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 340)
             HStack(spacing: 10) {
-                Button("重试") { startGeneration() }
+                Button("Retry") { startGeneration() }
                     .appProminentAction()
                 if AIService.currentToken == nil {
-                    Button("去设置 API Key") { showModelSettings = true }
+                    Button("Set up API key") { showModelSettings = true }
                         .buttonStyle(CyanButtonStyle())
                 }
-                Button("返回", action: closeReader)
+                Button("Back", action: closeReader)
                     .buttonStyle(QuietButtonStyle())
             }
         }
@@ -406,7 +406,7 @@ struct AIReaderView: View {
         guard let bodyHTML else { return }
         let html = ReaderContent.exportHTML(doc: doc, body: bodyHTML, prefs: prefs)
         let name = (doc?.title ?? "paper").replacingOccurrences(of: "[/\\\\:*?\"<>|]", with: "_", options: .regularExpression)
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent(name + "-AI重排.html")
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(name + String(localized: "-AI-reflow.html"))
         try? html.write(to: url, atomically: true, encoding: .utf8)
         shareURL = url
     }
@@ -414,13 +414,14 @@ struct AIReaderView: View {
 
 enum ReaderShellBridge {
     static func shell(doc: Doc?, body: String,
-                      kicker: String = "AI REFLOW · 重排阅读版", showAbstract: Bool = true) -> String {
+                      kicker: String = String(localized: "AI REFLOW · READING VERSION"), showAbstract: Bool = true) -> String {
         ReaderContent.shell(doc: doc, body: body, kicker: kicker, showAbstract: showAbstract)
     }
+    @MainActor
     static func placeholder(doc: Doc?, paper: ReaderPaper, colorScheme: ColorScheme) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                Text("AI REFLOW · 重排阅读版")
+                Text("AI REFLOW · READING VERSION")
                     .font(.caption.weight(.semibold).monospaced())
                     .tracking(1.5)
                     .foregroundStyle(Ink.cyan)

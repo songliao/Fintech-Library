@@ -9,6 +9,8 @@ struct ReaderActions {
     let store: LibraryStore
     let state: ReaderDocState
     let topicId: String?
+    /// iPhone 轻点容易误触，提示条带「撤销」（G-13）；iPad 用拖放，与原型一致不带
+    var undoable = false
 
     /// 收进知识卡：Toast「已生成知识卡（原句 + AI 解读 + 页码）」+ 撤销
     @discardableResult
@@ -17,9 +19,9 @@ struct ReaderActions {
         let p = page ?? seg.flatMap { state.page(ofSegment: $0) } ?? state.page
         let card = store.captureExcerpt(docId: state.docId, segment: seg, text: text, page: p, topicId: topicId,
                                         section: seg.flatMap { state.section(before: $0) })
-        store.toast(String(localized: "已生成知识卡（原句 + AI 解读 + 页码）"), kind: .success, undo: { [store] in
+        store.toast(String(localized: "Card created (quote + AI note + page)"), kind: .success, icon: "note.text", undo: undoable ? { [store] in
             store.knowledge.deleteCard(card.id)
-        })
+        } : nil)
         return card
     }
 }
@@ -56,13 +58,15 @@ struct SplitReaderView: View {
             let portrait = geo.size.height > geo.size.width
             let notesWidth: CGFloat = portrait ? 400 : 470
             HStack(spacing: 0) {
-                left
+                left(portrait: portrait)
                     .frame(width: geo.size.width - notesWidth - 0.5)
                 Rectangle().fill(V3.separator).frame(width: 0.5)
                 NotesColumn(docId: docId, topicId: $noteTopic, justCaptured: justCaptured) { dropped in
                     // 长按不动也会让 WebKit 起拖动，所以菜单在真正放下时才收起
                     menu = nil
                     let parsed = ReaderCaptureBridge.parseDrag(dropped)
+                    // 其他 App 拖进来的文字没有原文页码，不能当摘录
+                    guard parsed.seg != nil || state.mode == .orig else { return }
                     capture(seg: parsed.seg, text: parsed.text)
                 }
                 .frame(width: notesWidth)
@@ -81,16 +85,17 @@ struct SplitReaderView: View {
 
     private var actions: ReaderActions { ReaderActions(store: store, state: state, topicId: noteTopic) }
 
-    private var left: some View {
+    private func left(portrait: Bool) -> some View {
         let doc = store.data.docs[docId]
         return ZStack(alignment: .topLeading) {
             V3.bg
             VStack(alignment: .leading, spacing: 0) {
                 Label {
-                    Text("\(doc?.short ?? "") · \(modeName) · 第 \(state.page) 页")
+                    Text("\(doc?.short ?? "") · \(modeName) · Page \(state.page)")
                 } icon: { Image(systemName: "book") }
                     .font(.caption).tracking(0.6).foregroundStyle(V3.label2)
-                    .padding(.horizontal, 60).padding(.top, 66).padding(.bottom, 8)
+                    .padding(.leading, portrait ? 44 : 60).padding(.trailing, portrait ? 36 : 60)
+                    .padding(.top, 102).padding(.bottom, 7)
                 ReaderLeftContent(state: state, bridge: bridge) { action, text, page in
                     pdfAction(action, text: text, page: page)
                 }
@@ -102,9 +107,9 @@ struct SplitReaderView: View {
 
     private var modeName: String {
         switch state.mode {
-        case .orig: return String(localized: "原文")
-        case .reflow: return String(localized: "AI 重排")
-        case .dual: return String(localized: "对照")
+        case .orig: return String(localized: "Original")
+        case .reflow: return String(localized: "AI Reflow")
+        case .dual: return String(localized: "Side by side")
         }
     }
 
@@ -112,7 +117,7 @@ struct SplitReaderView: View {
         HStack(spacing: 6) {
             Button { router.go(.atlas) } label: { Image(systemName: "chevron.backward") }
                 .buttonStyle(V3IconButtonStyle(size: 36))
-                .accessibilityLabel("返回")
+                .accessibilityLabel("Back")
             HStack(spacing: 0) {
                 ForEach(ReadMode.allCases) { m in
                     let on = state.mode == m
@@ -121,25 +126,26 @@ struct SplitReaderView: View {
                             .padding(.horizontal, 16).frame(maxHeight: .infinity)
                             .background {
                                 if on {
-                                    RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color(uiColor: .tertiarySystemBackground))
+                                    RoundedRectangle(cornerRadius: 18, style: .continuous).fill(V3.segmentOn)
                                         .shadow(color: .black.opacity(0.12), radius: 3, y: 2)
                                 }
                             }
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .v3LargeContent(m.title, icon: "doc.text")
                     .accessibilityAddTraits(on ? .isSelected : [])
                 }
             }
             .padding(2).frame(height: 40)
             .background(Color(red: 120 / 255, green: 120 / 255, blue: 128 / 255).opacity(0.14),
                         in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-            Button { showSettings = true } label: { Image(systemName: "textformat.size") }
+            Button { showSettings = true } label: { Image(systemName: "textformat.size").environment(\.locale, Locale(identifier: "en")) }
                 .buttonStyle(V3IconButtonStyle(size: 36))
-                .accessibilityLabel("阅读设置")
+                .accessibilityLabel("Reading settings")
             Button { router.ask(about: docId) } label: { Image(systemName: "sparkles").foregroundStyle(V3.tint) }
                 .buttonStyle(V3IconButtonStyle(size: 36))
-                .accessibilityLabel("问书库")
+                .accessibilityLabel("Ask library")
         }
         .padding(.horizontal, 8)
         .frame(height: V3.Pad.dockHeight)
@@ -151,21 +157,21 @@ struct SplitReaderView: View {
         ZStack(alignment: .topLeading) {
             Color.black.opacity(0.001).onTapGesture { menu = nil }
             VStack(alignment: .leading, spacing: 0) {
-                menuRow("note.text", "收进知识卡") { capture(seg: m.seg, text: m.text) }
-                menuRow("highlighter", "高亮") {
+                menuRow("note.text", "Save to cards") { capture(seg: m.seg, text: m.text) }
+                menuRow("highlighter", "Highlight") {
                     state.toggleHighlight(m.seg)
                     syncMarks()
-                    store.toast(String(localized: "已高亮"))
+                    store.toast(String(localized: "Highlighted"))
                 }
-                menuRow("doc.on.doc", "拷贝") {
+                menuRow("doc.on.doc", "Copy") {
                     UIPasteboard.general.string = m.text
-                    store.toast(String(localized: "已拷贝"))
+                    store.toast(String(localized: "Copied"))
                 }
             }
             .padding(.vertical, 6)
             .frame(width: 240)
             .v3Glass(in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .offset(x: max(16, m.rect.minX + 40), y: max(90, m.rect.minY + 90 + 8 + min(m.rect.height, 60)))
+            .offset(x: max(16, m.rect.minX + 40), y: max(120, m.rect.minY + 118 + 8 + min(m.rect.height, 60)))
         }
     }
 
@@ -175,11 +181,11 @@ struct SplitReaderView: View {
             action()
         } label: {
             HStack(spacing: 12) {
-                Image(systemName: icon).font(.system(size: 18)).foregroundStyle(V3.label2).frame(width: 22)
+                Image(systemName: icon).font(.v3(18, upTo: .xxLarge)).foregroundStyle(V3.label2).frame(width: 22)
                 Text(title).foregroundStyle(V3.label)
                 Spacer()
             }
-            .font(.system(size: 15))
+            .font(.v3(15))
             .padding(.horizontal, 16).frame(minHeight: 44)
             .contentShape(Rectangle())
         }
@@ -229,7 +235,7 @@ struct SplitReaderView: View {
         justCaptured = card.id
         syncMarks()
         Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            try? await Task.sleep(nanoseconds: 2_200_000_000)
             if justCaptured == card.id { justCaptured = nil }
         }
     }
@@ -237,7 +243,7 @@ struct SplitReaderView: View {
     private func pdfAction(_ a: CapturePDFView.Action, text: String, page: Int) {
         switch a {
         case .capture: capture(seg: nil, text: text, page: page)
-        case .highlight: store.toast(String(localized: "已高亮"))
+        case .highlight: store.toast(String(localized: "Highlighted"))
         case .translate: translateText = text
         case .ask: router.ask(about: docId)
         }
@@ -257,7 +263,7 @@ struct SelectionTranslation: ViewModifier {
             content.onChange(of: text) { _, t in
                 guard t != nil else { return }
                 text = nil
-                store.toast(String(localized: "需要 iOS 17.4 或以上才能翻译选中文字"))
+                store.toast(String(localized: "Translating selected text requires iOS 17.4 or later"))
             }
         }
     }
@@ -286,37 +292,39 @@ struct PhoneReaderView: View {
             ZStack(alignment: .top) {
                 V3.bg.ignoresSafeArea()
                 ReaderLeftContent(state: state, bridge: bridge) { _, _, _ in }
-                    .padding(.top, geo.safeAreaInsets.top + 60)
-                    .ignoresSafeArea(edges: .top)
+                    // 重排 / 对照：正文从玻璃按钮下方滚过（网页自带 110 顶边距）；PDF 原文让出顶栏
+                    .padding(.top, state.mode == .orig || state.bodyHTML == nil ? geo.safeAreaInsets.top + 60 : 0)
+                    .ignoresSafeArea()
                 HStack {
                     Button { router.phoneReader = false } label: { Image(systemName: "chevron.backward") }
                         .buttonStyle(V3IconButtonStyle(glass: true))
-                        .accessibilityLabel("返回")
+                        .accessibilityLabel("Back")
                     Spacer()
                     Text("\(doc?.short ?? "") · p.\(state.page)")
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.v3(14, weight: .semibold, upTo: .xxxLarge)).lineLimit(1)
                         .padding(.horizontal, 14).frame(height: 44)
                         .v3Glass(in: Capsule())
                     Spacer()
-                    Button { showSettings = true } label: { Image(systemName: "textformat.size") }
+                    Button { showSettings = true } label: { Image(systemName: "textformat.size").environment(\.locale, Locale(identifier: "en")) }
                         .buttonStyle(V3IconButtonStyle(glass: true))
-                        .accessibilityLabel("阅读设置")
+                        .accessibilityLabel("Reading settings")
                 }
-                .padding(.horizontal, 12)
+                .padding(.horizontal, 12).padding(.top, PhoneChrome.top(safe: geo.safeAreaInsets.top))
             }
             .overlay(alignment: .bottom) {
                 VStack(spacing: 12) {
                     ToastStack(toasts: store.toasts).padding(.bottom, -12)
+                    OfflineBanner(phone: true).padding(.horizontal, -12)
                     if highlightMode {
-                        Label("高亮模式：轻点段落标黄，不生成知识卡", systemImage: "highlighter")
-                            .font(.system(size: 12.5, weight: .medium))
-                            .padding(.horizontal, 12).frame(height: 40)
+                        Label("Highlight mode: tap a paragraph to highlight it without creating a card", systemImage: "highlighter")
+                            .font(.v3(12.5, weight: .medium))
+                            .padding(.horizontal, 12).padding(.vertical, 6).frame(minHeight: 40)
                             .v3Glass(in: Capsule())
                     }
                     bottomBar(count: count)
                 }
                 .padding(.horizontal, 12)
-                .padding(.bottom, 26 - geo.safeAreaInsets.bottom > 0 ? 26 - geo.safeAreaInsets.bottom : 0)
+                .padding(.bottom, PhoneChrome.bottom(safe: geo.safeAreaInsets.bottom))
             }
         }
         .onAppear(perform: open)
@@ -340,18 +348,19 @@ struct PhoneReaderView: View {
                 Image(systemName: "character.book.closed").foregroundStyle(state.mode == .dual ? V3.tint : V3.label)
             }
             .buttonStyle(V3IconButtonStyle())
-            .accessibilityLabel("翻译")
+            .accessibilityLabel("Translation")
             Button { highlightMode.toggle() } label: {
                 Image(systemName: "highlighter").foregroundStyle(highlightMode ? V3.tint : V3.label)
             }
             .buttonStyle(V3IconButtonStyle())
-            .accessibilityLabel("高亮")
+            .accessibilityLabel("Highlight")
             Spacer(minLength: 4)
-            Button { store.toast(String(localized: "轻点段落即可收进知识卡")) } label: {
-                Label("收进知识卡 · \(count)", systemImage: "note.text")
-                    .font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
+            Button { store.toast(String(localized: "Tap a paragraph to save it as a card")) } label: {
+                Label("Save to cards · \(count)", systemImage: "note.text")
+                    .font(.v3(15, weight: .semibold, upTo: .xxxLarge)).lineLimit(1).foregroundStyle(.white)
                     .padding(.horizontal, 16).frame(height: 40)
                     .background(V3.tint, in: Capsule())
+                    .v3TapArea(vertical: 2)
             }
             .buttonStyle(.plain)
             Spacer(minLength: 4)
@@ -364,7 +373,7 @@ struct PhoneReaderView: View {
                 }
             } label: { Image(systemName: "sparkles").foregroundStyle(V3.tint) }
                 .buttonStyle(V3IconButtonStyle())
-                .accessibilityLabel("问书库")
+                .accessibilityLabel("Ask library")
         }
         .padding(.horizontal, 8)
         .frame(height: 54)
@@ -384,7 +393,7 @@ struct PhoneReaderView: View {
                     syncMarks()
                 } else {
                     let topic = store.data.docs[docId]?.topicIds?.first
-                    ReaderActions(store: store, state: state, topicId: topic).capture(seg: seg, text: text)
+                    ReaderActions(store: store, state: state, topicId: topic, undoable: true).capture(seg: seg, text: text)
                     syncMarks()
                 }
             case .visible(let seg): if let p = state.page(ofSegment: seg) { state.page = p }

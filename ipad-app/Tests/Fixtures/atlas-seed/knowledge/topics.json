@@ -1,0 +1,46 @@
+{
+ "schemaVersion": 1,
+ "items": [
+  {
+   "id": "t-f71b4dfbfa",
+   "name": "因子定价理论",
+   "colorIndex": 0,
+   "order": 0,
+   "createdAt": 1765500000.0,
+   "updatedAt": 1765500000.0
+  },
+  {
+   "id": "t-d0dda9890f",
+   "name": "因子模拟组合",
+   "colorIndex": 1,
+   "order": 1,
+   "createdAt": 1765500000.0,
+   "updatedAt": 1765500000.0
+  },
+  {
+   "id": "t-ea77223346",
+   "name": "随机矩阵与协方差清洗",
+   "colorIndex": 2,
+   "order": 2,
+   "createdAt": 1765500000.0,
+   "updatedAt": 1765500000.0
+  },
+  {
+   "id": "t-3ea3a84226",
+   "name": "风险平价与分散化",
+   "colorIndex": 3,
+   "order": 3,
+   "createdAt": 1765500000.0,
+   "updatedAt": 1765500000.0
+  },
+  {
+   "id": "t-413708f5b2",
+   "name": "机器学习资产定价",
+   "colorIndex": 4,
+   "order": 4,
+   "createdAt": 1765500000.0,
+   "updatedAt": 1765500000.0
+  }
+ ],
+ "deleted": {}
+}

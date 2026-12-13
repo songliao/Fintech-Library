@@ -33,20 +33,20 @@ private enum ModelCatalogError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .missingToken(let provider):
-            return "\(provider.displayName) 模型目录获取失败：API Key 不能为空（HTTP 请求未发送）。"
+            return String(localized: "Couldn't fetch \(provider.displayName) models: the API key is empty (no request was sent).")
         case .invalidEndpoint(let provider):
-            return "\(provider.displayName) 模型目录获取失败：接口地址无效（HTTP 请求未发送）。"
+            return String(localized: "Couldn't fetch \(provider.displayName) models: the API address is invalid (no request was sent).")
         case .http(let provider, let statusCode):
-            return "\(provider.displayName) 模型目录获取失败：HTTP 状态码 \(statusCode)。请检查 API Key 和接口权限后重试。"
+            return String(localized: "Couldn't fetch \(provider.displayName) models: HTTP \(statusCode). Check the API key and its permissions, then try again.")
         case .unsupported(let provider, let statusCode):
-            return "\(provider.displayName) 不支持模型目录接口（HTTP 状态码 \(statusCode)），无法获取最新模型。"
+            return String(localized: "\(provider.displayName) has no model list API (HTTP \(statusCode)), so the latest models can't be fetched.")
         case .network(let provider):
-            return "\(provider.displayName) 模型目录获取失败：网络连接异常（HTTP 状态不可用）。请检查网络后重试。"
+            return String(localized: "Couldn't fetch \(provider.displayName) models: network error (no HTTP status). Check your connection and try again.")
         case .invalidResponse(let provider, let statusCode):
-            let status = statusCode.map { "HTTP 状态码 \($0)" } ?? "HTTP 状态未知"
-            return "\(provider.displayName) 模型目录响应无效（\(status)）：无法解析 data 模型数组。"
+            let status = statusCode.map { String(localized: "HTTP status \($0)") } ?? String(localized: "unknown HTTP status")
+            return String(localized: "\(provider.displayName) returned an invalid model list (\(status)): the data array could not be parsed.")
         case .emptyCatalog(let provider):
-            return "\(provider.displayName) 模型目录为空（HTTP 请求成功），未找到可用模型。"
+            return String(localized: "\(provider.displayName) returned an empty model list (the request succeeded). No models available.")
         }
     }
 }

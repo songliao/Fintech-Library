@@ -101,7 +101,7 @@ final class V3TriageUITests: XCTestCase {
 
         // 接受 → Toast，数量减一
         button("接受").tap()
-        XCTAssertTrue(app.staticTexts["✓ 已归入「Physics」，地图已更新"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["已归入「Physics」，地图已更新"].waitForExistence(timeout: 3))
         XCTAssertTrue(app.staticTexts["待整理 · 1"].waitForExistence(timeout: 3))
 
         // 稍后 → 稍后再看分组 → 移回
@@ -150,7 +150,7 @@ final class V3TriageUITests: XCTestCase {
         let card = app.staticTexts["右滑接受 · 左滑稍后 · 上滑立即阅读"].firstMatch
         let start = card.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 260, dy: 0)))
-        XCTAssertTrue(app.staticTexts["✓ 已归入「Physics」，地图已更新"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["已归入「Physics」，地图已更新"].waitForExistence(timeout: 3))
 
         // 点 🕒 稍后
         sleep(1)

@@ -50,8 +50,14 @@ extension LibraryStore {
         }
         guard let topic else { return nil }
         fileDoc(id, topicId: topic.id)
-        toast(String(localized: "✓ 已归入「\(topic.name)」，地图已更新"), kind: .success)
+        toast(String(localized: "Filed into “\(topic.name)”. Map updated."), kind: .success, icon: "checkmark.circle.fill")
         return topic.name
+    }
+
+    /// 「稍后」：移出待整理队列（G-09）
+    func deferTriage(_ id: String) {
+        setTriage(id, .later)
+        toast(String(localized: "Moved to “Later”"), icon: "clock")
     }
 
     /// 待整理里还没编目过的文献：有 Key 时自动补跑一次 AI 编目
@@ -79,14 +85,15 @@ struct Shimmer: View {
                         .frame(width: geo.size.width * [0.92, 0.78, 0.60, 0.85][i % 4])
                 }
                 .frame(height: 12)
-                .padding(.vertical, 7)
+                .padding(.vertical, 3.5)
             }
         }
+        .padding(.vertical, 3.5)
         .onAppear {
             guard !reduceMotion else { return }
             withAnimation(.linear(duration: 1.4).repeatForever(autoreverses: false)) { phase = 1 }
         }
-        .accessibilityLabel("正在生成")
+        .accessibilityLabel("Generating")
     }
 }
 
@@ -98,8 +105,8 @@ struct AIFailLine: View {
     var body: some View {
         HStack(spacing: 6) {
             Image(systemName: "xmark")
-            Text("\(action)失败：\(message)").fixedSize(horizontal: false, vertical: true)
-            Button("重试", action: retry).fontWeight(.semibold).foregroundStyle(V3.tint).padding(.leading, 6)
+            Text("\(action) failed: \(message)").fixedSize(horizontal: false, vertical: true)
+            Button(action: retry) { Text("Retry").v3TapArea(vertical: 14, horizontal: 8) }.fontWeight(.semibold).foregroundStyle(V3.tint).padding(.leading, 6)
         }
         .font(.footnote)
         .foregroundStyle(V3.red)
@@ -113,8 +120,8 @@ struct AIKeyLine: View {
     var body: some View {
         HStack(spacing: 6) {
             Image(systemName: "sparkles")
-            Text("需要先设置 API Key 才能\(action)").fixedSize(horizontal: false, vertical: true)
-            Button("去设置") { router.showSettings = true }.fontWeight(.semibold).foregroundStyle(V3.tint).padding(.leading, 6)
+            Text("Set an API key to use this: \(action)").fixedSize(horizontal: false, vertical: true)
+            Button { router.showSettings = true } label: { Text("Open Settings").v3TapArea(vertical: 14, horizontal: 8) }.fontWeight(.semibold).foregroundStyle(V3.tint).padding(.leading, 6)
         }
         .font(.footnote)
         .foregroundStyle(V3.label2)
@@ -125,7 +132,7 @@ struct AIKeyLine: View {
 struct TopicPickerContent: View {
     @Environment(LibraryStore.self) private var store
     @Environment(\.dismiss) private var dismiss
-    var title: LocalizedStringKey = "归入研究主题"
+    var title: LocalizedStringKey = "File into topic"
     var current: String?
     var allowNew = true
     var onPick: (String) -> Void
@@ -146,9 +153,9 @@ struct TopicPickerContent: View {
                             TopicDot(color: t.color)
                             Text(t.name).foregroundStyle(V3.label)
                             Spacer()
-                            if t.id == current { Image(systemName: "checkmark").foregroundStyle(V3.tint) }
+                            if t.id == current { Image(systemName: "checkmark.circle").foregroundStyle(V3.label2) }
                         }
-                        .font(.system(size: 15))
+                        .font(.v3(15))
                         .padding(.horizontal, 16).frame(minHeight: 44)
                         .contentShape(Rectangle())
                     }
@@ -158,11 +165,11 @@ struct TopicPickerContent: View {
                     Divider().padding(.vertical, 4)
                     Button { askingName = true } label: {
                         HStack(spacing: 12) {
-                            Image(systemName: "plus").font(.system(size: 18)).foregroundStyle(V3.label2)
-                            Text("新建主题…").foregroundStyle(V3.label)
+                            Image(systemName: "plus").font(.v3(18, upTo: .xxLarge)).foregroundStyle(V3.label2)
+                            Text("New topic…").foregroundStyle(V3.label)
                             Spacer()
                         }
-                        .font(.system(size: 15))
+                        .font(.v3(15))
                         .padding(.horizontal, 16).frame(minHeight: 44)
                         .contentShape(Rectangle())
                     }
@@ -175,10 +182,10 @@ struct TopicPickerContent: View {
         .frame(maxHeight: 420)
         .fixedSize(horizontal: false, vertical: true)
         .presentationCompactAdaptation(.popover)
-        .alert("新建主题…", isPresented: $askingName) {
-            TextField("输入新主题名称后创建", text: $newName)
-            Button("取消", role: .cancel) { newName = "" }
-            Button("创建") {
+        .alert("New topic…", isPresented: $askingName) {
+            TextField("Name the new topic, then create it", text: $newName)
+            Button("Cancel", role: .cancel) { newName = "" }
+            Button("Create") {
                 let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
                 newName = ""
                 guard !name.isEmpty else { return }

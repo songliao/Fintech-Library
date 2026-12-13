@@ -9,6 +9,9 @@ struct PhoneTriageView: View {
     @State private var drag: CGSize = .zero
     @State private var fly: Fly?
     @State private var pickingFor: String?
+    @Environment(\.dynamicTypeSize) private var typeSize
+    /// 辅助功能大字号：放开行数限制，卡片上半部分可滚动
+    private var large: Bool { typeSize.isAccessibilitySize }
 
     enum Fly { case right, left }
 
@@ -37,9 +40,9 @@ struct PhoneTriageView: View {
 
                 if !empty, let top = queue.first {
                     HStack(spacing: 22) {
-                        roundButton("clock", color: V3.orange, label: "稍后") { later(top) }
-                        roundButton("book", color: V3.tint, label: "阅读") { router.read(top.id) }
-                        roundButton("checkmark", color: V3.green, label: "接受") { accept(top) }
+                        roundButton("clock", color: V3.orange, label: "Later") { later(top) }
+                        roundButton("book", color: V3.tint, label: "Read") { router.read(top.id) }
+                        roundButton("checkmark.circle", color: V3.green, label: "Accept") { accept(top) }
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.top, 22)
@@ -56,17 +59,18 @@ struct PhoneTriageView: View {
     private func header(empty: Bool, count: Int) -> some View {
         HStack(alignment: .bottom) {
             VStack(alignment: .leading, spacing: 0) {
-                Text("AI 已编目 · 待你确认").font(.footnote).foregroundStyle(V3.label2)
+                Text("Cataloged by AI · Waiting for you").font(.footnote).foregroundStyle(V3.label2)
                 HStack(spacing: 8) {
-                    Text("待整理")
+                    Text("Inbox")
                     if !empty { Text("\(count)").foregroundStyle(V3.tint) }
                 }
-                .font(.system(size: 34, weight: .bold))
+                .font(.v3(34, weight: .bold))
             }
+            .padding(.vertical, 2)
             Spacer()
             Button { router.phoneMap = true } label: { Image(systemName: "point.3.connected.trianglepath.dotted") }
                 .buttonStyle(V3IconButtonStyle(glass: true))
-                .accessibilityLabel("知识地图")
+                .accessibilityLabel("Knowledge map")
         }
         .padding(.horizontal, 20)
     }
@@ -89,9 +93,9 @@ struct PhoneTriageView: View {
             .allowsHitTesting(isTop)
             .simultaneousGesture(swipe(doc), including: isTop ? .all : .subviews)
             .accessibilityElement(children: .contain)
-            .accessibilityAction(named: Text("接受")) { accept(doc) }
-            .accessibilityAction(named: Text("稍后")) { later(doc) }
-            .accessibilityAction(named: Text("阅读")) { router.read(doc.id) }
+            .accessibilityAction(named: Text("Accept")) { accept(doc) }
+            .accessibilityAction(named: Text("Later")) { later(doc) }
+            .accessibilityAction(named: Text("Read")) { router.read(doc.id) }
             .zIndex(Double(3 - depth))
     }
 
@@ -115,41 +119,43 @@ struct PhoneTriageView: View {
         let state = store.aiState(doc)
         let chosen = router.chosenTopic[doc.id]
         return VStack(alignment: .leading, spacing: 0) {
+            ScrollableWhenLarge(on: large) {
             HStack(alignment: .top, spacing: 14) {
                 DocThumb(doc: doc, width: 84, colorBand: true)
                 VStack(alignment: .leading, spacing: 4) {
                     Text([DocType(rawValue: doc.type)?.label ?? doc.type, doc.venue].filter { !$0.isEmpty }.joined(separator: " · "))
                         .font(.caption).foregroundStyle(V3.label2)
-                    Text(doc.title).font(.system(size: 19, weight: .semibold, design: .serif)).lineSpacing(1).lineLimit(4)
-                    Text([doc.authors.joined(separator: "，"), doc.year.map(String.init) ?? ""].filter { !$0.isEmpty }.joined(separator: " · "))
-                        .font(.footnote).foregroundStyle(V3.label2).lineLimit(2)
+                    Text(doc.title).font(.v3(19, weight: .semibold, design: .serif)).lineSpacing(1).lineLimit(large ? nil : 4)
+                    Text([doc.authors.joined(separator: String(localized: "author.separator", defaultValue: ", ")), doc.year.map(String.init) ?? ""].filter { !$0.isEmpty }.joined(separator: " · "))
+                        .font(.footnote).foregroundStyle(V3.label2).lineLimit(large ? nil : 2)
                 }
             }
             VStack(alignment: .leading, spacing: 6) {
-                AIBadge(text: "AI 速览")
+                AIBadge(text: "AI summary")
                 switch state {
                 case .loading:
                     Shimmer(lines: 3)
                 case .error(let msg):
-                    AIFailLine(action: String(localized: "编目"), message: msg) {
+                    AIFailLine(action: String(localized: "Cataloging"), message: msg) {
                         Task { await AIService.analyzeBatch(ids: [doc.id], store: store) }
                     }
                     .padding(.top, 2)
                 case .nokey:
-                    AIKeyLine(action: String(localized: "生成速览")).padding(.top, 2)
+                    AIKeyLine(action: String(localized: "Paper summary")).padding(.top, 2)
                 case .ready, .none:
-                    Text(doc.tldr ?? doc.abstractZh ?? "").font(.subheadline).lineSpacing(3).lineLimit(6)
+                    Text(doc.tldr ?? doc.abstractZh ?? "").font(.subheadline).lineSpacing(3).lineLimit(large ? nil : 6)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(14)
             .background(V3.fill4, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             .padding(.top, 16)
+            }
             Spacer(minLength: 12)
             Button { pickingFor = doc.id } label: {
                 VStack(alignment: .leading, spacing: 3) {
                     suggestionLine(doc, state: state, chosen: chosen)
-                    Text("右滑接受 · 左滑稍后 · 上滑立即阅读").font(.caption).foregroundStyle(V3.label2)
+                    Text("Swipe right to accept · left for later · up to read now").font(.caption).foregroundStyle(V3.label2)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 14).padding(.vertical, 12)
@@ -157,7 +163,7 @@ struct PhoneTriageView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .popover(isPresented: Binding(get: { pickingFor == doc.id && isTop }, set: { if !$0 { pickingFor = nil } })) {
+            .v3Popover(isPresented: Binding(get: { pickingFor == doc.id && isTop }, set: { if !$0 { pickingFor = nil } }), edge: .bottom) {
                 TopicPickerContent(current: chosen ?? doc.triage?.suggestedTopicId) { tid in
                     router.chosenTopic[doc.id] = tid
                 }
@@ -174,18 +180,20 @@ struct PhoneTriageView: View {
     private func suggestionLine(_ doc: Doc, state: DocAIState, chosen: String?) -> some View {
         let s = store.suggestion(for: doc, chosen: chosen)
         if let s, chosen != nil || { if case .ready = state { return true } else { return false } }() {
-            (Text(Image(systemName: "folder")) + Text(" 建议归入 ") + Text(s.name).bold().foregroundColor(s.color)
-             + Text(s.manual ? " · 手动选择 " : " · \(doc.triage?.confidence ?? 0)% ") + Text("›").foregroundColor(V3.label2))
+            let name = Text(s.name).bold().foregroundColor(s.color)
+            (Text(Image(systemName: "folder")) + Text(verbatim: " ")
+             + (s.manual ? Text("Suggested topic: \(name) · Chosen by you") : Text("Suggested topic: \(name) · \(doc.triage?.confidence ?? 0)%"))
+             + Text(verbatim: " ›").foregroundColor(V3.label2))
                 .font(.footnote).foregroundStyle(V3.label)
         } else {
-            (Text(Image(systemName: "folder")) + Text(" 选择主题 ") + Text("›").foregroundColor(V3.label2))
+            (Text(Image(systemName: "folder")) + Text(verbatim: " ") + Text("Choose a topic") + Text(verbatim: " ›").foregroundColor(V3.label2))
                 .font(.footnote).foregroundStyle(V3.label)
         }
     }
 
     private func stamp(_ f: Fly) -> some View {
-        Text(f == .right ? "已归档" : "稍后")
-            .font(.system(size: 18, weight: .heavy))
+        Text(f == .right ? "Filed" : "Later")
+            .font(.v3(18, weight: .heavy))
             .foregroundStyle(f == .right ? V3.green : V3.orange)
             .padding(.horizontal, 10).padding(.vertical, 4)
             .overlay(RoundedRectangle(cornerRadius: 10).stroke(f == .right ? V3.green : V3.orange, lineWidth: 3))
@@ -271,13 +279,13 @@ struct PhoneTriageView: View {
 
     private var emptyCard: some View {
         VStack(spacing: 0) {
-            Image(systemName: "tray").font(.system(size: 54)).foregroundStyle(V3.tint)
-            Text("还没有文献").font(.title3.weight(.semibold)).padding(.top, 10)
-            Text("导入 PDF 或粘贴链接，AI 会自动编目并建议主题。").font(.subheadline).foregroundStyle(V3.label2)
+            Image(systemName: "tray").font(.v3(54)).foregroundStyle(V3.tint)
+            Text("No papers yet").font(.title3.weight(.semibold)).padding(.top, 10)
+            Text("Import a PDF or paste a link. AI catalogs it and suggests a topic.").font(.subheadline).foregroundStyle(V3.label2)
                 .multilineTextAlignment(.center).padding(.top, 6).padding(.bottom, 16)
-            Button { showMenu = true } label: { Label("导入文献", systemImage: "plus") }
+            Button { showMenu = true } label: { Label("Import papers", systemImage: "plus") }
                 .buttonStyle(V3ButtonStyle(filled: true))
-                .popover(isPresented: $showMenu) { ImportMenuContent().environment(router) }
+                .v3Popover(isPresented: $showMenu) { ImportMenuContent().environment(router) }
         }
         .padding(20)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -288,14 +296,14 @@ struct PhoneTriageView: View {
     private var doneCard: some View {
         let laterCount = store.laterDocs.count
         return VStack(spacing: 0) {
-            Image(systemName: "checkmark.circle.fill").font(.system(size: 54)).foregroundStyle(V3.green)
-            Text("收件箱清空").font(.title3.weight(.semibold)).padding(.top, 10)
-            Text("\(router.filedThisSession) 篇文献已归入主题，知识地图已更新").font(.subheadline).foregroundStyle(V3.label2)
+            Image(systemName: "checkmark.circle.fill").font(.v3(54)).foregroundStyle(V3.green)
+            Text("Inbox cleared").font(.title3.weight(.semibold)).padding(.top, 10)
+            Text("\(router.filedThisSession) papers filed into topics. Your knowledge map is up to date.").font(.subheadline).foregroundStyle(V3.label2)
                 .multilineTextAlignment(.center).padding(.top, 6)
             if laterCount > 0 {
                 HStack(spacing: 0) {
-                    Text("稍后再看 \(laterCount) 篇 · ")
-                    Button("全部移回") {
+                    Text("\(laterCount) set aside for later · ")
+                    Button("Move all back") {
                         for d in store.laterDocs { store.setTriage(d.id, .pending) }
                     }
                     .fontWeight(.semibold).foregroundStyle(V3.tint)
@@ -310,8 +318,23 @@ struct PhoneTriageView: View {
     }
 }
 
+/// 大字号时内容放进滚动视图，其余情况布局不变
+struct ScrollableWhenLarge<Content: View>: View {
+    var on: Bool
+    @ViewBuilder var content: Content
+    var body: some View {
+        if on {
+            ScrollView { VStack(alignment: .leading, spacing: 0) { content } }
+                .scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize)
+        } else {
+            VStack(alignment: .leading, spacing: 0) { content }
+        }
+    }
+}
+
 /// G-04 iPhone 简化知识地图：同一张图按屏宽缩放，点节点在底部 300pt 玻璃表单里显示文献
 struct PhoneMapShell: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(LibraryStore.self) private var store
     @Environment(ShellRouter.self) private var router
 
@@ -326,25 +349,29 @@ struct PhoneMapShell: View {
                 HStack {
                     Button { router.phoneMap = false } label: { Image(systemName: "chevron.backward") }
                         .buttonStyle(V3IconButtonStyle(glass: true))
-                        .accessibilityLabel("返回")
+                        .accessibilityLabel("Back")
                     Spacer()
-                    Text("知识地图").font(.system(size: 15, weight: .semibold))
+                    Text("Knowledge map").font(.v3(15, weight: .semibold, upTo: .xxxLarge))
                         .padding(.horizontal, 16).frame(height: 40)
                         .v3Glass(in: Capsule())
                     Spacer()
-                    Button { store.toast(String(localized: "双指捏合缩放，拖动平移")) } label: { Image(systemName: "plus") }
+                    Button { store.toast(String(localized: "Pinch to zoom, drag to pan")) } label: { Image(systemName: "plus") }
                         .buttonStyle(V3IconButtonStyle(glass: true))
-                        .accessibilityLabel("缩放")
+                        .accessibilityLabel("Zoom")
                 }
                 .padding(.horizontal, 12)
-                .padding(.top, topInset + 8)
+                .padding(.top, topInset + PhoneChrome.top(safe: topInset))
                 if let id = router.selectedDoc, let doc = store.data.docs[id] {
                     sheet(doc)
                         .frame(maxHeight: .infinity, alignment: .bottom)
                 }
             }
             .overlay(alignment: .bottom) {
-                ToastStack(toasts: store.toasts).padding(.bottom, 300)
+                VStack(spacing: 8) {
+                    ToastStack(toasts: store.toasts).padding(.bottom, -24)
+                    OfflineBanner(phone: true)
+                }
+                .padding(.bottom, 324)
             }
             }
             .ignoresSafeArea()
@@ -364,22 +391,22 @@ struct PhoneMapShell: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text([doc.venue, doc.year.map(String.init) ?? ""].filter { !$0.isEmpty }.joined(separator: " · "))
                         .font(.caption).foregroundStyle(V3.label2)
-                    Text(doc.title).font(.system(size: 16.5, weight: .semibold, design: .serif)).lineLimit(3)
+                    Text(doc.title).font(.v3(16.5, weight: .semibold, design: .serif)).lineLimit(3)
                 }
             }
             if let t = doc.tldr {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    AIBadge(text: "一句话")
-                    Text(t).font(.subheadline).lineSpacing(2).lineLimit(3)
+                ScrollableWhenLarge(on: typeSize.isAccessibilitySize) {
+                    (CiteText.badge(String(localized: "In one line")) + Text(verbatim: t))
+                        .font(.subheadline).lineSpacing(5).lineLimit(typeSize.isAccessibilitySize ? nil : 4)
+                        .v3CiteChips()
                 }
                 .padding(.top, 12)
             }
-            Spacer(minLength: 8)
             HStack(spacing: 8) {
                 Button {
                     router.phoneMap = false
                     router.read(doc.id)
-                } label: { Label("阅读", systemImage: "book").frame(maxWidth: .infinity) }
+                } label: { Label("Read", systemImage: "book").frame(maxWidth: .infinity) }
                     .buttonStyle(V3ButtonStyle(filled: true))
                 Button {
                     router.phoneMap = false
@@ -388,12 +415,14 @@ struct PhoneMapShell: View {
                         try? await Task.sleep(nanoseconds: 420_000_000)
                         router.phoneAsk = true
                     }
-                } label: { Label("问它", systemImage: "bubble.left") }
+                } label: { Label("Ask about it", systemImage: "bubble.left") }
                     .buttonStyle(V3ButtonStyle())
             }
+            .padding(.top, 14)
+            Spacer(minLength: 0)
         }
         .padding(.horizontal, 22).padding(.top, 10).padding(.bottom, 34)
-        .frame(height: 300)
+        .frame(height: typeSize.isAccessibilitySize ? 480 : 300)
         .v3Glass(in: UnevenRoundedRectangle(topLeadingRadius: 38, bottomLeadingRadius: 50, bottomTrailingRadius: 50, topTrailingRadius: 38, style: .continuous))
         .padding(6)
     }

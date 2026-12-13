@@ -7,9 +7,9 @@ enum ReaderPaper: String, Codable, CaseIterable, Identifiable {
     var id: String { rawValue }
     var label: String {
         switch self {
-        case .warm: return "雾白"
-        case .white: return "纯白"
-        case .cool: return "冷灰"
+        case .warm: return String(localized: "Misty white")
+        case .white: return String(localized: "Pure white")
+        case .cool: return String(localized: "Cool gray")
         }
     }
     private func hex(_ scheme: ColorScheme) -> UInt32 {
@@ -38,10 +38,10 @@ enum ReaderFont: String, Codable, CaseIterable, Identifiable {
     var id: String { rawValue }
     var label: String {
         switch self {
-        case .system: return "系统"
-        case .songti: return "宋体"
-        case .kaiti: return "楷体"
-        case .yuanti: return "圆体"
+        case .system: return String(localized: "System")
+        case .songti: return String(localized: "Songti")
+        case .kaiti: return String(localized: "Kaiti")
+        case .yuanti: return String(localized: "Rounded")
         }
     }
     var stack: String {
@@ -62,7 +62,7 @@ struct ReaderPrefs: Codable, Equatable {
 
     var fontSize: Double { [14.5, 16, 18.5][max(0, min(fs, 2))] }
     /// 辅助功能用的档位名；界面上只显示三个不同大小的字母 A，不出现「小 / 中 / 大」文字。
-    static let fontSizeLabels = ["小A", "中A", "大A"]
+    static let fontSizeLabels = [String(localized: "Small A"), String(localized: "Medium A"), String(localized: "Large A")]
 
     init() {}
     init(from decoder: Decoder) throws {
@@ -97,7 +97,7 @@ struct ReaderBar: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            readerButton("chevron.left", label: "返回", action: onBack)
+            readerButton("chevron.left", label: String(localized: "Back"), action: onBack)
             Spacer(minLength: 8)
             if !title.isEmpty {
                 Text(title)
@@ -107,7 +107,7 @@ struct ReaderBar: View {
                     .truncationMode(.middle)
             }
             Spacer(minLength: 8)
-            readerButton("slider.horizontal.3", label: "页面设置", action: onSettings)
+            readerButton("slider.horizontal.3", label: String(localized: "Page settings"), action: onSettings)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 6)
@@ -143,7 +143,7 @@ struct ReaderSettingsSheet: View {
     var onReadPDF: (() -> Void)? = nil
     var onOpenReflow: (() -> Void)? = nil
     var onRegenerate: (() -> Void)? = nil
-    var shareTitle = "分享"
+    var shareTitle = String(localized: "Share")
     var onShare: () -> Void = {}
     var thumbnails: Binding<Bool>? = nil
     @State private var showAISettings = false
@@ -157,7 +157,7 @@ struct ReaderSettingsSheet: View {
                     translationGroup
                     if let thumbnails {
                         settingsGroup {
-                            Toggle("显示缩略图", isOn: thumbnails)
+                            Toggle("Show thumbnails", isOn: thumbnails)
                                 .tint(Ink.gold)
                         }
                     }
@@ -183,17 +183,17 @@ struct ReaderSettingsSheet: View {
     private var typographyGroup: some View {
         settingsGroup {
             HStack {
-                Text("文字大小")
+                Text("Text size")
                     .foregroundStyle(Ink.inkDim)
                 Spacer()
                 fontSizeSegments
             }
             Divider()
             HStack {
-                Text("字体")
+                Text("Font")
                     .foregroundStyle(Ink.inkDim)
                 Spacer()
-                Picker("字体", selection: $prefs.font) {
+                Picker("Font", selection: $prefs.font) {
                     ForEach(ReaderFont.allCases) { f in
                         Text(f.label).tag(f)
                     }
@@ -205,12 +205,12 @@ struct ReaderSettingsSheet: View {
             }
             Divider()
             HStack {
-                Text("页面宽度")
+                Text("Page width")
                     .foregroundStyle(Ink.inkDim)
                 Spacer()
-                Picker("页面宽度", selection: $prefs.wide) {
-                    Text("舒适").tag(false)
-                    Text("宽屏").tag(true)
+                Picker("Page width", selection: $prefs.wide) {
+                    Text("Comfortable").tag(false)
+                    Text("Wide").tag(true)
                 }
                 .pickerStyle(.segmented)
                 .frame(width: 150)
@@ -260,7 +260,7 @@ struct ReaderSettingsSheet: View {
     private var paperGroup: some View {
         settingsGroup {
             HStack {
-                Text("纸张颜色")
+                Text("Paper color")
                     .foregroundStyle(Ink.inkDim)
                 Spacer()
                 HStack(spacing: 12) {
@@ -290,10 +290,10 @@ struct ReaderSettingsSheet: View {
             }
             Divider()
             HStack {
-                Text("外观")
+                Text("Appearance")
                     .foregroundStyle(Ink.inkDim)
                 Spacer()
-                Picker("外观", selection: $themeRaw) {
+                Picker("Appearance", selection: $themeRaw) {
                     ForEach(ThemeMode.allCases) { mode in Text(mode.label).tag(mode.rawValue) }
                 }
                 .pickerStyle(.segmented)
@@ -305,16 +305,16 @@ struct ReaderSettingsSheet: View {
 
     private var translationGroup: some View {
         settingsGroup {
-            Toggle("AI 翻译", isOn: $translationEnabled)
+            Toggle("AI translation", isOn: $translationEnabled)
                 .tint(Ink.gold)
-            Text("AI翻译 · 逐段对照：在原文段落下显示中文译文，按页翻译在 PDF 原文中逐段对齐；已有缓存不消耗 token。")
+            Text("AI translation, paragraph by paragraph: the Chinese translation appears under each original paragraph. In the original PDF, pages are translated and aligned paragraph by paragraph. Cached results use no tokens.")
                 .font(.caption)
                 .foregroundStyle(Ink.muted)
                 .padding(.top, 6)
             if translationBusy {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
-                    Text("AI 正在翻译，完成后自动缓存")
+                    Text("AI is translating. The result is cached automatically.")
                         .font(.caption)
                         .foregroundStyle(Ink.cyan)
                 }
@@ -326,11 +326,11 @@ struct ReaderSettingsSheet: View {
                     .foregroundStyle(Ink.amber)
                     .padding(.top, 8)
                 HStack(spacing: 12) {
-                    Button("重试翻译", action: onTranslationRetry)
+                    Button("Retry translation", action: onTranslationRetry)
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Ink.cyan)
                         .frame(minHeight: Design.minTap)
-                    Button("配置 API Key") { showAISettings = true }
+                    Button("Set API key") { showAISettings = true }
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Ink.cyan)
                         .frame(minHeight: Design.minTap)
@@ -350,17 +350,17 @@ struct ReaderSettingsSheet: View {
         settingsGroup {
             if let onReadPDF {
                 Button(action: onReadPDF) {
-                    settingsAction("阅读 PDF 原文", icon: "doc.richtext")
+                    settingsAction(String(localized: "Read original PDF"), icon: "doc.richtext")
                 }
             }
             if let onOpenReflow {
                 Button(action: onOpenReflow) {
-                    settingsAction("打开 AI 重排", icon: "sparkles")
+                    settingsAction(String(localized: "Open AI Reflow"), icon: "sparkles")
                 }
             }
             if let onRegenerate {
                 Button { showAISettings = false; onRegenerate() } label: {
-                    settingsAction("重新生成 AI 重排", icon: "arrow.clockwise")
+                    settingsAction(String(localized: "Regenerate AI reflow"), icon: "arrow.clockwise")
                 }
                 .disabled(translationBusy)
             }
@@ -368,7 +368,7 @@ struct ReaderSettingsSheet: View {
                 settingsAction(shareTitle, icon: "square.and.arrow.up")
             }
             Button { showAISettings = true } label: {
-                settingsAction("AI 模型与 API Key", icon: "key")
+                settingsAction(String(localized: "AI model and API key"), icon: "key")
             }
         }
     }
@@ -556,8 +556,10 @@ struct ReaderWebView: UIViewRepresentable {
         func applyPrefs() {
             let p = parent.prefs
             let scheme = parent.colorScheme ?? .light
-            let bg = p.paper.cssHex(scheme)
-            let font = Self.jsLiteral(p.font.stack)
+            // V3 读写页：白纸 = 系统背景，宋体 = New York + 宋体（§3.4）
+            let v3 = parent.capture != nil
+            let bg = v3 && p.paper == .white ? (scheme == .dark ? "#000000" : "#ffffff") : p.paper.cssHex(scheme)
+            let font = Self.jsLiteral(v3 && p.font == .songti ? "ui-serif, \"New York\", \"Songti SC\", serif" : p.font.stack)
             web?.evaluateJavaScript(
                 "window.flPrefs && flPrefs(\(p.fs), \(p.wide), \"\(p.paper.rawValue)\", \"\(bg)\", \(font))"
             )
@@ -653,13 +655,13 @@ enum ReaderContent {
                 let imgs = refs.map { ref in
                     let width = ref.w.map { " width=\"\($0)\"" } ?? ""
                     let height = ref.h.map { " height=\"\($0)\"" } ?? ""
-                    return "<img src=\"flib://figs/\(enc(id))/\(enc(ref.name))\" alt=\"原文第 \(page) 页图版\"\(width)\(height)>"
+                    return "<img src=\"flib://figs/\(enc(id))/\(enc(ref.name))\" alt=\"\(htmlEscape(String(localized: "Figure from original page \(page)")))\"\(width)\(height)>"
                 }.joined()
                 insert += "<div class=\"fig-imgs\">\(imgs)</div>"
             }
             var replacement = openTag + insert + inner
             if !inner.contains("fig-src") {
-                replacement += "<a class=\"fig-src\" href=\"flib://pdf/\(enc(id))?page=\(page)\">原文第 \(page) 页 ↗</a>"
+                replacement += "<a class=\"fig-src\" href=\"flib://pdf/\(enc(id))?page=\(page)\">\(htmlEscape(String(localized: "Original page \(page) ↗")))</a>"
             }
             replacement += "</figure>"
             out.replaceSubrange(openRange.lowerBound..<closeIdx.upperBound, with: replacement)
@@ -704,7 +706,7 @@ enum ReaderContent {
         var out = html
         for block in translationBlocks(html).reversed() {
             guard let translated = lookup[normalizeTranslationText(block.text)] else { continue }
-            let insertion = "<div class=\"ai-translation\"><span>AI 翻译</span><div>\(htmlEscape(translated))</div></div>"
+            let insertion = "<div class=\"ai-translation\"><span>\(htmlEscape(String(localized: "AI translation")))</span><div>\(htmlEscape(translated))</div></div>"
             if let range = Range(block.range, in: out) {
                 out.insert(contentsOf: insertion, at: range.upperBound)
             }
@@ -737,21 +739,21 @@ enum ReaderContent {
         return text.components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }.joined(separator: " ")
     }
 
-    static func lead(_ doc: Doc?, kicker: String = "AI REFLOW · 重排阅读版", showAbstract: Bool = true) -> String {
-        let title = htmlEscape(TitleCleanup.clean(doc?.title ?? "AI 重排"))
+    static func lead(_ doc: Doc?, kicker: String = String(localized: "AI REFLOW · READING VERSION"), showAbstract: Bool = true) -> String {
+        let title = htmlEscape(TitleCleanup.clean(doc?.title ?? String(localized: "AI Reflow")))
         let authors = htmlEscape(doc?.authorLine ?? "")
         let venue = htmlEscape(doc?.venue ?? "")
         var s = "<header class=\"ai-lead\"><div class=\"ai-lead-kicker\">\(htmlEscape(kicker))</div><h1>\(title)</h1>"
         if !authors.isEmpty { s += "<div class=\"ai-lead-authors\">\(authors)</div>" }
         if !venue.isEmpty { s += "<div class=\"ai-lead-venue\">\(venue)</div>" }
         if showAbstract, let ab = doc?.abstract, !ab.isEmpty {
-            s += "<div class=\"ai-lead-abstract\"><b>摘要</b>\(htmlEscape(ab))</div>"
+            s += "<div class=\"ai-lead-abstract\"><b>\(htmlEscape(String(localized: "Abstract")))</b>\(htmlEscape(ab))</div>"
         }
         s += "</header>"
         return s
     }
 
-    static func shell(doc: Doc?, body: String, kicker: String = "AI REFLOW · 重排阅读版", showAbstract: Bool = true) -> String {
+    static func shell(doc: Doc?, body: String, kicker: String = String(localized: "AI REFLOW · READING VERSION"), showAbstract: Bool = true) -> String {
         """
         <!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
         <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -908,7 +910,7 @@ enum ReaderContent {
         body{margin:0;background:\(bg);color:#1c2430;font-family:var(--reader-font,Georgia,"Songti SC",serif);line-height:1.95}
         article{max-width:760px;margin:0 auto;padding:48px 26px 90px;font-size:var(--fs)}
         """
-        let title = htmlEscape(TitleCleanup.clean(doc?.title ?? "AI 重排"))
+        let title = htmlEscape(TitleCleanup.clean(doc?.title ?? String(localized: "AI Reflow")))
 
         // 与阅读器共用同一套 boot.js：包含公式环境规范化、KaTeX 渲染与超宽方程组自适应。
         let katexCSS = bundledAsset("katex.min.css").flatMap { String(data: $0, encoding: .utf8) }

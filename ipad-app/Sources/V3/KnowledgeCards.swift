@@ -13,25 +13,26 @@ struct KnowledgeCardView: View {
             switch card.kind {
             case .excerpt:
                 Text("“\(card.source?.quote ?? card.text)”")
-                    .font(.system(size: 14, design: .serif)).foregroundStyle(V3.label2)
-                gloss.padding(.top, 8)
+                    .font(.v3(14, design: .serif)).foregroundStyle(V3.label2)
+                gloss.padding(.top, 12)
                 from(icon: "link", excerptSource)
             case .concept:
                 let (name, desc) = Self.splitConcept(card.text)
-                (Text("概念：").bold() + Text(name).bold())
+                (Text("Concept: ").bold() + Text(name).bold())
                 if !desc.isEmpty {
-                    Text(desc).foregroundStyle(V3.label2).padding(.top, 6)
+                    Text(desc).foregroundStyle(V3.label2).padding(.top, 10)
                 }
                 from(icon: "link", appearsIn)
             case .question:
-                (Text("问题：").bold() + Text(card.text.isEmpty ? String(localized: "（待补充）") : card.text))
+                (Text("Question: ").bold() + Text(card.text.isEmpty ? String(localized: "(to be filled in)") : card.text))
                 from(icon: "clock", questionOrigin)
             }
         }
-        .font(.system(size: 14.5))
-        .lineSpacing(2)
+        .font(.v3(14.5))
+        // 原型行高 1.55：行间 5，首尾各补 2.5
+        .lineSpacing(5)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 16).padding(.vertical, 14)
+        .padding(.horizontal, 16).padding(.vertical, 16.5)
         .background(V3.cell, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay {
             if isNew { RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(V3.tint, lineWidth: 2) }
@@ -50,16 +51,16 @@ struct KnowledgeCardView: View {
     private var gloss: some View {
         if store.glossState.running.contains(card.id) {
             VStack(alignment: .leading, spacing: 0) {
-                (Text(Image(systemName: "sparkles")) + Text(" 正在生成解读…").foregroundColor(V3.label2))
+                (Text(Image(systemName: "sparkles")) + Text(" Generating note…").foregroundColor(V3.label2))
                 Shimmer(lines: 1)
             }
         } else if let g = card.aiGloss {
             Text(Image(systemName: "sparkles")) + Text(" \(g)")
         } else if let err = store.glossState.failed[card.id] {
             if case AIError.noToken = err {
-                AIKeyLine(action: String(localized: "生成解读"))
+                AIKeyLine(action: String(localized: "Card note"))
             } else {
-                AIFailLine(action: String(localized: "解读生成"), message: err.localizedDescription) {
+                AIFailLine(action: String(localized: "Card note generation"), message: err.localizedDescription) {
                     store.glossCard(card.id, section: nil)
                 }
             }
@@ -71,29 +72,29 @@ struct KnowledgeCardView: View {
             Image(systemName: icon)
             text
         }
-        .font(.system(size: 11.5))
+        .font(.v3(11.5))
         .foregroundStyle(V3.label2)
-        .padding(.top, 8)
+        .padding(.top, 11)
     }
 
     private var excerptSource: Text {
         var t = Text(card.source.flatMap { store.data.docs[$0.docId]?.short } ?? "")
-        if let p = card.source?.page { t = t + Text(" · 第 \(p) 页") }
+        if let p = card.source?.page { t = t + Text(" · p. \(p)") }
         if let tag = card.tags.first { t = t + Text(" · ") + Text("#\(tag)").foregroundColor(V3.tint) }
-        if card.sourceDeleted == true { t = t + Text(" · ") + Text("原文已删除").foregroundColor(V3.red) }
+        if card.sourceDeleted == true { t = t + Text(" · ") + Text("Source deleted").foregroundColor(V3.red) }
         return t
     }
 
     private var appearsIn: Text {
         let shorts = card.docRefs.compactMap { store.data.docs[$0]?.short }
-        return shorts.isEmpty ? Text("手动创建") : Text("出现在 \(shorts.joined(separator: "、"))")
+        return shorts.isEmpty ? Text("Created by hand") : Text("Appears in \(shorts.joined(separator: localizedListSeparator))")
     }
 
     private var questionOrigin: Text {
         if let d = (card.source?.docId ?? card.docRefs.first).flatMap({ store.data.docs[$0] }) {
-            return Text("待办 · 来自 \(d.short) 批注")
+            return Text("To do · From a note on \(d.short)")
         }
-        return Text("待办 · 手动创建")
+        return Text("To do · Created by hand")
     }
 
     /// 概念卡内容「名称：释义」
@@ -102,7 +103,7 @@ struct KnowledgeCardView: View {
         if let r = t.range(of: "：") ?? t.range(of: ": ") {
             return (String(t[..<r.lowerBound]), String(t[r.upperBound...]).trimmingCharacters(in: .whitespaces))
         }
-        return (t.isEmpty ? String(localized: "（待补充）") : t, "")
+        return (t.isEmpty ? String(localized: "(to be filled in)") : t, "")
     }
 }
 
@@ -113,6 +114,7 @@ struct NotesColumn: View {
     let docId: String
     @Binding var topicId: String?
     var justCaptured: String?
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var switching = false
     @State private var adding = false
     @State private var editing: KnowledgeCard?
@@ -129,40 +131,41 @@ struct NotesColumn: View {
                     Button { switching = true } label: {
                         HStack(spacing: 8) {
                             TopicDot(color: topic?.color ?? V3.label3)
-                            Text("\(topic?.name ?? String(localized: "未归档")) · 主题笔记").font(.headline).lineLimit(1)
+                            Text("\(topic?.name ?? String(localized: "Unfiled")) · Topic notes").font(.headline).lineLimit(typeSize.isAccessibilitySize ? nil : 1).multilineTextAlignment(.leading)
                             Image(systemName: "chevron.down").font(.footnote).foregroundStyle(V3.label2)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("切换主题笔记")
-                    .popover(isPresented: $switching) {
-                        TopicPickerContent(title: "切换主题笔记", current: topicId, allowNew: false) { topicId = $0 }
+                    .accessibilityLabel("Switch topic notes")
+                    .v3Popover(isPresented: $switching) {
+                        TopicPickerContent(title: "Switch topic notes", current: topicId, allowNew: false) { topicId = $0 }
                             .environment(store)
                     }
                     Button { adding = true } label: { Image(systemName: "plus").font(.system(size: 15)) }
                         .foregroundStyle(V3.label)
                         .frame(width: 30, height: 30)
                         .background(V3.fill3, in: Circle())
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
+                        .v3TapArea(vertical: 7, horizontal: 7)
                         .buttonStyle(.plain)
-                        .accessibilityLabel("新建知识卡")
-                        .popover(isPresented: $adding) { addMenu }
+                        .accessibilityLabel("New card")
+                        .v3Popover(isPresented: $adding) { addMenu }
                 }
-                .frame(height: 22)
-                Text("拖入段落自动生成知识卡：原句 + AI 一句话解读 + 来源页码")
+                .frame(height: typeSize.isAccessibilitySize ? nil : 22)
+                Text("Drag a paragraph here to create a card: quote + one-line AI note + source page")
                     .font(.footnote).foregroundStyle(V3.label2).padding(.top, 4).padding(.bottom, 14)
                 LazyVStack(spacing: 10) {
                     ForEach(cards) { c in
                         KnowledgeCardView(card: c, isNew: c.id == justCaptured)
                             .onTapGesture { editing = c }
+                            .accessibilityElement(children: .combine)
                             .accessibilityAddTraits(.isButton)
+                            .accessibilityAction { editing = c }
                     }
                 }
             }
-            .padding(.horizontal, 24).padding(.top, 60).padding(.bottom, 40)
+            .padding(.horizontal, 24).padding(.top, 96).padding(.bottom, 40)
         }
         .scrollIndicators(.hidden)
         .background(droppedHover ? V3.tintSoft : V3.bg2)
@@ -178,9 +181,9 @@ struct NotesColumn: View {
 
     private var addMenu: some View {
         VStack(alignment: .leading, spacing: 0) {
-            addRow("link", "新建概念卡", .concept)
-            addRow("clock", "新建问题卡", .question)
-            Text("摘录卡请从左侧拖入段落创建。").font(.caption).foregroundStyle(V3.label2)
+            addRow("link", "New concept card", .concept)
+            addRow("clock", "New question card", .question)
+            Text("To create an excerpt card, drag a paragraph from the left.").font(.caption).foregroundStyle(V3.label2)
                 .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 6)
         }
         .padding(.vertical, 6)
@@ -198,11 +201,11 @@ struct NotesColumn: View {
             }
         } label: {
             HStack(spacing: 12) {
-                Image(systemName: icon).font(.system(size: 18)).foregroundStyle(V3.label2).frame(width: 22)
+                Image(systemName: icon).font(.v3(18, upTo: .xxLarge)).foregroundStyle(V3.label2).frame(width: 22)
                 Text(title).foregroundStyle(V3.label)
                 Spacer()
             }
-            .font(.system(size: 15))
+            .font(.v3(15))
             .padding(.horizontal, 16).frame(minHeight: 44)
             .contentShape(Rectangle())
         }
@@ -227,94 +230,124 @@ struct CardEditorSheet: View {
     private var exists: Bool { store.knowledge.cards.contains { $0.id == card.id } }
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    Picker("类型", selection: $card.kind) {
-                        Text("摘录").tag(CardKind.excerpt)
-                        Text("概念").tag(CardKind.concept)
-                        Text("问题").tag(CardKind.question)
-                    }
-                    .pickerStyle(.segmented)
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets())
-                }
-                Section {
-                    TextField(placeholder, text: $card.text, axis: .vertical)
-                        .lineLimit(4...10)
-                }
-                Section("主题") {
-                    Button { pickingTopic = true } label: {
-                        HStack {
-                            let t = store.knowledge.topic(card.topicId)
-                            TopicDot(color: t?.color ?? V3.label3)
-                            Text(t?.name ?? String(localized: "未归档")).foregroundStyle(V3.label)
-                            Spacer()
-                            Text("›").foregroundStyle(V3.label2)
-                        }
-                    }
-                    .popover(isPresented: $pickingTopic) {
-                        TopicPickerContent(current: card.topicId, allowNew: false) { card.topicId = $0 }.environment(store)
-                    }
-                }
-                Section("关联文献") {
-                    HStack {
-                        ForEach(card.docRefs, id: \.self) { id in
-                            Text(store.data.docs[id]?.short ?? id)
-                                .font(.system(size: 13, weight: .medium))
-                                .padding(.horizontal, 11).frame(height: 28)
-                                .background(V3.fill3, in: Capsule())
-                        }
-                        Spacer()
-                        Menu {
-                            ForEach(store.data.order.filter { !card.docRefs.contains($0) }, id: \.self) { id in
-                                Button(store.data.docs[id]?.short ?? id) { card.docRefs.append(id) }
-                            }
-                        } label: { Text("＋ 添加").foregroundStyle(V3.tint) }
-                    }
-                }
-                if card.kind == .excerpt, let src = card.source {
-                    Section("来源") {
-                        HStack {
-                            Text("\(store.data.docs[src.docId]?.short ?? src.docId) 第 \(src.page ?? 1) 页")
-                            Spacer()
-                            Button("回到原文 ›") {
-                                dismiss()
-                                router.openPDF(src.docId, page: src.page ?? 1)
-                            }
-                            .foregroundStyle(V3.tint)
-                        }
-                    }
-                }
-                if exists {
-                    Section {
-                        Button(role: .destructive) { delete() } label: {
-                            Text("删除知识卡").frame(maxWidth: .infinity)
-                        }
-                    }
-                }
-            }
-            .navigationTitle(isNew ? "新建知识卡" : "编辑知识卡")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") {
+        VStack(spacing: 0) {
+            ZStack {
+                Text(isNew ? "New card" : "Edit card").font(.headline).accessibilityAddTraits(.isHeader)
+                HStack {
+                    headButton("Cancel") { dismiss() }
+                    Spacer()
+                    headButton("Done", bold: true) {
                         store.knowledge.upsertCard(card)
                         dismiss()
                     }
-                    .fontWeight(.semibold)
                 }
             }
+            .padding(.horizontal, 20).padding(.top, 8)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    Picker("Type", selection: $card.kind) {
+                        Text("Excerpt").tag(CardKind.excerpt)
+                        Text("Concept").tag(CardKind.concept)
+                        Text("Question").tag(CardKind.question)
+                    }
+                    .pickerStyle(.segmented)
+                    .padding(.top, 6).padding(.bottom, 14)
+                    TextField(placeholder, text: $card.text, axis: .vertical)
+                        .font(.v3(15.5)).lineSpacing(5)
+                        .padding(12)
+                        .frame(maxWidth: .infinity, minHeight: 110, alignment: .topLeading)
+                        .background(V3.fill3, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    topicGroup
+                    docsGroup
+                    if card.kind == .excerpt, let src = card.source { sourceGroup(src) }
+                    if exists {
+                        Button(role: .destructive) { delete() } label: {
+                            Text("Delete card").font(.v3(15.5)).foregroundStyle(V3.red)
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                                .background(V3.cell, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.top, 22)
+                    }
+                }
+                .padding(.horizontal, 20).padding(.top, 4).padding(.bottom, 24)
+            }
+            .scrollIndicators(.hidden)
         }
-        .presentationDetents([.large])
+        .background(V3.grouped.ignoresSafeArea())
+        .imageScale(.small)
+        .frame(idealWidth: 560, idealHeight: 560)
+        .modifier(FittedSheet())
+    }
+
+    private var topicGroup: some View {
+        let t = store.knowledge.topic(card.topicId)
+        return SettingsGroup("Topic") {
+            Button { pickingTopic = true } label: {
+                HStack(spacing: 10) {
+                    TopicDot(color: t?.color ?? V3.label3, size: 8)
+                    Text(t?.name ?? String(localized: "Unfiled")).font(.v3(15.5)).foregroundStyle(V3.label)
+                    Spacer()
+                    Text(verbatim: "›").font(.v3(15)).foregroundStyle(V3.label2)
+                }
+                .modifier(SettingsRowChrome())
+            }
+            .v3Popover(isPresented: $pickingTopic) {
+                TopicPickerContent(current: card.topicId, allowNew: false) { card.topicId = $0 }.environment(store)
+            }
+        }
+    }
+
+    private var docsGroup: some View {
+        SettingsGroup("Linked papers") {
+            HStack(alignment: .center, spacing: 10) {
+                FlowLayout(spacing: 6) {
+                    ForEach(card.docRefs, id: \.self) { id in
+                        Text(store.data.docs[id]?.short ?? id)
+                            .font(.v3(13, weight: .medium))
+                            .padding(.horizontal, 11).padding(.vertical, 3).frame(minHeight: 28)
+                            .background(V3.fill3, in: Capsule())
+                    }
+                }
+                Menu {
+                    ForEach(store.data.order.filter { !card.docRefs.contains($0) }, id: \.self) { id in
+                        Button(store.data.docs[id]?.short ?? id) { card.docRefs.append(id) }
+                    }
+                } label: { Text("＋ Add").font(.v3(15)).foregroundStyle(V3.tint).fixedSize().v3TapArea(vertical: 12, horizontal: 8) }
+            }
+            .padding(.horizontal, 14).padding(.vertical, 10)
+            .frame(minHeight: 44)
+        }
+    }
+
+    private func sourceGroup(_ src: CardSource) -> some View {
+        SettingsGroup("Source") {
+            HStack(spacing: 10) {
+                Text("\(store.data.docs[src.docId]?.short ?? src.docId) p. \(src.page ?? 1)").font(.v3(15.5)).foregroundStyle(V3.label)
+                Spacer()
+                Button {
+                    dismiss()
+                    router.openPDF(src.docId, page: src.page ?? 1)
+                } label: { Text("Back to source ›").font(.v3(15)).foregroundStyle(V3.tint).v3TapArea(vertical: 12, horizontal: 8) }
+            }
+            .padding(.horizontal, 14).padding(.vertical, 12)
+            .frame(minHeight: 44)
+        }
+    }
+
+    private func headButton(_ title: LocalizedStringKey, bold: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).font(.v3(16, weight: bold ? .semibold : .regular)).foregroundStyle(V3.tint)
+                .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private var placeholder: LocalizedStringKey {
         switch card.kind {
-        case .concept: return "概念名称与释义"
-        case .question: return "想弄清楚的问题"
-        case .excerpt: return "摘录原句"
+        case .concept: return "Concept name and meaning"
+        case .question: return "A question you want to answer"
+        case .excerpt: return "Quoted text"
         }
     }
 
@@ -322,7 +355,7 @@ struct CardEditorSheet: View {
         let snapshot = card
         store.knowledge.deleteCard(card.id)
         dismiss()
-        store.toast(String(localized: "已删除知识卡"), kind: .danger, undo: { [store] in
+        store.toast(String(localized: "Card deleted"), kind: .danger, undo: { [store] in
             store.knowledge.upsertCard(snapshot)
         })
     }

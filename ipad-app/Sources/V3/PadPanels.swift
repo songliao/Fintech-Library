@@ -36,16 +36,16 @@ struct PadInboxPanel: View {
         let later = store.laterDocs
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text("待整理 · \(items.count)").font(.headline)
+                Text("Inbox · \(items.count)").font(.headline)
                 Spacer()
                 Button { router.inboxOpen = false } label: { Image(systemName: "xmark") }
                     .buttonStyle(V3IconButtonStyle(size: 36, background: V3.fill3))
-                    .accessibilityLabel("关闭待整理")
+                    .accessibilityLabel("Close Inbox")
             }
-            Text("新导入的文献已由 AI 文献管理员编目，确认归档位置即可。")
+            Text("The AI librarian has cataloged your new papers. Just confirm where they go.")
                 .font(.footnote).foregroundStyle(V3.label2).padding(.top, 4).padding(.bottom, 8)
             if items.isEmpty {
-                Label("全部整理完毕", systemImage: "checkmark.circle.fill")
+                Label("All sorted", systemImage: "checkmark.circle.fill")
                     .font(.subheadline).foregroundStyle(V3.label2)
                     .frame(maxWidth: .infinity).padding(.vertical, 30)
             } else {
@@ -56,18 +56,18 @@ struct PadInboxPanel: View {
             if !later.isEmpty {
                 Divider().padding(.top, 14)
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("稍后再看 · \(later.count)").font(.footnote.weight(.semibold)).foregroundStyle(V3.label2)
+                    Text("Later · \(later.count)").font(.footnote.weight(.semibold)).foregroundStyle(V3.label2)
                     ForEach(later) { doc in
                         HStack(spacing: 10) {
                             DocThumb(doc: doc, width: 24)
-                            Text(doc.short).font(.system(size: 14)).lineLimit(1)
+                            Text(doc.short).font(.v3(14)).lineLimit(1)
                             Spacer()
-                            Button("移回") { store.setTriage(doc.id, .pending) }
+                            Button { store.setTriage(doc.id, .pending) } label: { Text("Move back").v3TapArea(vertical: 14, horizontal: 10) }
                                 .font(.footnote.weight(.semibold)).foregroundStyle(V3.tint)
                         }
                         .padding(.vertical, 7)
                     }
-                    Text("「稍后」的文献不计入待整理数量，可随时移回。").font(.caption).foregroundStyle(V3.label3)
+                    Text("Papers set aside for later aren't counted in Inbox. You can move them back anytime.").font(.caption).foregroundStyle(V3.label3)
                 }
                 .padding(.top, 10)
             }
@@ -90,57 +90,60 @@ struct InboxSuggestionCard: View {
             HStack(alignment: .top, spacing: 10) {
                 DocThumb(doc: doc, width: 40)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(doc.title).font(.system(size: 14.5, weight: .semibold, design: .serif)).lineSpacing(1)
+                    Text(doc.title).font(.v3(14.5, weight: .semibold, design: .serif)).lineSpacing(1)
                     Text(doc.short).font(.caption).foregroundStyle(V3.label2)
                 }
             }
             switch state {
             case .loading:
                 VStack(alignment: .leading, spacing: 0) {
-                    Label("AI 文献管理员正在编目…", systemImage: "sparkles").font(.footnote).foregroundStyle(V3.label2)
+                    Label("The AI librarian is cataloging…", systemImage: "sparkles").font(.footnote).foregroundStyle(V3.label2)
                     Shimmer(lines: 2)
                 }
                 .padding(.top, 10)
             case .error, .nokey, .none:
                 Group {
                     if case .error(let msg) = state {
-                        AIFailLine(action: String(localized: "编目"), message: msg) {
+                        AIFailLine(action: String(localized: "Cataloging"), message: msg) {
                             Task { await AIService.analyzeBatch(ids: [doc.id], store: store) }
                         }
                     } else if case .nokey = state {
-                        AIKeyLine(action: String(localized: "生成归档建议"))
+                        AIKeyLine(action: String(localized: "Filing suggestion"))
                     }
                 }
                 .padding(.top, 10)
                 HStack(spacing: 8) {
-                    smallButton("手动选主题…") { picking = true }
-                        .popover(isPresented: $picking) { picker(chosen: chosen) }
-                    smallButton("稍后") { store.setTriage(doc.id, .later) }
+                    smallButton("Choose topic…") { picking = true }
+                        .v3Popover(isPresented: $picking) { picker(chosen: chosen) }
+                    smallButton("Later") { store.deferTriage(doc.id) }
                 }
                 .padding(.top, 8)
             case .ready:
                 if let s = store.suggestion(for: doc, chosen: chosen) {
                     VStack(alignment: .leading, spacing: 2) {
-                        (Text(Image(systemName: "sparkles")) + Text(" 建议归入 ") + Text(s.name).bold().foregroundColor(s.color)
-                         + Text(s.manual ? " · 手动选择" : " · 置信度 \(doc.triage?.confidence ?? 0)%"))
+                        let name = Text(s.name).bold().foregroundColor(s.color)
+                        (Text(Image(systemName: "sparkles")) + Text(verbatim: " ")
+                         + (s.manual ? Text("Suggested topic: \(name) · Chosen by you")
+                                     : Text("Suggested topic: \(name) · \(doc.triage?.confidence ?? 0)% confident")))
                         if s.manual {
-                            Text("你选择了其他主题，接受后按你的选择归档").foregroundStyle(V3.label2)
+                            Text("You chose another topic. Accepting files it there.").foregroundStyle(V3.label2)
                         } else if let reason = doc.triage?.reason {
-                            Text("理由：\(reason)").foregroundStyle(V3.label2)
+                            Text("Why: \(reason)").foregroundStyle(V3.label2)
                         }
                     }
                     .font(.footnote)
                     .padding(.top, 10).padding(.bottom, 8)
                 }
                 HStack(spacing: 8) {
-                    Button { accept() } label: { Label("接受", systemImage: "checkmark") }
+                    Button { accept() } label: { Label("Accept", systemImage: "checkmark.circle") }
                         .buttonStyle(V3ButtonStyle(filled: true, small: true))
-                    smallButton("换主题…") { picking = true }
-                        .popover(isPresented: $picking) { picker(chosen: chosen) }
-                    smallButton("稍后") { store.setTriage(doc.id, .later) }
+                    smallButton("Change topic…") { picking = true }
+                        .v3Popover(isPresented: $picking) { picker(chosen: chosen) }
+                    smallButton("Later") { store.deferTriage(doc.id) }
                 }
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
         .background(V3.tintSoft, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .transition(.asymmetric(insertion: .opacity, removal: .move(edge: .trailing).combined(with: .opacity)))
@@ -196,12 +199,12 @@ struct PadInspector: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text([doc.venue, doc.year.map(String.init) ?? ""].filter { !$0.isEmpty }.joined(separator: " · "))
                         .font(.caption).foregroundStyle(V3.label2)
-                    Text(doc.title).font(.system(size: 18, weight: .semibold, design: .serif)).lineSpacing(1)
+                    Text(doc.title).font(.v3(18, weight: .semibold, design: .serif)).lineSpacing(1)
                 }
             }
             if store.aiAnalyzing.contains(doc.id) || doc.tldr != nil {
                 VStack(alignment: .leading, spacing: 6) {
-                    AIBadge(text: "一句话")
+                    AIBadge(text: "In one line")
                     if let t = doc.tldr {
                         Text(t).font(.subheadline).lineSpacing(3)
                     } else {
@@ -221,35 +224,37 @@ struct PadInspector: View {
         let citedBy = store.knowledge.citedBy(doc.id).compactMap { store.data.docs[$0] }
         let cards = store.knowledge.cards(forDoc: doc.id).sorted { $0.updatedAt > $1.updatedAt }
         return VStack(alignment: .leading, spacing: 0) {
-            Text("关系").font(.footnote.weight(.semibold)).foregroundStyle(V3.label2).padding(.top, 14).padding(.bottom, 4)
+            Text("Relations").font(.footnote.weight(.semibold)).foregroundStyle(V3.label2).padding(.top, 14).padding(.bottom, 4)
             ForEach(cites) { d in
-                relRow { Image(systemName: "arrow.up"); Text("引用 ") + Text(d.short).bold() }
+                relRow { Image(systemName: "arrow.up"); Text("Cites \(Text(d.short).bold())") }
                     .onTapGesture { router.selectedDoc = d.id }
+                    .accessibilityElement(children: .combine).accessibilityAddTraits(.isButton)
             }
             ForEach(citedBy) { d in
-                relRow { Image(systemName: "arrow.down"); Text("被 ") + Text(d.short).bold() + Text(" 引用") }
+                relRow { Image(systemName: "arrow.down"); Text("Cited by \(Text(d.short).bold())") }
                     .onTapGesture { router.selectedDoc = d.id }
+                    .accessibilityElement(children: .combine).accessibilityAddTraits(.isButton)
             }
             ForEach(store.topics(of: doc)) { t in
-                relRow { TopicDot(color: t.color, size: 8); Text("属于主题 ") + Text(t.name).bold() }
+                relRow { TopicDot(color: t.color, size: 8); Text("In topic \(Text(t.name).bold())") }
             }
-            Text("我的知识卡 · \(cards.count)").font(.footnote.weight(.semibold)).foregroundStyle(V3.label2)
+            Text("My cards · \(cards.count)").font(.footnote.weight(.semibold)).foregroundStyle(V3.label2)
                 .padding(.top, 12).padding(.bottom, 6)
             if let c = cards.first {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(c.text).font(.system(size: 14.5)).lineSpacing(2)
-                    Label(cardFrom(c), systemImage: "link").font(.system(size: 11.5)).foregroundStyle(V3.label2)
+                    Text(c.text).font(.v3(14.5)).lineSpacing(5)
+                    Label(cardFrom(c), systemImage: "link").font(.v3(11.5)).foregroundStyle(V3.label2)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 16).padding(.vertical, 14)
+                .padding(.horizontal, 16).padding(.vertical, 16)
                 .background(V3.fill4, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             } else {
-                Text("还没有知识卡。在读写分屏里把段落拖到右侧即可创建。").font(.subheadline).foregroundStyle(V3.label2)
+                Text("No cards yet. In Read & note, drag a paragraph to the right to create one.").font(.subheadline).foregroundStyle(V3.label2)
             }
             HStack(spacing: 8) {
-                Button { router.read(doc.id) } label: { Label("阅读", systemImage: "book").frame(maxWidth: .infinity) }
+                Button { router.read(doc.id) } label: { Label("Read", systemImage: "book").frame(maxWidth: .infinity) }
                     .buttonStyle(V3ButtonStyle(filled: true))
-                Button { router.ask(about: doc.id) } label: { Label("问它", systemImage: "bubble.left") }
+                Button { router.ask(about: doc.id) } label: { Label("Ask about it", systemImage: "bubble.left") }
                     .buttonStyle(V3ButtonStyle())
             }
             .padding(.top, 14)
@@ -258,16 +263,16 @@ struct PadInspector: View {
 
     private func relRow<C: View>(@ViewBuilder _ content: () -> C) -> some View {
         HStack(spacing: 10) { content() }
-            .font(.system(size: 14))
+            .font(.v3(14))
             .padding(.vertical, 7)
             .contentShape(Rectangle())
     }
 
     private func cardFrom(_ c: KnowledgeCard) -> String {
         var parts: [String] = []
-        if let p = c.source?.page { parts.append(String(localized: "第 \(p) 页")) }
+        if let p = c.source?.page { parts.append(String(localized: "Page \(p)")) }
         let refs = c.docRefs.filter { $0 != doc.id }.compactMap { store.data.docs[$0]?.short }
-        if !refs.isEmpty { parts.append(String(localized: "关联 \(refs.joined(separator: "、"))")) }
+        if !refs.isEmpty { parts.append(String(localized: "Linked to \(refs.joined(separator: localizedListSeparator))")) }
         return parts.joined(separator: " · ")
     }
 }

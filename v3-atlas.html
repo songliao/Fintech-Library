@@ -240,7 +240,7 @@ function graph(v, dev) {
   const W = dev === 'ipadp' ? 1032 : dev === 'iphone' ? 402 : 1376, H = dev === 'ipadp' ? 1376 : dev === 'iphone' ? 874 : 1032;
   return `<svg width="${W}" height="${H}" style="position:absolute;inset:0">${topicEdges}${citeEdges}${methodEdges}</svg>
     ${TOPICS.map(t => `<div class="tnode" data-act="topic" data-v="${t.id}" style="left:${T(t.id)[0]}px;top:${T(t.id)[1]}px;background:${t.color};${v.topic && v.topic !== t.id ? 'opacity:.35;' : ''}${small ? 'padding:6px 11px;font-size:11.5px;' : ''}">${t.name}<small>${PAPERS.filter(p => p.topics.includes(t.id)).length}</small></div>`).join('')}
-    ${PAPERS.map(p => `<div class="pnode ${p.id === v.node ? 'on' : ''} ${dimNode(p) ? 'dim' : ''}" data-act="node" data-v="${p.id}" style="left:${P(p.id)[0]}px;top:${P(p.id)[1]}px">${cover(p, small ? 24 : 38)}${r === 'notes' && CARDS[p.id] ? `<span class="nb">${CARDS[p.id]}</span>` : ''}<span class="lbl" style="${small ? 'font-size:9.5px;padding:1px 5px' : ''}">${abbr(p)}</span></div>`).join('')}`;
+    ${PAPERS.map(p => `<div class="pnode ${p.id === v.node ? 'on' : ''} ${dimNode(p) ? 'dim' : ''}" data-act="node" data-ctx="doc" data-v="${p.id}" style="left:${P(p.id)[0]}px;top:${P(p.id)[1]}px">${cover(p, small ? 24 : 38)}${r === 'notes' && CARDS[p.id] ? `<span class="nb">${CARDS[p.id]}</span>` : ''}<span class="lbl" style="${small ? 'font-size:9.5px;padding:1px 5px' : ''}">${abbr(p)}</span></div>`).join('')}`;
 }
 function inspector(v, dev) {
   const sel = byId[v.node], r = rel(v.node), P = dev === 'ipadp';
@@ -325,7 +325,7 @@ function phoneLibrary(v, api, dev) {
     <div style="padding:0 16px 10px"><div class="search" data-act="search">${I('search')} ${v.search ? '<span style="color:var(--label)">协方差</span><span style="margin-left:auto">取消</span>' : '搜索文献、概念、摘录'}</div></div>
     ${v.search ? `<div style="padding:0 16px">${searchResults()}</div>` : libEmpty() ? `<div style="text-align:center;padding:80px 30px"><div style="font-size:48px;color:var(--tint)">${I('books')}</div><div class="t-title3" style="margin-top:10px">书库是空的</div><div class="t-sub c2" style="margin:6px 0 16px">点右上角 ＋ 导入 PDF 或粘贴链接</div></div>` : `
     <div class="hscroll" style="gap:8px;padding:0 16px 12px"><span class="chip ${!v.libTopic ? 'on' : ''}" data-act="libtopic" data-v="">全部 · 8</span>${TOPICS.map(t => `<span class="chip ${v.libTopic === t.id ? 'on' : ''}" data-act="libtopic" data-v="${t.id}"><i class="dot" style="background:${t.color}"></i>${t.name}</span>`).join('')}</div>
-    ${list.map(p => `<div class="lib-row" data-act="openreader" data-v="${p.id}">${cover(p, 40)}<div style="flex:1;min-width:0"><div class="serif b clamp2" style="font-size:16px;line-height:1.25">${p.title}</div><div class="t-foot c2 ellip" style="margin-top:2px">${abbr(p)} · ${p.venue}</div><div class="t-cap c2" style="display:flex;gap:6px;align-items:center;margin-top:5px">${p.topics.map(t => `<i class="dot" style="background:${topic(t).color}"></i>`).join('')}${CARDS[p.id] ? `${I('note')} ${CARDS[p.id]} 张知识卡` : ''}</div></div></div>`).join('')}`}
+    ${list.map(p => `<div class="lib-row" data-ctx="doc" data-act="openreader" data-v="${p.id}">${cover(p, 40)}<div style="flex:1;min-width:0"><div class="serif b clamp2" style="font-size:16px;line-height:1.25">${p.title}</div><div class="t-foot c2 ellip" style="margin-top:2px">${abbr(p)} · ${p.venue}</div><div class="t-cap c2" style="display:flex;gap:6px;align-items:center;margin-top:5px">${p.topics.map(t => `<i class="dot" style="background:${topic(t).color}"></i>`).join('')}${CARDS[p.id] ? `${I('note')} ${CARDS[p.id]} 张知识卡` : ''}</div></div></div>`).join('')}`}
   </div>${phoneTabs(2, v)}${overlays(v, dev)}${offlineBanner()}</div>`;
 }
 function ipadLibrary(v, api, dev) { v.search = true; return ipadAtlas(v, api, dev); }
@@ -513,6 +513,9 @@ function overlays(v, dev) {
   if (k === 'import') return pop(v, dev, 290, `<div class="mi" data-act="toast" data-v="打开「文件」选择 PDF">${I('doc')} 导入 PDF</div><div class="mi" data-act="ov" data-v="linkimport">${I('link')} 从链接导入</div><div class="sepl"></div><div class="ft">也可以在微信、邮件、Safari 或「文件」里对 PDF 选择「用学术骇客打开」。导入后 AI 会自动编目，并放进「待整理」。</div>`, { h: 210 });
   if (k === 'linkimport') return `<div class="backdrop dimmed" data-act="close"></div><div class="formsheet ${ph ? 'phone' : ''}" style="${ph ? '' : 'height:300px'}"><div class="fs-head"><span class="ct" data-act="close">取消</span><b class="t-head">从链接导入</b><span class="ct b" data-act="close">导入</span></div><div class="fs-body"><div class="field"><span class="ph2">粘贴微信公众号文章或网页链接</span><i class="caret"></i></div><div class="t-foot c2" style="margin-top:10px">会离线保存标题、作者、发布时间、正文与图片，并进入「待整理」。</div></div></div>`;
   if (k === 'settings') return settingsSheet(v, dev);
+  if (k === 'setkey') return settingsKey(v, dev);
+  if (k === 'setmodel') return settingsModel(v, dev);
+  if (k === 'docctx') return pop(v, dev, 240, `<div class="mi" data-act="toast" data-v="打开文献详情">${I('doc')} 文献详情</div>`, { h: 56 });
   if (k === 'topic') {
     const forDoc = v.ov.doc, cur = forDoc === 'note' ? v.noteTopic : forDoc === 'compare' ? (v.topic || 'rp') : (v.chosen[forDoc] || (SUGG[forDoc] || ['rp'])[0]);
     const title = forDoc === 'note' ? '切换主题笔记' : forDoc === 'compare' ? '比较哪个主题' : '归入研究主题';
@@ -540,14 +543,38 @@ function overlays(v, dev) {
 }
 function settingsSheet(v, dev) {
   const ph = dev === 'iphone', nokey = STATE === 'nokey';
-  const usage = [['编目与归档建议', 18.2], ['引用关系', 6.1], ['知识卡解读', 3.4], ['文献矩阵', 22.8], ['问书库', 41.5]];
+  const usage = [['编目与归档建议', 18.2], ['引用关系', 6.1], ['知识卡解读', 3.4], ['文献矩阵', 22.8], ['问书库', 41.5], ['重排与翻译', 63.7]];
   return `<div class="backdrop dimmed" data-act="close"></div><div class="formsheet ${ph ? 'phone' : ''}"><div class="fs-head"><span style="width:40px"></span><b class="t-head">设置</b><span class="ct b" data-act="close">完成</span></div><div class="fs-body">
-    <div class="grp-h">AI 服务</div><div class="grp"><div class="r">服务商<span class="v">DeepSeek ›</span></div><div class="r">API Key<span class="v" style="${nokey ? 'color:var(--red)' : ''}">${nokey ? '未设置 ›' : '已保存在钥匙串 ›'}</span></div><div class="r">模型<span class="v">deepseek-chat ›</span></div></div>
-    <div class="grp-h">AI 用量 · 本月（千 tokens）</div><div class="grp">${usage.map(([n, k]) => `<div class="r"><span style="width:118px">${n}</span><span class="bar"><i style="width:${k / 41.5 * 100}%"></i></span><span class="v" style="width:44px;text-align:right">${k}</span></div>`).join('')}<div class="r"><b>合计</b><span class="v">92.0</span></div></div>
+    <div class="grp-h">AI 服务</div><div class="grp"><div class="r">服务商<span class="v">DeepSeek ›</span></div><div class="r" data-act="ov" data-v="setkey">API Key<span class="v" style="${nokey ? 'color:var(--red)' : ''}">${nokey ? '未设置 ›' : '已保存在钥匙串 ›'}</span></div><div class="r" data-act="ov" data-v="setmodel">模型<span class="v">${v.model} ›</span></div></div>
+    <div class="grp-h">AI 用量 · 本月（千 tokens）</div><div class="grp">${usage.map(([n, k]) => `<div class="r"><span style="width:118px">${n}</span><span class="bar"><i style="width:${k / 63.7 * 100}%"></i></span><span class="v" style="width:44px;text-align:right">${k}</span></div>`).join('')}<div class="r"><b>合计</b><span class="v">155.7</span></div></div>
     <div class="t-cap c2" style="margin:6px 4px">已缓存的结果重复查看不消耗 token。</div>
     <div class="grp-h">同步与存储</div><div class="grp"><div class="r">iCloud Drive<span class="v">已开启</span></div><div class="r">本机检索索引<span class="v">412 MB · 重建 ›</span></div></div>
     <div class="grp-h">外观</div><div class="grp"><div class="r">外观<span class="v">跟随系统 ›</span></div></div>
     <div class="grp-h">关于</div><div class="grp"><div class="r">学术骇客<span class="v">版本 1.9.0</span></div></div></div></div>`;
+}
+// G-37：设置的下一层。与设置同一张表单：左上返回「设置」，标题居中，主要动作在右上
+function settingsSub(v, dev, title, action, body) {
+  const ph = dev === 'iphone';
+  return `<div class="backdrop dimmed" data-act="close"></div><div class="formsheet ${ph ? 'phone' : ''}" style="${ph ? '' : 'height:820px'}"><div class="fs-head" style="display:grid;grid-template-columns:1fr auto 1fr"><span class="ct" data-act="ov" data-v="settings">‹ 设置</span><b class="t-head">${title}</b><span style="text-align:right">${action}</span></div><div class="fs-body">${body}</div></div>`;
+}
+function settingsKey(v, dev) {
+  const nokey = STATE === 'nokey', off = nokey ? 'opacity:.4;pointer-events:none' : '';
+  const shown = nokey ? '<span class="ph2">粘贴 API Key</span><i class="caret"></i>' : v.keyShow ? 'sk-demo-0000000000003f2a' : '••••••••••••••••3f2a';
+  const test = { idle: '测试 ›', ok: '<span style="color:var(--green)">连接成功</span>' }[v.keyTest];
+  return settingsSub(v, dev, 'API Key', `<span class="ct b" style="${off}" data-act="toast" data-v="DeepSeek API Key 已保存">保存</span>`, `
+    <div class="grp-h">DeepSeek</div><div class="field" style="margin-top:6px"><span style="flex:1;display:flex;align-items:center;min-width:0">${shown}</span><span class="c2" style="font-size:18px" data-act="keyshow">${I('eye')}</span></div>
+    <div class="t-cap c2" style="margin:6px 4px">API Key 仅保存在本机钥匙串。</div>
+    <div class="grp" style="margin-top:18px"><div class="r" style="${off}" data-act="keytest">联通测试<span class="v">${test}</span></div></div>`);
+}
+const MODELS = ['deepseek-chat', 'deepseek-reasoner'];
+function settingsModel(v, dev) {
+  const nokey = STATE === 'nokey', off = nokey ? 'opacity:.4;pointer-events:none' : '';
+  return settingsSub(v, dev, '模型', '', `
+    <div class="grp-h">DeepSeek</div><div class="grp">${MODELS.map(m => `<div class="r" data-act="setmodelpick" data-v="${m}">${m}${!v.modelManual && m === v.model ? `<span class="v ct">${I('check')}</span>` : ''}</div>`).join('')}
+      <div class="r" data-act="modelmanual">手动输入${v.modelManual ? `<span class="v ct">${I('check')}</span>` : ''}</div></div>
+    ${v.modelManual ? '<div class="field" style="margin-top:10px"><span class="ph2">模型 ID</span><i class="caret"></i></div>' : ''}
+    <div class="grp" style="margin-top:18px"><div class="r" style="${off}" data-act="toast" data-v="已获取 2 个可用模型">获取最新模型<span class="v">获取 ›</span></div></div>
+    <div class="t-cap c2" style="margin:6px 4px">模型列表从 DeepSeek 官方接口实时获取。若服务商未开放模型目录，可使用手动输入。</div>`);
 }
 function cardEditor(v, dev) {
   const id = v.ov.card, c = v.extraCards.find(x => x.id === id), paras = READER.paras.filter(x => x.en);
@@ -568,14 +595,14 @@ FL.mount({
   devices: [['ipad', 'iPad 横屏'], ['ipadp', 'iPad 竖屏'], ['iphone', 'iPhone'], ['both', '并排']],
   states: [['normal', '正常'], ['empty', '空书库'], ['loading', 'AI 生成中'], ['error', '失败'], ['nokey', '无 API Key'], ['offline', '离线']],
   screens: [{ id: 'atlas', label: '知识地图 · 整理' }, { id: 'reader', label: '读写分屏' }, { id: 'matrix', label: '文献矩阵' }, { id: 'ask', label: '问书库' }, { id: 'library', label: '书库 · 搜索' }],
-  state: { node: 'ff93', topic: null, inbox: false, filed: [], later: [], chosen: {}, fly: null, cols: [], freshCol: false, dimDraft: '', edited: [], hov: null, dim: 'method', cite: 'lw04@4', typing: false, typed: 0, sheet: false, captured: [0], justCap: false, rel: 'all', ov: null, search: false, sideOpen: false, phMap: false, scope: { type: 'topics' }, thread: ['base'], rmode: 'reflow', pdfSel: null, noteTopic: 'factor', extraCards: [], hlMode: false, phHl: [], phDual: false, libTopic: '' },
+  state: { node: 'ff93', topic: null, inbox: false, filed: [], later: [], chosen: {}, fly: null, cols: [], freshCol: false, dimDraft: '', edited: [], hov: null, dim: 'method', cite: 'lw04@4', typing: false, typed: 0, sheet: false, captured: [0], justCap: false, rel: 'all', ov: null, search: false, sideOpen: false, phMap: false, scope: { type: 'topics' }, thread: ['base'], rmode: 'reflow', pdfSel: null, noteTopic: 'factor', extraCards: [], hlMode: false, phHl: [], phDual: false, libTopic: '', model: 'deepseek-chat', modelManual: false, keyShow: false, keyTest: 'idle' },
   render: {
     ipad: { atlas: ipadAtlas, matrix: ipadMatrix, ask: ipadAsk, reader: ipadReader, library: ipadLibrary },
     ipadp: { atlas: ipadAtlas, matrix: ipadMatrix, ask: ipadAsk, reader: ipadReader, library: ipadLibrary },
     iphone: { atlas: phoneAtlas, matrix: phoneMatrix, ask: phoneAsk, reader: phoneReader, library: phoneLibrary },
   },
   onState(s, v) { STATE = s; v.typing = false; v.ov = null; clearInterval(window._t); },
-  onContext(kind, el, v, api) { if (kind === 'para') { v.ov = { kind: 'ctx', para: el.dataset.v, a: api.anchor(el) }; api.render(); } },
+  onContext(kind, el, v, api) { if (kind === 'para') { v.ov = { kind: 'ctx', para: el.dataset.v, a: api.anchor(el) }; api.render(); } if (kind === 'doc') { v.ov = { kind: 'docctx', a: api.anchor(el) }; api.render(); } },
   onAction(act, el, v, api, dev, e) {
     const d = el.dataset.v;
     const startTyping = () => {
@@ -584,7 +611,7 @@ FL.mount({
       v.typing = true; v.typed = 0; api.render();
       window._t = setInterval(() => { v.typed += 3; if (v.typed >= total) { v.typing = false; clearInterval(window._t); } api.render(); }, 30);
     };
-    const keepOv = ['ov', 'close', 'picktopic', 'scopeset', 'dimdraft', 'addcol', 'editcell', 'newcard', 'delcard', 'newchat', 'toast'];
+    const keepOv = ['ov', 'close', 'picktopic', 'scopeset', 'dimdraft', 'addcol', 'editcell', 'newcard', 'delcard', 'newchat', 'toast', 'keyshow', 'keytest', 'setmodelpick', 'modelmanual'];
     if (!keepOv.includes(act)) v.ov = null;
     switch (act) {
       case 'node': v.node = d; v.inbox = false; break;
@@ -605,6 +632,10 @@ FL.mount({
       case 'askdoc': v.scope = { type: 'doc', id: d }; v.phMap = false; v.sideOpen = false; v.search = false; v.thread = ['base']; v.asked = true; api.go('ask'); return startTyping();
       case 'ov': v.ov = { kind: d, a: api.anchor(el), doc: el.dataset.doc, key: el.dataset.key, card: el.dataset.card }; if (d === 'dim') v.dimDraft = ''; break;
       case 'close': v.ov = null; break;
+      case 'keyshow': v.keyShow = !v.keyShow; break;
+      case 'keytest': v.keyTest = 'ok'; break;
+      case 'setmodelpick': v.model = d; v.modelManual = false; break;
+      case 'modelmanual': v.modelManual = true; break;
       case 'picktopic': { const f = v.ov.doc; if (f === 'note') v.noteTopic = d; else if (f === 'compare') v.topic = d; else v.chosen[f] = d; v.ov = null; break; }
       case 'scopeset': v.scope = d === 'doc' ? { type: 'doc', id: 'lw04' } : { type: d }; break;
       case 'dimdraft': v.dimDraft = d; break;
@@ -639,7 +670,8 @@ FL.mount({
     atlas: `<div class="kicker">本屏补齐的缺口</div><ol>
       <li><b>G-01 竖屏</b>：侧栏收起为左上按钮，点开以浮层出现；检查器移到底部，内容分两列。</li>
       <li><b>G-06 导入菜单</b>：侧栏「导入」→ 导入 PDF / 从链接导入，并说明「用学术骇客打开」。</li>
-      <li><b>G-05 / G-29 设置</b>：齿轮 → 设置表单，新增「AI 用量 · 本月」。</li>
+      <li><b>G-05 / G-29 设置</b>：齿轮 → 设置表单，含「AI 用量 · 本月」。<b>G-36</b>：用量包含「重排与翻译」。<b>G-37</b>：API Key、模型点进去是同一张表单的下一层，左上返回「设置」。</li>
+      <li><b>G-35 文献详情</b>：长按（这里用右键）地图上的文献节点或书库行，出现「文献详情」。</li>
       <li><b>G-07 搜索</b>：点侧栏搜索框 → 结果分为文献 / 知识卡 / 原文段落三组。</li>
       <li><b>G-08 换主题</b>：主题列表 + 新建主题。<b>G-09 稍后</b>：移到面板底部的「稍后再看」，不计入角标，可移回。</li>
       <li><b>G-11 Dock 筛选</b>：引用＝只看引用关系；同方法＝按方法标签连线（绿色点线，带方法名）；我的笔记＝只突出有知识卡的文献，并显示卡片数。</li>

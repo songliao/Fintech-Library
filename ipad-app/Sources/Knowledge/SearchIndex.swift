@@ -13,6 +13,7 @@ final class SearchIndex: @unchecked Sendable {
         var ref: String
         var page: Int?
         var text: String
+        var rowid: Int64 = 0
         var id: String { "\(kind.rawValue)|\(docId)|\(ref)|\(page ?? 0)|\(text.hashValue)" }
     }
 
@@ -162,7 +163,94 @@ final class SearchIndex: @unchecked Sendable {
         for c in cards {
             insertChunk(kind: .card, docId: c.docId, ref: c.id, page: c.page, text: c.text)
         }
+        _ = exec("DELETE FROM vectors WHERE chunk_rowid NOT IN (SELECT rowid FROM chunks)")
         _ = exec("COMMIT")
+        embedMissing(generation: generation)
+    }
+
+    /// T-D5：给还没有向量的段落 / 知识卡补算本机嵌入（模型资源不可用时跳过，下次重建再补）
+    private func embedMissing(generation: Int) {
+        var todo: [(Int64, String)] = []
+        query("SELECT rowid, text FROM chunks WHERE kind != 'doc' AND rowid NOT IN (SELECT chunk_rowid FROM vectors) LIMIT 4000") { stmt in
+            todo.append((sqlite3_column_int64(stmt, 0), Self.col(stmt, 1)))
+        }
+        guard !todo.isEmpty else { return }
+        var batch = 0
+        _ = exec("BEGIN")
+        for (rowid, text) in todo {
+            if generation != rebuildGeneration { break }
+            guard let (model, v) = Embedder.shared.vector(text) else { continue }
+            guard let stmt = prepare("INSERT OR REPLACE INTO vectors(chunk_rowid, model, dim, data) VALUES(?, ?, ?, ?)", []) else { continue }
+            sqlite3_bind_int64(stmt, 1, rowid)
+            sqlite3_bind_text(stmt, 2, model.rawValue, -1, Self.transient)
+            sqlite3_bind_int(stmt, 3, Int32(v.count))
+            let blob = Embedder.encode(v)
+            _ = blob.withUnsafeBytes { sqlite3_bind_blob(stmt, 4, $0.baseAddress, Int32(blob.count), Self.transient) }
+            sqlite3_step(stmt)
+            sqlite3_finalize(stmt)
+            batch += 1
+            if batch % 200 == 0 { _ = exec("COMMIT"); _ = exec("BEGIN") }
+        }
+        _ = exec("COMMIT")
+    }
+
+    // MARK: - 混合召回（T-A6 用：FTS5 + 向量，RRF 融合）
+
+    /// 在给定文献范围内取最相关的原文段落与知识卡
+    func hybridSync(_ raw: String, docIds: Set<String>?, limit: Int = 8) -> [Hit] {
+        let q = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty, db != nil else { return [] }
+        var byRow: [Int64: Hit] = [:]
+        let inScope: (String) -> Bool = { docIds == nil || docIds!.contains($0) }
+        func hit(_ stmt: OpaquePointer) -> Hit {
+            Hit(kind: Hit.Kind(rawValue: Self.col(stmt, 0)) ?? .page, docId: Self.col(stmt, 1), ref: Self.col(stmt, 2),
+                page: Int(Self.col(stmt, 3)), text: Self.col(stmt, 4), rowid: sqlite3_column_int64(stmt, 5))
+        }
+        // 1) 全文：整句短语 + 拆词 OR（trigram 只能匹配 ≥3 字符的词）
+        var fts: [Int64] = []
+        let terms = q.split(whereSeparator: { $0.isWhitespace || "，。？！,.?!；;：:".contains($0) })
+            .map(String.init).filter { $0.count >= 3 }
+        let match = ([q] + terms).filter { $0.count >= 3 }
+            .map { "\"" + $0.replacingOccurrences(of: "\"", with: "\"\"") + "\"" }.joined(separator: " OR ")
+        if !match.isEmpty {
+            query("SELECT kind, doc_id, ref, page, text, rowid FROM chunks WHERE chunks MATCH ? AND kind != 'doc' ORDER BY bm25(chunks) LIMIT 60", [match]) { stmt in
+                let h = hit(stmt)
+                guard inScope(h.docId) else { return }
+                byRow[h.rowid] = h
+                fts.append(h.rowid)
+            }
+        }
+        // 2) 向量：查询分别用两种模型编码，只与同模型向量比较
+        var vec: [(Int64, Float)] = []
+        for m in Embedder.Model.allCases {
+            guard let (_, qv) = Embedder.shared.vector(q, model: m) else { continue }
+            query("SELECT v.chunk_rowid, v.data, c.doc_id FROM vectors v, chunks c WHERE v.model = ? AND c.rowid = v.chunk_rowid", [m.rawValue]) { stmt in
+                guard inScope(Self.col(stmt, 2)), let bytes = sqlite3_column_blob(stmt, 1) else { return }
+                let data = Data(bytes: bytes, count: Int(sqlite3_column_bytes(stmt, 1)))
+                vec.append((sqlite3_column_int64(stmt, 0), Embedder.cosine(qv, Embedder.decode(data))))
+            }
+        }
+        let vecTop = vec.sorted { $0.1 > $1.1 }.prefix(60).map(\.0)
+        let fused = Array(Embedder.fuse([fts, Array(vecTop)]).prefix(limit))
+        let missing = fused.filter { byRow[$0] == nil }
+        if !missing.isEmpty {
+            let ids = missing.map(String.init).joined(separator: ",")
+            query("SELECT kind, doc_id, ref, page, text, rowid FROM chunks WHERE rowid IN (\(ids))") { stmt in
+                let h = hit(stmt)
+                byRow[h.rowid] = h
+            }
+        }
+        return fused.compactMap { byRow[$0] }
+    }
+
+    func hybrid(_ q: String, docIds: Set<String>?, limit: Int = 8) async -> [Hit] {
+        await withCheckedContinuation { cont in
+            queue.async { cont.resume(returning: self.hybridSync(q, docIds: docIds, limit: limit)) }
+        }
+    }
+
+    func vectorCount() -> Int {
+        queue.sync { Int(scalar("SELECT count(*) FROM vectors") ?? "0") ?? 0 }
     }
 
     private func removeDoc(_ id: String) {

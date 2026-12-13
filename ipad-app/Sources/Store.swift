@@ -33,6 +33,8 @@ final class LibraryStore {
     var aiAnalyzing: Set<String> = []
     /// G-30：最近一次 AI 编目失败的原因（用于待整理卡片的「失败 / 无 Key」状态）
     var aiFailed: [String: Error] = [:]
+    /// T-A3 知识卡 AI 解读状态
+    let glossState = CardGlossState()
     var toasts: [Toast] = []
     var aiMeta: [String: AICacheMeta] = [:]
 
@@ -822,7 +824,13 @@ final class LibraryStore {
     // MARK: - Toast
 
     func toast(_ msg: String, kind: Toast.Kind = .info, undo: (() -> Void)? = nil) {
-        let t = Toast(msg: msg, kind: kind, undo: undo)
+        var t = Toast(msg: msg, kind: kind, undo: nil)
+        let id = t.id
+        // 点「撤销」后同时收起这条提示，避免重复撤销
+        t.undo = undo.map { action in { [weak self] in
+            action()
+            self?.toasts.removeAll { $0.id == id }
+        } }
         toasts.append(t)
         Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: undo == nil ? 3_200_000_000 : 6_000_000_000)

@@ -13,8 +13,10 @@ struct PadShell: View {
                 content(leading: leading)
                     .frame(width: geo.size.width, height: geo.size.height)
 
-                if router.section == .reader {
-                    // 读写分屏不显示侧栏，左上为返回（原型 ipadReader）
+                if router.section == .reader && !store.data.order.isEmpty {
+                    // 读写分屏不显示侧栏，返回在左栏 Dock 里
+                } else if router.section == .reader {
+                    // 空书库时的读写分屏：左上返回（原型 readerEmpty）
                     Button { router.go(.atlas) } label: { Image(systemName: "chevron.backward") }
                         .buttonStyle(V3IconButtonStyle(glass: true))
                         .offset(x: V3.Pad.sideLeft, y: V3.Pad.sideTop)
@@ -97,7 +99,9 @@ struct PadShell: View {
                 if empty {
                     ReaderEmptyCard()
                 } else {
-                    MilestonePlaceholder(icon: PadSection.reader.icon, title: "读写分屏", milestone: "M3 · T-U6")
+                    if let id = defaultReaderDoc(store, preferred: router.readerDoc) {
+                        SplitReaderView(docId: id).id(id)
+                    }
                 }
             }
         }

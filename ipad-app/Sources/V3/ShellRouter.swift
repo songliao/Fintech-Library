@@ -116,9 +116,26 @@ final class ShellRouter {
         go(.ask)
     }
 
-    /// 「阅读」：读写分屏在 M3 完成前，先打开现有 PDF 阅读器
-    func read(_ id: String) {
-        openPDF(id)
+    /// 读写页当前文献（iPad 读写分屏 / iPhone 读写页）
+    var readerDoc: String?
+    /// 读写页要定位的页码（来自搜索结果、矩阵 p.N 等）
+    var readerPage: Int?
+    var phoneReader = false
+
+    /// 「阅读」：进入读写分屏（iPad）或读写页（iPhone）并打开该文献
+    func read(_ id: String, page: Int? = nil) {
+        detailTarget = nil
+        readerDoc = id
+        readerPage = page
+        section = .reader
+        searchActive = false
+        inboxOpen = false
+        sidebarOpen = false
+        // iPhone：等其他全屏层（地图、问书库）收起后再出现
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 350_000_000)
+            self.phoneReader = true
+        }
     }
 
     func openDetail(_ id: String) {

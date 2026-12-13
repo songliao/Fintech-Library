@@ -189,6 +189,10 @@ struct AtlasMapView: View {
             router.selectedDoc = d.id
             router.inboxOpen = false
         }
+        // G-35（待确认）：长按进入现有「文献详情」
+        .contextMenu {
+            Button { router.openDetail(d.id) } label: { Label("文献详情", systemImage: "info.circle") }
+        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(String(localized: "文献，\(d.title)，\(d.year.map(String.init) ?? "")，属于 \(topicNames)"))
         .accessibilityAddTraits(.isButton)

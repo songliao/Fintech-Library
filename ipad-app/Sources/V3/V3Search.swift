@@ -12,7 +12,7 @@ struct V3SearchResults: View {
             if !docs.isEmpty {
                 header("文献 · \(docs.count)")
                 ForEach(docs) { doc in
-                    row(action: { router.openDetail(doc.id) }) {
+                    row(action: { router.read(doc.id) }) {
                         DocThumb(doc: doc, width: 34)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(highlighted(doc.title)).font(.system(size: 15, weight: .semibold, design: .serif))
@@ -25,7 +25,7 @@ struct V3SearchResults: View {
                 header("知识卡 · \(results.cards.count)")
                 ForEach(results.cards) { hit in
                     let card = store.knowledge.cards.first { $0.id == hit.ref }
-                    row(action: { if let d = card?.source?.docId, store.data.docs[d] != nil { router.openDetail(d) } }) {
+                    row(action: { if let d = card?.source?.docId, store.data.docs[d] != nil { router.read(d, page: card?.source?.page) } }) {
                         Image(systemName: "note.text").font(.system(size: 20)).foregroundStyle(V3.tint).frame(width: 34)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(highlighted(card?.text ?? hit.text)).font(.subheadline)
@@ -37,7 +37,7 @@ struct V3SearchResults: View {
             if !results.passages.isEmpty {
                 header("原文段落 · \(results.passages.count)")
                 ForEach(results.passages) { hit in
-                    row(action: { router.openPDF(hit.docId, page: hit.page ?? 1) }) {
+                    row(action: { router.read(hit.docId, page: hit.page) }) {
                         Image(systemName: "quote.opening").font(.system(size: 20)).foregroundStyle(V3.tint).frame(width: 34)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(highlighted(hit.text)).font(.system(.subheadline, design: .serif)).lineLimit(3)

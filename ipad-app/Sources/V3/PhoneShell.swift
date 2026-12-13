@@ -28,6 +28,11 @@ struct PhoneShell: View {
         .ignoresSafeArea(edges: .bottom)
         .fullScreenCover(isPresented: $router.phoneAsk) { PhoneAskShell().environment(router) }
         .fullScreenCover(isPresented: $router.phoneMap) { PhoneMapShell().environment(router) }
+        .fullScreenCover(isPresented: $router.phoneReader) {
+            if let id = defaultReaderDoc(store, preferred: router.readerDoc) {
+                PhoneReaderView(docId: id).environment(router).id(id)
+            }
+        }
     }
 }
 
@@ -194,7 +199,7 @@ struct PhoneLibraryView: View {
     private func libraryRow(_ doc: Doc, separator: Bool) -> some View {
         let topics = store.topics(of: doc)
         let cardCount = store.knowledge.cards(forDoc: doc.id).count
-        return Button { router.openDetail(doc.id) } label: {
+        return Group {
             HStack(alignment: .top, spacing: 12) {
                 DocThumb(doc: doc, width: 40)
                 VStack(alignment: .leading, spacing: 0) {
@@ -219,7 +224,14 @@ struct PhoneLibraryView: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .onTapGesture { router.read(doc.id) }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { router.read(doc.id) }
+        // G-35（待确认）：文献详情（编目信息、AI 文献管理员、删除等现有功能）的入口
+        .contextMenu {
+            Button { router.openDetail(doc.id) } label: { Label("文献详情", systemImage: "info.circle") }
+        }
     }
 }
 

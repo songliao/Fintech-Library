@@ -475,6 +475,8 @@ struct ReaderWebView: UIViewRepresentable {
     var onOffset: (Double) -> Void
     var onProgress: (Double) -> Void = { _ in }
     var onReady: () -> Void
+    /// V3 读写页的段落收集桥（可选；现有全屏阅读器不传，行为不变）
+    var capture: ReaderCaptureBridge? = nil
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -483,7 +485,13 @@ struct ReaderWebView: UIViewRepresentable {
         let handler = ReaderSchemeHandler(figsRoot: figsRoot)
         config.setURLSchemeHandler(handler, forURLScheme: "flib")
         context.coordinator.handler = handler
+        if let capture {
+            config.userContentController.add(capture, name: "fl")
+            config.userContentController.addUserScript(
+                WKUserScript(source: capture.script, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        }
         let web = WKWebView(frame: .zero, configuration: config)
+        capture?.web = web
         web.navigationDelegate = context.coordinator
         web.scrollView.delegate = context.coordinator
         web.isOpaque = false
@@ -514,6 +522,7 @@ struct ReaderWebView: UIViewRepresentable {
     }
 
     static func dismantleUIView(_ web: WKWebView, coordinator: Coordinator) {
+        web.configuration.userContentController.removeScriptMessageHandler(forName: "fl")
         coordinator.reportProgress(force: true)
         web.scrollView.delegate = nil
         web.navigationDelegate = nil

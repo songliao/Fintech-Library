@@ -164,14 +164,22 @@ final class V3ShellUITests: XCTestCase {
         shot("iphone-search")
         app.buttons["取消"].tap()
 
-        // 点文献 → 现有详情页（T-U12）
+        // 点文献 → 读写页（G-03 原型 openreader）；长按 → 文献详情（G-35，现有详情页）
         let firstRow = app.scrollViews.firstMatch.buttons.matching(NSPredicate(format: "label CONTAINS '·'")).firstMatch
-        if firstRow.waitForExistence(timeout: 3) {
-            firstRow.tap()
-            sleep(1)
-            shot("iphone-detail")
-            app.swipeDown(velocity: .fast)
-        }
+        XCTAssertTrue(firstRow.waitForExistence(timeout: 3))
+        firstRow.tap()
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS ' · p.'")).firstMatch.waitForExistence(timeout: 5))
+        tap("返回")
+        XCTAssertTrue(app.staticTexts["书库"].waitForExistence(timeout: 3))
+        firstRow.press(forDuration: 1.0)
+        XCTAssertTrue(app.buttons["文献详情"].waitForExistence(timeout: 3))
+        app.buttons["文献详情"].tap()
+        sleep(1)
+        shot("iphone-detail")
+        // 从表单顶部往下拖，关闭详情页
+        let top = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1))
+        top.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
+        sleep(1)
 
         // G-06 导入、G-05 设置
         tap("导入")

@@ -38,9 +38,9 @@ struct FintechLibraryApp: App {
 
     var body: some Scene {
         WindowGroup {
-            LibraryView()
+            AppShell()
                 .environment(store)
-                .tint(Ink.gold)
+                .tint(V3.tint)
                 .preferredColorScheme(ThemeMode(rawValue: themeRaw)?.colorScheme)
         }
     }

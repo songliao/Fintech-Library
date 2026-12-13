@@ -35,6 +35,12 @@ final class LibraryStore {
     var aiMeta: [String: AICacheMeta] = [:]
 
     private var trash: [(id: String, doc: Doc, index: Int)] = []
+    /// G-33：删除文献时一并撤销的知识层快照
+    private var trashKnowledge: [KnowledgeStore.DocRemoval] = []
+    /// V3 知识层（主题、知识卡、关系、矩阵、问答）
+    let knowledge: KnowledgeStore
+    /// T-D5：本机检索索引（不同步）
+    let index: SearchIndex
     private var saveTask: Task<Void, Never>?
 
     let root: URL
@@ -45,12 +51,19 @@ final class LibraryStore {
     var cacheDir: URL { root.appendingPathComponent("cache", isDirectory: true) }
     var figsDir: URL { root.appendingPathComponent("figs", isDirectory: true) }
     var libraryURL: URL { root.appendingPathComponent("library.json") }
+    var libraryBackupURL: URL { root.appendingPathComponent("library.v1.bak.json") }
 
     init() {
         let resolved = Self.resolveRoot()
         root = resolved.url
         isICloudRoot = resolved.iCloud
+        knowledge = KnowledgeStore(root: resolved.url)
+        index = SearchIndex(url: SearchIndex.defaultURL)
         bootstrap()
+        knowledge.onCardsSaved = { [weak self] in
+            guard let self else { return }
+            self.index.scheduleRebuild(store: self)
+        }
         load()
         prefetchAll()
         scheduleLibraryReload()
@@ -219,8 +232,22 @@ final class LibraryStore {
             for (key, _) in data.docs where !data.order.contains(key) {
                 data.docs[key]?.id = key
             }
+            migrateIfNeeded(raw: raw)
         }
         refreshAllMeta()
+        index.scheduleRebuild(store: self)
+    }
+
+    /// T-D9：旧库升级到 schemaVersion 2。升级前把原文件备份为 library.v1.bak.json（只备份一次）。
+    private func migrateIfNeeded(raw: Data) {
+        let result = KnowledgeMigration.migrate(data, existing: knowledge.topics)
+        guard result.changed else { return }
+        if KnowledgeMigration.needsBackup(data), !FileManager.default.fileExists(atPath: libraryBackupURL.path) {
+            try? raw.write(to: libraryBackupURL, options: .atomic)
+        }
+        data = result.data
+        if result.topics != knowledge.topics { knowledge.replaceTopics(result.topics) }
+        persist()
     }
 
     func refreshAllMeta() {
@@ -244,6 +271,8 @@ final class LibraryStore {
             let enc = JSONEncoder()
             enc.outputFormatting = [.prettyPrinted, .sortedKeys]
             if let raw = try? enc.encode(self.data) { try? raw.write(to: self.libraryURL, options: .atomic) }
+            // 文献元数据变了：增量更新本机检索索引（按签名跳过未变的文献）
+            self.index.scheduleRebuild(store: self)
         }
     }
 
@@ -381,10 +410,58 @@ final class LibraryStore {
 
     func update(_ id: String, _ mutate: (inout Doc) -> Void) {
         guard var doc = data.docs[id] else { return }
+        let before = doc
         mutate(&doc)
+        syncTopicFields(&doc, before: before)
         doc.modifiedAt = Date().timeIntervalSince1970
         data.docs[id] = doc
         persist()
+    }
+
+    /// T-D1：主题 id 与旧字段 `topics`（主题名）保持同步，旧版 App 回滚后仍能看到主题
+    private func syncTopicFields(_ doc: inout Doc, before: Doc) {
+        if doc.topicIds != before.topicIds {
+            doc.topics = (doc.topicIds ?? []).compactMap { knowledge.topic($0)?.name }
+        } else if doc.topics != before.topics {
+            doc.topicIds = doc.topics.map { knowledge.createTopic(named: $0).id }
+        }
+    }
+
+    func topics(of doc: Doc) -> [Topic] {
+        (doc.topicIds ?? []).compactMap { knowledge.topic($0) }
+    }
+
+    func docs(inTopic topicId: String) -> [Doc] {
+        data.order.compactMap { data.docs[$0] }.filter { ($0.topicIds ?? []).contains(topicId) }
+    }
+
+    /// 待整理队列（不含「稍后」）
+    var pendingDocs: [Doc] {
+        data.order.compactMap { data.docs[$0] }.filter { $0.triageStatus == .pending }
+    }
+
+    var laterDocs: [Doc] {
+        data.order.compactMap { data.docs[$0] }.filter { $0.triageStatus == .later }
+    }
+
+    /// 接受归档：写入主题并把待整理状态改为已接受
+    func fileDoc(_ id: String, topicId: String) {
+        update(id) { d in
+            var ids = d.topicIds ?? []
+            if !ids.contains(topicId) { ids.append(topicId) }
+            d.topicIds = ids
+            d.triage = Triage(status: .accepted, suggestedTopicId: d.triage?.suggestedTopicId,
+                              confidence: d.triage?.confidence, reason: d.triage?.reason, decidedAt: nowStamp())
+        }
+    }
+
+    func setTriage(_ id: String, _ status: TriageStatus) {
+        update(id) { d in
+            var t = d.triage ?? Triage(status: status)
+            t.status = status
+            t.decidedAt = nowStamp()
+            d.triage = t
+        }
     }
 
     // MARK: - 阅读状态（自动推导 + 人工标记）
@@ -415,6 +492,7 @@ final class LibraryStore {
         }
         guard !removed.isEmpty else { return }
         trash.append(contentsOf: removed)
+        trashKnowledge.append(knowledge.handleDocsDeleted(removed.map(\.0)))
         for (id, _, _) in removed {
             data.docs.removeValue(forKey: id)
             data.order.removeAll { $0 == id }
@@ -429,6 +507,8 @@ final class LibraryStore {
         guard !trash.isEmpty else { return }
         let batch = trash
         trash = []
+        for snap in trashKnowledge { knowledge.undoDocRemoval(snap) }
+        trashKnowledge = []
         for (id, doc, idx) in batch.sorted(by: { $0.index < $1.index }) {
             data.docs[id] = doc
             data.order.insert(id, at: min(idx, data.order.count))
@@ -602,7 +682,10 @@ final class LibraryStore {
                 venue: "", topics: [], tags: [], abstract: "",
                 status: "unread", rating: 0, favorite: false, notes: "", pages: pdf.pageCount
             )
-            data.docs[name] = doc
+            var pending = doc
+            pending.topicIds = []
+            pending.triage = Triage(status: .pending)
+            data.docs[name] = pending
             data.order.insert(name, at: 0)
             addedNames.append(name)
             added += 1
@@ -684,6 +767,8 @@ final class LibraryStore {
             sourceURL: article.url
         )
         doc.modifiedAt = Date().timeIntervalSince1970 * 1000
+        doc.topicIds = []
+        doc.triage = Triage(status: .pending)
         data.docs[id] = doc
         data.order.insert(id, at: 0)
         persist()

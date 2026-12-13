@@ -1,0 +1,116 @@
+import SwiftUI
+import Observation
+
+/// iPad 侧栏导航（§4.1）：知识地图、文献矩阵、问书库、读写分屏
+enum PadSection: String, CaseIterable, Identifiable {
+    case atlas, matrix, ask, reader
+    var id: String { rawValue }
+    var title: LocalizedStringKey {
+        switch self {
+        case .atlas: return "知识地图"
+        case .matrix: return "文献矩阵"
+        case .ask: return "问书库"
+        case .reader: return "读写分屏"
+        }
+    }
+    var icon: String {
+        switch self {
+        case .atlas: return "point.3.connected.trianglepath.dotted"
+        case .matrix: return "tablecells"
+        case .ask: return "bubble.left"
+        case .reader: return "rectangle.split.2x1"
+        }
+    }
+}
+
+/// iPhone 标签（§4.1）：整理、比较、书库；✨ FAB 进入问书库
+enum PhoneTab: String, CaseIterable, Identifiable {
+    case triage, compare, library
+    var id: String { rawValue }
+    var title: LocalizedStringKey {
+        switch self {
+        case .triage: return "整理"
+        case .compare: return "比较"
+        case .library: return "书库"
+        }
+    }
+    var icon: String {
+        switch self {
+        case .triage: return "tray"
+        case .compare: return "tablecells"
+        case .library: return "books.vertical"
+        }
+    }
+}
+
+/// 新骨架的导航状态与现有功能入口（T-U1 / T-U12）
+@MainActor
+@Observable
+final class ShellRouter {
+    // iPad
+    var section: PadSection = .atlas
+    /// 侧栏「待整理」：在知识地图上打开待整理面板（替换检查器）
+    var inboxOpen = false
+    /// 侧栏主题行：在地图上聚焦该主题
+    var focusTopic: String?
+    /// G-01 竖屏时侧栏收起
+    var sidebarOpen = false
+
+    // iPhone
+    var tab: PhoneTab = .triage
+    var phoneAsk = false
+    var phoneMap = false
+    var libraryTopic: String?
+
+    // G-07 搜索
+    var searchText = ""
+    var searchActive = false
+
+    // 弹出层
+    var showImportMenu = false
+    var showSettings = false
+    var showAddLink = false
+    var showImporter = false
+
+    // 现有功能（沿用原界面，T-U12）
+    var detailTarget: DetailTarget?
+    var pdfTarget: PDFTarget?
+    var aiTarget: AITarget?
+
+    func go(_ s: PadSection) {
+        section = s
+        searchActive = false
+        if s != .atlas { inboxOpen = false }
+        sidebarOpen = false
+    }
+
+    func openDetail(_ id: String) {
+        detailTarget = DetailTarget(id: id)
+    }
+
+    /// 关掉当前弹出的详情页后再打开全屏阅读器，避免两层模态冲突
+    func openPDF(_ id: String, page: Int = 1) {
+        detailTarget = nil
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 380_000_000)
+            self.pdfTarget = PDFTarget(id: id, page: page)
+        }
+    }
+
+    func openAI(_ id: String, reformat: Bool = false) {
+        detailTarget = nil
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 380_000_000)
+            self.aiTarget = AITarget(id: id, reformat: reformat)
+        }
+    }
+
+    func returnToDetail(_ id: String) {
+        pdfTarget = nil
+        aiTarget = nil
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 380_000_000)
+            self.detailTarget = DetailTarget(id: id)
+        }
+    }
+}

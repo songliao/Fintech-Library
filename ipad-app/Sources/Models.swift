@@ -28,11 +28,21 @@ struct Doc: Codable, Identifiable, Hashable {
     var publisher: String?
     var publishedDate: String?
     var sourceURL: String?
+    // V3（schemaVersion 2）新增字段；旧版本 App 解码时忽略这些键，可直接回滚
+    /// T-D1：所属主题实体 id。旧字段 `topics`（主题名）保留一个版本并与之同步
+    var topicIds: [String]?
+    /// T-D2：一句话速览（≤60 字）
+    var tldr: String?
+    /// T-D2：待整理状态与 AI 归档建议
+    var triage: Triage?
+    /// G-11：编目抽取的方法标签（地图「同方法」筛选）
+    var methods: [String]?
 
     enum CodingKeys: String, CodingKey {
         case title, authors, year, type, venue, topics, tags, abstract, status, rating, favorite, notes, pages, modifiedAt, abstractZh
         case lastOpenedAt, progress
         case doi, publisher, publishedDate, sourceURL
+        case topicIds, tldr, triage, methods
     }
 
     init(id: String, title: String, authors: [String], year: Int?, type: String, venue: String,
@@ -88,6 +98,11 @@ struct Doc: Codable, Identifiable, Hashable {
         publisher = try c.decodeIfPresent(String.self, forKey: .publisher)
         publishedDate = try c.decodeIfPresent(String.self, forKey: .publishedDate)
         sourceURL = try c.decodeIfPresent(String.self, forKey: .sourceURL)
+        topicIds = try c.decodeIfPresent([String].self, forKey: .topicIds)
+        tldr = try c.decodeIfPresent(String.self, forKey: .tldr)
+        // 未知的 triage 结构不应让整篇文献解码失败
+        triage = try? c.decodeIfPresent(Triage.self, forKey: .triage)
+        methods = try c.decodeIfPresent([String].self, forKey: .methods)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -113,7 +128,15 @@ struct Doc: Codable, Identifiable, Hashable {
         try c.encodeIfPresent(modifiedAt, forKey: .modifiedAt)
         try c.encodeIfPresent(lastOpenedAt, forKey: .lastOpenedAt)
         try c.encodeIfPresent(progress, forKey: .progress)
+        try c.encodeIfPresent(topicIds, forKey: .topicIds)
+        try c.encodeIfPresent(tldr, forKey: .tldr)
+        try c.encodeIfPresent(triage, forKey: .triage)
+        try c.encodeIfPresent(methods, forKey: .methods)
     }
+
+    /// G-34 统一简称
+    var short: String { Abbrev.short(authors: authors, year: year, title: title) }
+    var triageStatus: TriageStatus { triage?.status ?? .accepted }
 
     var authorLine: String { authors.joined(separator: " · ") }
     var topicColor: Color {
@@ -131,8 +154,16 @@ struct Doc: Codable, Identifiable, Hashable {
 }
 
 struct LibraryData: Codable {
+    /// nil / 1 = V1.x 旧库；2 = V3 主题实体化之后（T-D9）
+    var schemaVersion: Int?
     var order: [String]
     var docs: [String: Doc]
+
+    init(schemaVersion: Int? = nil, order: [String], docs: [String: Doc]) {
+        self.schemaVersion = schemaVersion
+        self.order = order
+        self.docs = docs
+    }
 }
 
 enum DocType: String, CaseIterable, Identifiable {

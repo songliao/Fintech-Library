@@ -76,7 +76,17 @@ final class ShellRouter {
     /// 换主题后的手动选择（G-08）：docId → topicId，接受时按它归档
     var chosenTopic: [String: String] = [:]
     /// 「问它」限定的单篇范围（G-10）
-    var askDoc: String?
+    var askDoc: String? {
+        didSet {
+            guard let askDoc else { return }
+            askScope = AskScope(type: .doc, ids: [askDoc])
+            askSession = nil
+        }
+    }
+    /// 问书库范围（G-24）与当前会话（T-D7）
+    var askScope = AskScope(type: .all, ids: [])
+    var askSession: AskSession?
+    let askRun = AskRun()
 
     // iPhone
     var tab: PhoneTab = .triage

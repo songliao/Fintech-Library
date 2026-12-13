@@ -122,18 +122,3 @@ struct ImportMenuContent: View {
         .buttonStyle(.plain)
     }
 }
-
-// MARK: - 开发中占位（M1 只有骨架，后续里程碑替换；不会出现在发布版）
-
-struct MilestonePlaceholder: View {
-    var icon: String
-    var title: LocalizedStringKey
-    var milestone: String
-    var width: CGFloat = 460
-    var body: some View {
-        V3EmptyCard(icon: icon, title: title, message: LocalizedStringKey("开发中 · \(milestone)"), width: width) {
-            EmptyView()
-        }
-        .padding(.horizontal, 24)
-    }
-}

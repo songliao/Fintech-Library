@@ -135,11 +135,13 @@ struct MatrixSheet: KnowledgeRecord {
     var dimensions: [MatrixDimension]
     var cells: [MatrixCell]
     var synthesis: String?
+    /// T-A8 iPhone 一句话比较（按维度，与横向综述分开缓存）
+    var oneLiners: [String: String]?
     var updatedAt: Double
 
     var id: String { topicId }
 
-    enum CodingKeys: String, CodingKey { case topicId, dimensions, cells, synthesis, updatedAt }
+    enum CodingKeys: String, CodingKey { case topicId, dimensions, cells, synthesis, oneLiners, updatedAt }
 }
 
 // MARK: - T-D7 问答记录

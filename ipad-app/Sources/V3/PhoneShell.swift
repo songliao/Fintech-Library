@@ -93,17 +93,6 @@ struct PhoneTabBar: View {
     }
 }
 
-// MARK: - 比较（M4 · T-U9）
-
-struct PhoneCompareView: View {
-    var body: some View {
-        ZStack {
-            V3.canvas.ignoresSafeArea()
-            MilestonePlaceholder(icon: "tablecells", title: "比较", milestone: "M4 · T-U9", width: 340)
-        }
-    }
-}
-
 // MARK: - 书库（G-03，含设置 G-05、导入 G-06、搜索 G-07）
 
 struct PhoneLibraryView: View {
@@ -231,38 +220,6 @@ struct PhoneLibraryView: View {
         // G-35（待确认）：文献详情（编目信息、AI 文献管理员、删除等现有功能）的入口
         .contextMenu {
             Button { router.openDetail(doc.id) } label: { Label("文献详情", systemImage: "info.circle") }
-        }
-    }
-}
-
-// MARK: - 问书库（M4 · T-U11）与简化地图（M2 · G-04）的外壳
-
-struct PhoneAskShell: View {
-    @Environment(LibraryStore.self) private var store
-    @Environment(ShellRouter.self) private var router
-    var body: some View {
-        ZStack(alignment: .top) {
-            V3.bg.ignoresSafeArea()
-            if store.data.order.isEmpty {
-                AskEmptyCard(width: 340).padding(.horizontal, 31).frame(maxHeight: .infinity)
-            } else {
-                MilestonePlaceholder(icon: "sparkles", title: "问书库", milestone: "M4 · T-U11", width: 340)
-                    .frame(maxHeight: .infinity)
-            }
-            HStack {
-                Button { router.phoneAsk = false } label: { Image(systemName: "chevron.backward") }
-                    .buttonStyle(V3IconButtonStyle(glass: true))
-                    .accessibilityLabel("返回")
-                Spacer()
-                Label("问书库 · \(store.data.order.count) 篇", systemImage: "square.3.layers.3d")
-                    .font(.system(size: 14, weight: .semibold))
-                    .padding(.horizontal, 14).frame(height: 40)
-                    .v3Glass(in: Capsule())
-                Spacer()
-                Color.clear.frame(width: 44, height: 44)
-            }
-            .padding(.horizontal, 12)
-            .padding(.top, 8)
         }
     }
 }

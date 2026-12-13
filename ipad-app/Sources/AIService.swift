@@ -75,7 +75,12 @@ enum AIService {
         let p = provider
         return UserDefaults.standard.string(forKey: "aiModel.\(p.rawValue)") ?? p.defaultModel
     }
-    static var currentToken: String? { Keychain.token(for: provider.rawValue) }
+    static var currentToken: String? {
+#if DEBUG
+        if FakeAI.enabled { return "fake" }
+#endif
+        return Keychain.token(for: provider.rawValue)
+    }
 
     @MainActor
     static func reflow(id: String, store: LibraryStore, job: AIJob) async {
@@ -329,6 +334,7 @@ extension AIService {
     /// 非流式调用，返回 assistant 文本
     static func jsonCall(token: String, system: String, user: String, maxTokens: Int) async throws -> String {
 #if DEBUG
+        if FakeAI.enabled { return try await FakeAI.json(system: system, user: user) }
         if ProcessInfo.processInfo.environment["FLIB_UI_TEST"] == "1" {
             throw AIError.http("UI 测试模式已禁用网络请求")
         }

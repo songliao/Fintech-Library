@@ -133,7 +133,7 @@ final class KnowledgeStore {
     func matrix(for topicId: String) -> MatrixSheet {
         if let m = matrices[topicId] { return m }
         let m = io.read(io.matrixURL(topicId), as: MatrixSheet.self).items.first
-            ?? MatrixSheet(topicId: topicId, dimensions: [], cells: [], synthesis: nil, updatedAt: 0)
+            ?? MatrixSheet(topicId: topicId, dimensions: [], cells: [], synthesis: nil, oneLiners: nil, updatedAt: 0)
         matrices[topicId] = m
         return m
     }

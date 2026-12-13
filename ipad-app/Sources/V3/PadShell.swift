@@ -78,19 +78,14 @@ struct PadShell: View {
                 }
             }
         case .matrix:
-            ZStack {
-                V3.canvas.ignoresSafeArea()
-                MilestonePlaceholder(icon: PadSection.matrix.icon, title: "文献矩阵", milestone: "M4 · T-U8")
-                    .padding(.leading, leading)
-            }
+            PadMatrixView()
         case .ask:
             ZStack {
                 V3.canvas.ignoresSafeArea()
                 if empty {
                     AskEmptyCard()
                 } else {
-                    MilestonePlaceholder(icon: PadSection.ask.icon, title: "问书库", milestone: "M4 · T-U10")
-                        .padding(.leading, leading)
+                    PadAskView()
                 }
             }
         case .reader:
@@ -233,8 +228,14 @@ struct PadSidebar: View {
     private func topicRow(_ t: Topic) -> some View {
         let on = router.focusTopic == t.id
         return Button {
-            router.focusTopic = on ? nil : t.id
-            router.go(.atlas)
+            // 矩阵屏：切换矩阵主题；其他屏：回到地图并聚焦该主题
+            if router.section == .matrix && !router.searchActive {
+                router.focusTopic = t.id
+                router.sidebarOpen = false
+            } else {
+                router.focusTopic = on ? nil : t.id
+                router.go(.atlas)
+            }
         } label: {
             HStack(spacing: 10) {
                 TopicDot(color: t.color)

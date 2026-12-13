@@ -35,6 +35,8 @@ final class LibraryStore {
     var aiFailed: [String: Error] = [:]
     /// T-A3 知识卡 AI 解读状态
     let glossState = CardGlossState()
+    /// M4 矩阵抽取 / 综述状态
+    let matrixRun = MatrixRunState()
     var toasts: [Toast] = []
     var aiMeta: [String: AICacheMeta] = [:]
 

@@ -31,6 +31,8 @@ final class LibraryStore {
     var selection = Set<String>()
     /// AI 元数据识别进行中的文献
     var aiAnalyzing: Set<String> = []
+    /// G-30：最近一次 AI 编目失败的原因（用于待整理卡片的「失败 / 无 Key」状态）
+    var aiFailed: [String: Error] = [:]
     var toasts: [Toast] = []
     var aiMeta: [String: AICacheMeta] = [:]
 
@@ -236,6 +238,7 @@ final class LibraryStore {
         }
         refreshAllMeta()
         index.scheduleRebuild(store: self)
+        refreshCitations()
     }
 
     /// T-D9：旧库升级到 schemaVersion 2。升级前把原文件备份为 library.v1.bak.json（只备份一次）。

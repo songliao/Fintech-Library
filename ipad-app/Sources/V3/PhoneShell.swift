@@ -18,7 +18,7 @@ struct PhoneShell: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             ToastStack(toasts: store.toasts)
-                .padding(.bottom, 74)
+                .padding(.bottom, 80) // 原型：iPhone Toast 距底 104
                 .animation(.spring(duration: 0.35), value: store.toasts.map(\.id))
 
             PhoneTabBar()
@@ -85,62 +85,6 @@ struct PhoneTabBar: View {
         .accessibilityLabel(t.title)
         .accessibilityAddTraits(on ? .isSelected : [])
         .accessibilityValue(badge > 0 ? Text("\(badge)") : Text(""))
-    }
-}
-
-// MARK: - 整理（卡堆在 M2 · T-U5 完成）
-
-struct PhoneTriageView: View {
-    @Environment(LibraryStore.self) private var store
-    @Environment(ShellRouter.self) private var router
-    @State private var showMenu = false
-
-    var body: some View {
-        let empty = store.data.order.isEmpty
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .bottom) {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("AI 已编目 · 待你确认").font(.footnote).foregroundStyle(V3.label2)
-                    HStack(spacing: 8) {
-                        Text("待整理")
-                        if !empty { Text("\(store.pendingDocs.count)").foregroundStyle(V3.tint) }
-                    }
-                    .font(.system(size: 34, weight: .bold))
-                }
-                Spacer()
-                Button { router.phoneMap = true } label: { Image(systemName: "point.3.connected.trianglepath.dotted") }
-                    .buttonStyle(V3IconButtonStyle(glass: true))
-                    .accessibilityLabel("知识地图")
-            }
-            .padding(.horizontal, 20)
-
-            ZStack {
-                RoundedRectangle(cornerRadius: 30, style: .continuous)
-                    .fill(V3.cell)
-                    .shadow(color: .black.opacity(0.12), radius: 20, y: 14)
-                if empty {
-                    VStack(spacing: 0) {
-                        Image(systemName: "tray").font(.system(size: 54)).foregroundStyle(V3.tint)
-                        Text("还没有文献").font(.title3.weight(.semibold)).padding(.top, 10)
-                        Text("导入 PDF 或粘贴链接，AI 会自动编目并建议主题。").font(.subheadline).foregroundStyle(V3.label2)
-                            .multilineTextAlignment(.center).padding(.top, 6).padding(.bottom, 16)
-                        Button { showMenu = true } label: { Label("导入文献", systemImage: "plus") }
-                            .buttonStyle(V3ButtonStyle(filled: true))
-                            .popover(isPresented: $showMenu) { ImportMenuContent().environment(router) }
-                    }
-                    .padding(20)
-                } else {
-                    Text("开发中 · M2 · T-U5").font(.subheadline).foregroundStyle(V3.label2)
-                }
-            }
-            .frame(height: 520)
-            .padding(.horizontal, 18)
-            .padding(.top, 8)
-            Spacer()
-        }
-        .padding(.top, 58)
-        .background(V3.canvas.ignoresSafeArea())
-        .ignoresSafeArea(edges: .top)
     }
 }
 
@@ -239,6 +183,7 @@ struct PhoneLibraryView: View {
             }
             .padding(.top, 58)
             .padding(.bottom, 110)
+            .containerRelativeFrame(.horizontal)
         }
         .scrollIndicators(.hidden)
         .background(V3.bg.ignoresSafeArea())
@@ -300,30 +245,6 @@ struct PhoneAskShell: View {
                 Label("问书库 · \(store.data.order.count) 篇", systemImage: "square.3.layers.3d")
                     .font(.system(size: 14, weight: .semibold))
                     .padding(.horizontal, 14).frame(height: 40)
-                    .v3Glass(in: Capsule())
-                Spacer()
-                Color.clear.frame(width: 44, height: 44)
-            }
-            .padding(.horizontal, 12)
-            .padding(.top, 8)
-        }
-    }
-}
-
-struct PhoneMapShell: View {
-    @Environment(ShellRouter.self) private var router
-    var body: some View {
-        ZStack(alignment: .top) {
-            DotCanvas()
-            MilestonePlaceholder(icon: "point.3.connected.trianglepath.dotted", title: "知识地图", milestone: "M2 · G-04", width: 340)
-                .frame(maxHeight: .infinity)
-            HStack {
-                Button { router.phoneMap = false } label: { Image(systemName: "chevron.backward") }
-                    .buttonStyle(V3IconButtonStyle(glass: true))
-                    .accessibilityLabel("返回")
-                Spacer()
-                Text("知识地图").font(.system(size: 15, weight: .semibold))
-                    .padding(.horizontal, 16).frame(height: 40)
                     .v3Glass(in: Capsule())
                 Spacer()
                 Color.clear.frame(width: 44, height: 44)

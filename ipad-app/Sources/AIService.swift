@@ -313,13 +313,17 @@ enum MetadataError: LocalizedError {
 extension AIService {
     static let analyzePrompt = [
         "你是学术文献库的「AI 文献管理员」（第一层：分类、归档、基本信息提取）。本次调用一并产出第二层「AI 投研」的归纳（摘要、主要内容与结论），两层以字段区分、互不混同。阅读给出的文献开头文本，输出严格的 JSON 对象（不要任何解释、不要 markdown 围栏）：",
-        "{\"title\":\"…\",\"authors\":[\"…\"],\"year\":2024,\"doi\":\"…\",\"publisher\":\"…\",\"publishedDate\":\"YYYY-MM-DD\",\"venue\":\"…\",\"sourceURL\":\"…\",\"type\":\"…\",\"topics\":[\"…\"],\"keywords\":[\"…\"],\"abstractZh\":\"…\"}",
+        "{\"title\":\"…\",\"authors\":[\"…\"],\"year\":2024,\"doi\":\"…\",\"publisher\":\"…\",\"publishedDate\":\"YYYY-MM-DD\",\"venue\":\"…\",\"sourceURL\":\"…\",\"type\":\"…\",\"topics\":[\"…\"],\"keywords\":[\"…\"],\"abstractZh\":\"…\",\"tldr\":\"…\",\"suggestedTopic\":\"…\",\"confidence\":80,\"reason\":\"…\",\"methods\":[\"…\"]}",
         "字段要求：",
         "0) 先补全文献元数据：title 为准确标题，不得包含标题末尾的脚注角标（*、†、‡、上标数字、[n]、(n)），也不要把角标对应的脚注说明文字并入标题；authors 为作者数组，保留原文姓名与顺序；year 为出版年份；doi 只填纯 DOI（不要 https://doi.org/ 前缀）；publisher 为出版方或机构；publishedDate 优先填完整日期，信息不足时填年份或年月；venue 为期刊、会议、出版社或发布站点；sourceURL 填 DOI 链接、出版社、期刊或官方来源链接。只在原文或高置信度公开来源中能够确认时填写，无法确认的字符串字段填空、year 填 null，严禁猜测或编造。",
         "1) type：文献体裁，只能取以下之一 —— paper（学术论文）、book（书籍/专著/教材章节）、lecture（讲义/课程笔记）、slides（幻灯片/演示）、web（网页文章/博客）、poster（海报）、article（行业文章/评论）。依据文本风格判断：公式与参考文献密集为论文；连续教程式叙述、章末习题为书籍/讲义；大量项目符号与提纲为幻灯片；口语化营销叙述为网页/行业文章。",
         "2) topics：必填。从文本中提炼 1～3 个研究主题（中文，简洁具体，反映核心研究对象或方法，如\"因子模拟组合\"、\"随机矩阵\"、\"波动率预测\"），不要套用泛化词，不要留空数组。",
         "3) keywords：3～6 个关键词（保留原文语言，专业术语保持英文原样）。",
         "4) abstractZh（AI 投研归纳）：150～280 字中文，先用两到三句概括主要内容（研究对象、数据与方法），再另起一行以「核心结论：」分条列出 2～3 条原文明确给出的结论；只归纳原文，不添加外部观点、不套话。",
+        "5) tldr：一句话中文速览，不超过 60 字，说清这篇文献做了什么、得到什么。",
+        "6) suggestedTopic：归档建议。输入开头的 [[LIBRARY TOPICS]] 列出了书库现有主题；优先从中原样选一个最合适的；都不合适时才给出一个新主题名（中文，简洁具体）。",
+        "7) confidence：对 suggestedTopic 的把握，0～100 的整数；reason：不超过 40 字的中文理由，只依据原文。",
+        "8) methods：1～3 个研究方法标签（中文短语，如\"Fama-MacBeth 回归\"、\"收缩估计\"），用于找出方法相同的文献。",
     ].joined(separator: "\n")
 
     /// 非流式调用，返回 assistant 文本
@@ -437,7 +441,9 @@ extension AIService {
         guard extracted.trimmingCharacters(in: .whitespacesAndNewlines).count >= 80 else { throw MetadataError.noText }
         if sample.count > 12000 { sample = String(sample.prefix(12000)) }
 
-        let raw = try await jsonCall(token: token, system: analyzePrompt, user: sample, maxTokens: 2000)
+        let topicNames = store.knowledge.topics.map(\.name)
+        let header = "[[LIBRARY TOPICS]]\n" + (topicNames.isEmpty ? "（暂无）" : topicNames.joined(separator: "；")) + "\n\n"
+        let raw = try await jsonCall(token: token, system: analyzePrompt, user: header + sample, maxTokens: 2000)
         let cleaned = stripJSONFence(raw)
         guard let obj = try? JSONSerialization.jsonObject(with: Data(cleaned.utf8)) as? [String: Any] else {
             throw MetadataError.badJSON(String(cleaned.prefix(120)))
@@ -484,7 +490,28 @@ extension AIService {
         let year = (obj["year"] as? Int ?? Int(publishedDate.prefix(4)))
             .flatMap { ($0 >= 1000 && $0 <= currentYear + 2) ? $0 : nil }
 
+        // T-A1：一句话 + 归档建议 + 方法标签；字段缺失时降级为没有建议，不影响编目
+        let tldr = (obj["tldr"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let suggestedName = (obj["suggestedTopic"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let confidence = (obj["confidence"] as? Int) ?? (obj["confidence"] as? Double).map { Int($0) }
+        let reason = (obj["reason"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let methods = (obj["methods"] as? [String] ?? []).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        let isPending = doc.triageStatus != .accepted
+        let suggestedTopicId = suggestedName.isEmpty ? nil
+            : store.knowledge.topics.first { KnowledgeMigration.normalized($0.name) == KnowledgeMigration.normalized(suggestedName) }?.id
+        let suggestedNew = (suggestedTopicId == nil && !suggestedName.isEmpty) ? suggestedName : nil
+
         store.update(id) { d in
+            if !tldr.isEmpty { d.tldr = String(tldr.prefix(60)) }
+            if !methods.isEmpty { d.methods = Array(methods.prefix(3)) }
+            if isPending, d.triageStatus != .accepted {
+                var t = d.triage ?? Triage(status: .pending)
+                t.suggestedTopicId = suggestedTopicId
+                t.suggestedNewTopic = suggestedNew
+                t.confidence = suggestedName.isEmpty ? nil : confidence.map { min(100, max(0, $0)) }
+                t.reason = reason.isEmpty ? nil : String(reason.prefix(40))
+                d.triage = t
+            }
             let fallbackTitle = (d.id as NSString).deletingPathExtension
             if title.count > 2 && (d.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || d.title == fallbackTitle) {
                 d.title = title
@@ -497,10 +524,13 @@ extension AIService {
             if d.venue.isEmpty && !venue.isEmpty { d.venue = venue }
             if (d.sourceURL ?? "").isEmpty && !sourceURL.isEmpty { d.sourceURL = sourceURL }
             if (d.type.isEmpty || d.type == "paper") && newType != d.type { d.type = newType }
-            for topic in topics where !d.topics.contains(topic) {
-                d.topics.append(topic)
+            // 待整理的文献不直接归档，由用户在「待整理」里确认（V3）
+            if !isPending {
+                for topic in topics where !d.topics.contains(topic) {
+                    d.topics.append(topic)
+                }
+                d.topics = Array(d.topics.prefix(8))
             }
-            d.topics = Array(d.topics.prefix(8))
             if !keywords.isEmpty {
                 for keyword in keywords where !d.tags.contains(keyword) {
                     d.tags.append(keyword)
@@ -522,14 +552,18 @@ extension AIService {
         for id in ids {
             defer { store.aiAnalyzing.remove(id) }
             do {
+                store.aiFailed[id] = nil
                 try await analyzeMetadata(id: id, store: store)
             } catch is CancellationError {
                 return
             } catch {
+                store.aiFailed[id] = error
                 failed += 1
                 if failed == 1 { store.toast("AI 识别失败：\(error.localizedDescription)", kind: .danger) }
             }
         }
+        // D-3：编目补全了标题 / 作者 / 年份后，重新解析引用关系
+        store.refreshCitations()
         if failed == 0 {
             store.toast("AI文献管理员已完成：分类归档、补全来源与基本信息", kind: .success)
         } else {

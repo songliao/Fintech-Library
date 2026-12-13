@@ -44,7 +44,7 @@ final class V3ShellUITests: XCTestCase {
         XCUIDevice.shared.orientation = .landscapeLeft
         try launch()
         XCTAssertTrue(app.staticTexts["研究工作台"].waitForExistence(timeout: 8))
-        for old in ["浏览", "搜索"] {
+        for old in ["浏览", "书库"] {
             XCTAssertFalse(app.buttons[old].exists, "旧导航不应出现：\(old)")
         }
         XCTAssertFalse(app.navigationBars.firstMatch.exists, "iPad 不显示系统导航栏")

@@ -43,6 +43,19 @@ enum PhoneTab: String, CaseIterable, Identifiable {
     }
 }
 
+enum RelationFilter: String, CaseIterable, Identifiable {
+    case all, cite, method, notes
+    var id: String { rawValue }
+    var title: LocalizedStringKey {
+        switch self {
+        case .all: return "全部关系"
+        case .cite: return "引用"
+        case .method: return "同方法"
+        case .notes: return "我的笔记"
+        }
+    }
+}
+
 /// 新骨架的导航状态与现有功能入口（T-U1 / T-U12）
 @MainActor
 @Observable
@@ -56,8 +69,19 @@ final class ShellRouter {
     /// G-01 竖屏时侧栏收起
     var sidebarOpen = false
 
+    /// 地图上选中的文献（检查器内容）
+    var selectedDoc: String?
+    /// Dock 分段筛选（G-11）
+    var relation: RelationFilter = .all
+    /// 换主题后的手动选择（G-08）：docId → topicId，接受时按它归档
+    var chosenTopic: [String: String] = [:]
+    /// 「问它」限定的单篇范围（G-10）
+    var askDoc: String?
+
     // iPhone
     var tab: PhoneTab = .triage
+    /// 本次会话在 iPhone 卡堆里归档的篇数（清空态文案）
+    var filedThisSession = 0
     var phoneAsk = false
     var phoneMap = false
     var libraryTopic: String?
@@ -65,6 +89,8 @@ final class ShellRouter {
     // G-07 搜索
     var searchText = ""
     var searchActive = false
+    /// Dock 搜索按钮：让侧栏搜索框获得焦点
+    var searchFocusTick = 0
 
     // 弹出层
     var showImportMenu = false
@@ -82,6 +108,17 @@ final class ShellRouter {
         searchActive = false
         if s != .atlas { inboxOpen = false }
         sidebarOpen = false
+    }
+
+    /// 检查器「问它」：进入问书库，范围限定为该文献
+    func ask(about id: String) {
+        askDoc = id
+        go(.ask)
+    }
+
+    /// 「阅读」：读写分屏在 M3 完成前，先打开现有 PDF 阅读器
+    func read(_ id: String) {
+        openPDF(id)
     }
 
     func openDetail(_ id: String) {

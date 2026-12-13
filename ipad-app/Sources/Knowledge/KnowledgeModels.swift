@@ -38,6 +38,8 @@ enum TriageStatus: String, Codable, CaseIterable {
 struct Triage: Codable, Hashable {
     var status: TriageStatus
     var suggestedTopicId: String?
+    /// AI 建议新建的主题名：用户接受时才创建主题实体，避免侧栏出现空主题
+    var suggestedNewTopic: String?
     /// 0–100
     var confidence: Int?
     var reason: String?

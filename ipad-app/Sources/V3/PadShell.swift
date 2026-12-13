@@ -51,7 +51,9 @@ struct PadShell: View {
                 }
             }
             .overlay(alignment: .bottom) {
+                // 原型：iPad Toast 距底 40（ToastStack 自带 24）
                 ToastStack(toasts: store.toasts)
+                    .padding(.bottom, 16)
                     .animation(.spring(duration: 0.35), value: store.toasts.map(\.id))
             }
             .animation(.spring(duration: 0.3), value: router.sidebarOpen)
@@ -70,11 +72,7 @@ struct PadShell: View {
                 if empty {
                     AtlasEmptyCard()
                 } else {
-                    MilestonePlaceholder(icon: PadSection.atlas.icon, title: "知识地图", milestone: "M2 · T-U2 / T-U3")
-                        .padding(.leading, leading)
-                }
-                if router.inboxOpen && !empty {
-                    PadInboxPanelShell()
+                    PadAtlas()
                 }
             }
         case .matrix:
@@ -103,36 +101,6 @@ struct PadShell: View {
                 }
             }
         }
-    }
-}
-
-/// 待整理面板外壳（检查器位置：右 14、上 46、宽 360）；卡片内容在 M2（T-U4）完成
-struct PadInboxPanelShell: View {
-    @Environment(LibraryStore.self) private var store
-    @Environment(ShellRouter.self) private var router
-    var body: some View {
-        GeometryReader { geo in
-            let portrait = geo.size.height > geo.size.width
-            VStack(alignment: .leading, spacing: 0) {
-                HStack {
-                    Text("待整理 · \(store.pendingDocs.count)").font(.headline)
-                    Spacer()
-                    Button { router.inboxOpen = false } label: { Image(systemName: "xmark") }
-                        .buttonStyle(V3IconButtonStyle(size: 36, background: V3.fill3))
-                        .accessibilityLabel("关闭待整理")
-                }
-                Text("新导入的文献已由 AI 文献管理员编目，确认归档位置即可。")
-                    .font(.footnote).foregroundStyle(V3.label2).padding(.top, 4).padding(.bottom, 8)
-                Text("开发中 · M2 · T-U4").font(.subheadline).foregroundStyle(V3.label2)
-                    .frame(maxWidth: .infinity).padding(.vertical, 30)
-            }
-            .padding(18)
-            .frame(width: portrait ? geo.size.width - 28 : V3.Pad.inspectorWidth)
-            .v3Panel()
-            .offset(x: portrait ? 14 : geo.size.width - 14 - V3.Pad.inspectorWidth,
-                    y: portrait ? geo.size.height - 96 - 220 : V3.Pad.sideTop)
-        }
-        .ignoresSafeArea()
     }
 }
 
@@ -177,6 +145,7 @@ struct PadSidebar: View {
                 .font(.system(size: 15))
                 .padding(.horizontal, 4).padding(.bottom, 10)
                 .onChange(of: router.searchText) { _, v in router.searchActive = !v.isEmpty }
+                .onChange(of: router.searchFocusTick) { _, _ in searchFocused = true }
 
             ForEach(PadSection.allCases) { s in
                 navItem(icon: s.icon, title: s.title, on: router.section == s && !router.inboxOpen && !router.searchActive) {
@@ -321,6 +290,47 @@ struct ReaderEmptyCard: View {
             Button { showMenu = true } label: { Label("导入文献", systemImage: "plus") }
                 .buttonStyle(V3ButtonStyle(filled: true))
                 .popover(isPresented: $showMenu) { ImportMenuContent().environment(router) }
+        }
+    }
+}
+
+/// 知识地图屏（§4.2）：画布 + 检查器 / 待整理面板 + Dock
+struct PadAtlas: View {
+    @Environment(LibraryStore.self) private var store
+    @Environment(ShellRouter.self) private var router
+
+    var body: some View {
+        GeometryReader { geo in
+            let portrait = geo.size.height > geo.size.width
+            let w = geo.size.width, h = geo.size.height
+            let region = portrait
+                ? CGRect(x: 30, y: 110, width: w - 60, height: h - 96 - 410 - 20 - 110)
+                : CGRect(x: V3.Pad.sideLeft + V3.Pad.sideWidth + 30, y: 96,
+                         width: w - (V3.Pad.sideLeft + V3.Pad.sideWidth + 30) - (14 + V3.Pad.inspectorWidth + 30),
+                         height: h - 96 - V3.Pad.dockBottom - V3.Pad.dockHeight - 30)
+            ZStack(alignment: .topLeading) {
+                AtlasMapView(region: region)
+                if router.inboxOpen {
+                    InspectorSlot(portrait: portrait, size: geo.size) { PadInboxPanel() }
+                } else if let id = router.selectedDoc, let doc = store.data.docs[id] {
+                    InspectorSlot(portrait: portrait, size: geo.size) { PadInspector(doc: doc, portrait: portrait) }
+                        .id(id)
+                }
+                AtlasDock(onSearch: {
+                    router.sidebarOpen = true
+                    router.searchFocusTick += 1
+                })
+                .frame(width: w, height: h - V3.Pad.dockBottom, alignment: .bottom)
+            }
+            .animation(.easeInOut(duration: 0.25), value: router.inboxOpen)
+        }
+        .onAppear(perform: ensureSelection)
+        .onChange(of: store.data.order) { _, _ in ensureSelection() }
+    }
+
+    private func ensureSelection() {
+        if router.selectedDoc.flatMap({ store.data.docs[$0] }) == nil {
+            router.selectedDoc = store.data.order.first { store.data.docs[$0]?.triageStatus == .accepted } ?? store.data.order.first
         }
     }
 }

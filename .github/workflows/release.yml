@@ -5,7 +5,11 @@ on:
     branches: [main]
     tags: ['v*']
     paths:
-      - 'ipad-app/**'
+      - 'ipad-app/Sources/**'
+      - 'ipad-app/FintechLibrary.xcodeproj/**'
+      - 'ipad-app/Info.plist'
+      - 'ipad-app/FintechLibrary.entitlements'
+      - 'ipad-app/ExportOptions.plist'
   workflow_dispatch:
     inputs:
       marketing_version:

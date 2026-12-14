@@ -24,7 +24,7 @@ a { color: var(--tint); }
 :focus-visible { outline: 2px solid var(--tint); outline-offset: 3px; border-radius: 6px; }
 .wrap { max-width: 1160px; margin: 0 auto; padding: 0 28px; }
 .top { display: flex; align-items: center; gap: 12px; padding: 22px 0; font-size: 15px; }
-.top img { width: 34px; height: 34px; border-radius: 9px; }
+.top picture { display: flex; } .top img { width: 34px; height: 34px; }
 .top b { font-weight: 650; margin-right: auto; }
 .top a { color: var(--ink2); text-decoration: none; padding: 10px 4px; }
 .top a:hover { color: var(--tint); }
@@ -108,7 +108,7 @@ footer { padding: 64px 0 70px; color: var(--ink2); font-size: 13.5px; }
 </head>
 <body>
 <div class="wrap">
-  <header class="top"><img src="app/icon.png" alt=""><b data-t="brand">Scholar Hacker</b>
+  <header class="top"><picture><source srcset="app/icon-dark.png" media="(prefers-color-scheme: dark)"><img src="app/icon.png" alt=""></picture><b data-t="brand">Scholar Hacker</b>
     <a class="hide" href="v3-atlas.html" data-zh-only data-t="navProto">Prototype</a><a class="hide" href="https://github.com/songliao/Fintech-Library" data-t="navCode">Source</a><a class="hide" href="#beta" data-t="navBeta">Get the beta</a>
     <button class="lang" id="lang" type="button">中文</button></header>
 

@@ -17,7 +17,8 @@ struct AtlasMapView: View {
 
     var body: some View {
         // T-X7：拖动时只平移整层，节点与连线不重算；松手后再把位移并入 offset
-        AtlasLayer(region: region, small: small, scale: scale * pinch, pan: offset, expanded: $expanded, onFocus: { focus(on: $0) })
+        AtlasLayer(region: region, small: small, scale: scale * pinch, pan: offset,
+                   expandedIDs: expanded, onExpand: { expanded.insert($0) }, onFocus: { focus(on: $0) })
             // 带闭包参数的视图默认每帧都会重算；按数值比较后，拖动期间完全不重算
             .equatable()
             .offset(drag)
@@ -56,7 +57,7 @@ struct AtlasMapView: View {
 /// 地图的连线与节点（不含手势中的位移）
 private struct AtlasLayer: View, Equatable {
     nonisolated static func == (a: AtlasLayer, b: AtlasLayer) -> Bool {
-        a.region == b.region && a.small == b.small && a.scale == b.scale && a.pan == b.pan && a.expanded == b.expanded
+        a.region == b.region && a.small == b.small && a.scale == b.scale && a.pan == b.pan && a.expandedIDs == b.expandedIDs
     }
 
     @Environment(LibraryStore.self) private var store
@@ -65,7 +66,8 @@ private struct AtlasLayer: View, Equatable {
     var small: Bool
     var scale: CGFloat
     var pan: CGSize
-    @Binding var expanded: Set<String>
+    var expandedIDs: Set<String>
+    var onExpand: (String) -> Void
     var onFocus: (String) -> Void
 
     var body: some View {
@@ -74,7 +76,7 @@ private struct AtlasLayer: View, Equatable {
         let layout = AtlasLayout.cached(
             topics: topics.map(\.id),
             docs: docs.map { .init(id: $0.id, topicIds: $0.topicIds ?? []) },
-            region: region, expanded: expanded, nodeScale: small ? 0.6 : 1)
+            region: region, expanded: expandedIDs, nodeScale: small ? 0.6 : 1)
         let s = scale
         let c = CGPoint(x: region.midX, y: region.midY)
         let tf: (CGPoint) -> CGPoint = { p in
@@ -94,7 +96,7 @@ private struct AtlasLayer: View, Equatable {
                 }
             }
             ForEach(layout.folds, id: \.topicId) { f in
-                Button { expanded.insert(f.topicId) } label: {
+                Button { onExpand(f.topicId) } label: {
                     Text("+\(f.hidden.count) more")
                         .font(.v3(small ? 9.5 : 11.5, weight: .semibold, upTo: .xxxLarge))
                         .padding(.horizontal, small ? 5 : 7).padding(.vertical, small ? 1 : 2)

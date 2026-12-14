@@ -83,6 +83,14 @@ figure { margin: 0; }
 .links a { display: flex; gap: 16px; align-items: baseline; padding: 18px 2px; border-bottom: 1px solid var(--line); text-decoration: none; color: var(--ink); }
 .links a b { min-width: 190px; color: var(--tint); }
 .links a span { color: var(--ink2); }
+.beta { display: flex; justify-content: space-between; align-items: center; gap: 56px; margin-top: 22px; }
+.beta ol { list-style: none; counter-reset: s; margin: 0 0 26px; padding: 0; max-width: 620px; }
+.beta li { counter-increment: s; position: relative; padding: 14px 0 14px 52px; color: var(--ink2); }
+.beta li::before { content: counter(s); position: absolute; left: 0; top: 16px; width: 34px; height: 34px; border-radius: 50%; background: var(--soft); color: var(--tint); font-weight: 700; display: grid; place-items: center; }
+.beta li b { display: block; font-size: 17px; color: var(--ink); }
+.qr { flex: none; text-align: center; }
+.qr img { display: block; border-radius: 22px; box-shadow: var(--shadow); margin: 0 auto; }
+.qr figcaption { color: var(--ink2); font-size: 14.5px; margin-top: 14px; }
 footer { padding: 64px 0 70px; color: var(--ink2); font-size: 13.5px; }
 @media (max-width: 860px) {
   .feat, .feat:nth-child(even) { grid-template-columns: 1fr; gap: 26px; }
@@ -90,6 +98,7 @@ footer { padding: 64px 0 70px; color: var(--ink2); font-size: 13.5px; }
   .phones { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .facts { grid-template-columns: 1fr; }
   .stage .ipad { width: 100%; } .stage { padding-bottom: 40px; } .stage .iphone { width: 25%; border-radius: 24px; padding: 4px; } .stage .iphone img { border-radius: 20px; }
+  .qr { display: none; }
   .links a { flex-direction: column; gap: 2px; }
   .ipad { padding: 6px; border-radius: 16px; } .ipad img { border-radius: 11px; }
   .top .hide { display: none; }
@@ -100,13 +109,13 @@ footer { padding: 64px 0 70px; color: var(--ink2); font-size: 13.5px; }
 <body>
 <div class="wrap">
   <header class="top"><img src="app/icon.png" alt=""><b data-t="brand">Scholar Hacker</b>
-    <a class="hide" href="v3-atlas.html" data-zh-only data-t="navProto">Prototype</a><a class="hide" href="https://github.com/songliao/Fintech-Library" data-t="navCode">Source</a>
+    <a class="hide" href="v3-atlas.html" data-zh-only data-t="navProto">Prototype</a><a class="hide" href="https://github.com/songliao/Fintech-Library" data-t="navCode">Source</a><a class="hide" href="#beta" data-t="navBeta">Get the beta</a>
     <button class="lang" id="lang" type="button">中文</button></header>
 
   <div class="hero">
     <h1 data-t="h1">Every paper you read, on one map.</h1>
     <p data-t="sub">Scholar Hacker V3 is a library for research papers on iPad and iPhone. It connects papers, topics and your own notes, and every AI answer shows the page it came from.</p>
-    <div class="cta"><a class="btn fill" href="#tour" data-t="ctaTour">See how it works</a><a class="btn" href="#match" data-t="ctaMatch">Compare with the design</a></div>
+    <div class="cta"><a class="btn fill" href="https://testflight.apple.com/join/bVvZ9PYm" data-t="ctaBeta">Join the beta on TestFlight</a><a class="btn" href="#tour" data-t="ctaTour">See how it works</a><a class="btn" href="#match" data-t="ctaMatch">Compare with the design</a></div>
   </div>
   <div class="stage"><div class="ipad"><img data-shot="atlas" width="1376" height="1032" alt="" fetchpriority="high"></div><div class="iphone"><img data-shot="p-triage" width="402" height="874" alt=""></div></div>
 
@@ -150,6 +159,21 @@ footer { padding: 64px 0 70px; color: var(--ink2); font-size: 13.5px; }
     </div>
   </section>
 
+  <section id="beta">
+    <h2 data-t="betaH">Try the beta on your iPad or iPhone</h2>
+    <div class="beta">
+      <div>
+        <ol>
+          <li><b data-t="b1">Install TestFlight</b><span data-t="b1d">Apple’s free app for trying beta versions.</span> <a href="https://apps.apple.com/app/testflight/id899247664" data-t="b1a">Open in the App Store</a></li>
+          <li><b data-t="b2">Open the invitation</b><span data-t="b2d">Tap the button below on your iPad or iPhone. On a computer, scan the code with the camera instead.</span></li>
+          <li><b data-t="b3">Accept and install</b><span data-t="b3d">Needs iOS or iPadOS 17 or later. AI features use your own DeepSeek or GLM key.</span></li>
+        </ol>
+        <a class="btn fill" href="https://testflight.apple.com/join/bVvZ9PYm" data-t="ctaBeta2">Join the beta on TestFlight</a>
+      </div>
+      <figure class="qr"><img src="app/testflight-qr.svg" id="qr" width="190" height="190" alt=""><figcaption data-t="qrC">Scan with your iPad or iPhone</figcaption></figure>
+    </div>
+  </section>
+
   <section>
     <h2 data-t="moreH">More about V3</h2>
     <div class="links">
@@ -162,9 +186,13 @@ footer { padding: 64px 0 70px; color: var(--ink2); font-size: 13.5px; }
 </div>
 <script>
 const ZH = {
-  title: '学术骇客 V3 · 研究工作台', brand: '学术骇客', navProto: '原型', navCode: '源码',
+  title: '学术骇客 V3 · 研究工作台', brand: '学术骇客', navProto: '原型', navCode: '源码', navBeta: '安装公测版',
   h1: '读过的论文，连成一张图', sub: '学术骇客 V3 是 iPad 和 iPhone 上的论文库。文献、主题和你的笔记连在一起，AI 的每个回答都标出来自哪一页。',
-  ctaTour: '看看怎么用', ctaMatch: '与设计稿对照',
+  ctaBeta: '加入 TestFlight 公测', ctaBeta2: '加入 TestFlight 公测', ctaTour: '看看怎么用',
+  betaH: '在 iPad 或 iPhone 上试用公测版', b1: '安装 TestFlight', b1d: '苹果官方的免费测试版工具。', b1a: '在 App Store 打开',
+  b2: '打开邀请', b2d: '在 iPad 或 iPhone 上点下面的按钮；用电脑看时，拿相机扫二维码。',
+  b3: '接受并安装', b3d: '需要 iOS 或 iPadOS 17 及以上。AI 功能使用你自己的 DeepSeek 或智谱 GLM Key。', qrC: '用 iPad 或 iPhone 扫码',
+  ctaMatch: '与设计稿对照',
   tourH: '从一篇新 PDF，到一个能核对的回答', tourP: '按使用顺序看主要界面。',
   f1n: '待整理', f1h: '新文献进来时已经编好目', f1p: 'AI 读完每篇新导入的文献，写出一句话速览，并建议归入哪个主题，附上置信度和理由。你点「接受」之后才会归档。',
   f2n: '读写分屏', f2h: '把段落拖过去，就是一张知识卡', f2p: '左边读论文，右边是主题笔记。每张卡保留原句、AI 一句话解读和页码，随时能回到原文。',
@@ -200,6 +228,7 @@ function apply() {
   document.querySelectorAll('[data-shot]').forEach(i => { i.src = `app/${zh ? 'zh' : 'en'}/${i.dataset.shot}.webp`; i.alt = ALT[i.dataset.shot][zh ? 1 : 0]; });
   document.querySelectorAll('[data-zh-only]').forEach(e => { e.hidden = !zh; });
   document.querySelector('a[href="#match"]').hidden = !zh;
+  document.getElementById('qr').alt = zh ? 'TestFlight 公测二维码' : 'QR code for the TestFlight beta';
   const b = document.getElementById('lang');
   b.textContent = zh ? 'English' : '中文'; b.lang = zh ? 'en' : 'zh';
 }

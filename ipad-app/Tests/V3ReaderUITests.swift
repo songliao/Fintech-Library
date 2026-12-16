@@ -145,6 +145,24 @@ final class V3ReaderUITests: XCTestCase {
         XCTAssertEqual(raw.count, 0, raw.allElementsBoundByIndex.map(\.label).joined(separator: " | "))
     }
 
+    func testPhoneReflowFormulasRender() throws {
+        guard isPhone else { throw XCTSkip("iPhone only") }
+        try launch(html: "<h2>1. Introduction</h2><p>\(Self.p1)</p>" + Self.formulaCases)
+        button("书库").tap()
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Thermal Equilibrium'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.tap()
+        XCTAssertTrue(app.webViews.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'R1 numbered'")).firstMatch.waitForExistence(timeout: 8))
+        sleep(2)
+        for i in 1...4 {
+            shot("mathfix-iphone-\(i)")
+            app.webViews.firstMatch.swipeUp()
+            sleep(1)
+        }
+        let raw = app.webViews.staticTexts.matching(NSPredicate(format: "label CONTAINS 'begin{' OR label CONTAINS 'end{' OR label CONTAINS '\\\\tag'"))
+        XCTAssertEqual(raw.count, 0, raw.allElementsBoundByIndex.map(\.label).joined(separator: " | "))
+    }
+
     func testPadPortraitReader() throws {
         guard !isPhone else { throw XCTSkip("iPad only") }
         XCUIDevice.shared.orientation = .portrait

@@ -9,7 +9,7 @@ final class V3ReaderUITests: XCTestCase {
     static let p2 = "To mimic the risk factors related to size and book-to-market equity, we form six portfolios from the intersection of two size groups."
 
     /// 复制种子库，并给第一篇文献写一份 AI 重排缓存（UI 测试不联网）
-    private func launch() throws {
+    private func launch(html custom: String? = nil) throws {
         continueAfterFailure = false
         guard let src = ProcessInfo.processInfo.environment["FLIB_SEED_DIR"], !src.isEmpty else {
             throw XCTSkip("需要 FLIB_SEED_DIR 种子目录")
@@ -22,7 +22,7 @@ final class V3ReaderUITests: XCTestCase {
         let first = (seed["order"] as! [String])[0]
         let cache = dir.appendingPathComponent("cache", isDirectory: true)
         try fm.createDirectory(at: cache, withIntermediateDirectories: true)
-        let html = "<h2>1. Introduction</h2><p>\(Self.p1)</p><p>\(Self.p2)</p><p>SMB (small minus big) is the difference between the average return on the three small-stock portfolios and the average return on the three big-stock portfolios.</p>"
+        let html = custom ?? "<h2>1. Introduction</h2><p>\(Self.p1)</p><p>\(Self.p2)</p><p>SMB (small minus big) is the difference between the average return on the three small-stock portfolios and the average return on the three big-stock portfolios.</p>"
         try Data(html.utf8).write(to: cache.appendingPathComponent(first + ".html"))
         let meta: [String: Any] = ["v": 1, "model": "deepseek-chat", "createdAt": 1795609507802, "chunks": 1, "pages": 3,
                                    "chars": html.count, "truncated": false, "figs": [:]]
@@ -111,6 +111,38 @@ final class V3ReaderUITests: XCTestCase {
         button("重排").tap()
         button("返回").tap()
         XCTAssertTrue(text("研究工作台").waitForExistence(timeout: 3))
+    }
+
+    /// 重排里 KaTeX 解析不了的方程组写法（R1–R9），修补后都要渲染成公式，不能露出 TeX 源码
+    static let formulaCases = [
+        #"<h2>2. Formulas</h2><p>R1 numbered rows:</p><p>\[\begin{aligned} r_t &= \alpha + \beta f_t \tag{1} \\ \sigma_t^2 &= \omega + \gamma \epsilon_{t-1}^2 \tag{2}\end{aligned}\]</p>"#,
+        #"<p>R2 next to another formula: we have \[ x = 1 \] and \begin{aligned} a &= b + c \\ d &= e \end{aligned}</p>"#,
+        #"<p>R3 row spacing: \begin{aligned} a &= b \\[4pt] d &= e \end{aligned}</p>"#,
+        #"<p>R4 number after the block: \begin{aligned} E[R_i] &= R_f + \beta_i \lambda \\ \lambda &> 0 \end{aligned} \tag{3}</p>"#,
+        #"<p>R5 less-than:</p><p>\[\begin{aligned} i &<j \\ 0 &<n\le N \end{aligned}\]</p>"#,
+        #"<p>R6 split:</p><p>\[\begin{aligned} u &= v \\<br> w &= z \end{aligned}\]</p><p>\[\begin{aligned} p &= q \\</p><p> s &= t \end{aligned}\]</p>"#,
+        #"<pre>\[\begin{aligned} m &= n \\ k &= l \end{aligned}\]</pre>"#,
+        #"<p>R8 label:</p><p>\[\begin{align} f &= g \label{eq:f} \\ \intertext{and} h &= i \end{align}\]</p>"#,
+        #"<p>R9 cut between chunks: \begin{aligned} y &= \theta x \\ z &= y^2</p>"#,
+    ].joined()
+
+    func testPadReflowFormulasRender() throws {
+        guard !isPhone else { throw XCTSkip("iPad only") }
+        XCUIDevice.shared.orientation = .landscapeLeft
+        try launch(html: "<h2>1. Introduction</h2><p>\(Self.p1)</p>" + Self.formulaCases)
+        button("读写分屏").tap()
+        XCTAssertTrue(contains("AI 重排 · 第").waitForExistence(timeout: 8))
+        XCTAssertTrue(app.webViews.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'R1 numbered'")).firstMatch.waitForExistence(timeout: 8))
+        sleep(2)
+        shot("mathfix-ipad-1")
+        app.webViews.firstMatch.swipeUp()
+        sleep(1)
+        shot("mathfix-ipad-2")
+        app.webViews.firstMatch.swipeUp()
+        sleep(1)
+        shot("mathfix-ipad-3")
+        let raw = app.webViews.staticTexts.matching(NSPredicate(format: "label CONTAINS 'begin{' OR label CONTAINS 'end{' OR label CONTAINS '\\\\tag'"))
+        XCTAssertEqual(raw.count, 0, raw.allElementsBoundByIndex.map(\.label).joined(separator: " | "))
     }
 
     func testPadPortraitReader() throws {

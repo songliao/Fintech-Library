@@ -692,41 +692,13 @@ function appendAiHtml(html, animate) {
   const follow = state.ai.follow && scroll.scrollTop + scroll.clientHeight >= scroll.scrollHeight - 140;
   const div = document.createElement('div');
   div.className = 'ai-chunk' + (animate ? ' in' : '');
-  div.innerHTML = html;
+  div.innerHTML = window.FLMath ? window.FLMath.repairHTML(html) : html;
   renderMathIn(div);
   $('#aiPaper').appendChild(div);
   if (follow) scrollAiProgrammatically(scroll.scrollHeight);
 }
 
-/* ---------- 公式修补：AI 偶尔把方程组写成 KaTeX 渲染不了的形式 ---------- */
-function flFixMathText(s) {
-  s = s.replace(/\\(begin|end)\{(?:align|align\*|alignat|alignedat|gather|gathered|eqnarray|eqnarray\*|split|multline|multline\*|flalign|flalign\*)\}/g,
-    (m, kind) => '\\' + kind + '{aligned}');
-  s = s.replace(/\\begin\{equation\*?\}/g, '\\[').replace(/\\end\{equation\*?\}/g, '\\]');
-  s = s.replace(/\\\\\s*\\end\{aligned\}/g, '\\end{aligned}');
-  s = s.replace(/\\\(([\s\S]*?)\\\)/g,
-    (m, inner) => inner.indexOf('\\begin{aligned}') >= 0 ? '\\[' + inner + '\\]' : m);
-  if (s.indexOf('\\begin{aligned}') >= 0 && s.indexOf('\\[') < 0 && s.indexOf('$$') < 0) {
-    s = s.replace(/(\\begin\{aligned\}[\s\S]*?\\end\{aligned\})/g, '\\[$1\\]');
-  }
-  return s;
-}
-
-function flNormalizeMath(root) {
-  if (!root || !root.ownerDocument) return;
-  const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT, null, false);
-  const nodes = [];
-  let n;
-  while ((n = walker.nextNode())) {
-    const p = n.parentElement;
-    if (p && p.closest && p.closest('.katex')) continue;
-    if (n.nodeValue.indexOf('\\begin') >= 0 || n.nodeValue.indexOf('\\(') >= 0) nodes.push(n);
-  }
-  for (const node of nodes) {
-    const fixed = flFixMathText(node.nodeValue);
-    if (fixed !== node.nodeValue) node.nodeValue = fixed;
-  }
-}
+/* ---------- 公式修补在 math-repair.js（与 iPad 的 MathRepair.js 逐字相同） ---------- */
 
 function flFitMath(root) {
   const list = root.querySelectorAll ? root.querySelectorAll('.katex-display') : [];
@@ -745,7 +717,7 @@ function flFitMath(root) {
 function renderMathIn(el) {
   if (!window.renderMathInElement) return;
   try {
-    flNormalizeMath(el);
+    if (window.FLMath) window.FLMath.normalize(el);
     renderMathInElement(el, {
       delimiters: [
         { left: '\\[', right: '\\]', display: true },

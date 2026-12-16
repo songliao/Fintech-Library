@@ -742,6 +742,12 @@ a { color: inherit; text-decoration: none; }
   padding: 2px 9px; border-radius: 999px;
   font-family: var(--mono); font-size: 11px; color: var(--gold); letter-spacing: 0.02em;
 }
+/* 每行各有编号（align*）时 KaTeX 把编号排成一列：药丸画在每个编号上，而不是整列一个 */
+.ai-paper .katex .tag:has(.vlist-t) { border: 0; background: none; padding: 0; }
+.ai-paper .katex .tag .vlist-t .mord.text {
+  border: 1px solid rgba(215, 165, 72, 0.55); background: rgba(215, 165, 72, 0.08);
+  padding: 1px 9px; border-radius: 999px;
+}
 .ai-badge.engine { color: var(--cyan); border-color: rgba(111, 185, 198, 0.4); background: rgba(111, 185, 198, 0.08); }
 .ai-state { display: grid; place-items: center; padding: 30px 20px 80px; }
 .ai-err-card {
@@ -824,6 +830,8 @@ a { color: inherit; text-decoration: none; }
 .theme-light .ai-figure .fig-desc { color: #6b7688; }
 .theme-light .fig-src { color: #2f5fd0; border-bottom-color: rgba(47, 95, 208, 0.5); }
 .theme-light .ai-paper .katex .tag { border-color: rgba(47, 95, 208, 0.5); background: rgba(47, 95, 208, 0.08); color: #2f5fd0; }
+.theme-light .ai-paper .katex .tag:has(.vlist-t) { background: none; }
+.theme-light .ai-paper .katex .tag .vlist-t .mord.text { border-color: rgba(47, 95, 208, 0.5); background: rgba(47, 95, 208, 0.08); }
 .theme-light .ai-badge.engine { color: #0e7c86; border-color: rgba(14, 124, 134, 0.4); background: rgba(14, 124, 134, 0.08); }
 .theme-light .ai-paper code { color: #0b6470; background: rgba(14, 124, 134, 0.1); }
 .theme-light .ai-paper th, .theme-light .ai-paper td { border-color: rgba(60, 74, 96, 0.3); }

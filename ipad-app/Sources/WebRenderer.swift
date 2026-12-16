@@ -412,9 +412,10 @@ final class ReaderSchemeHandler: NSObject, WKURLSchemeHandler {
                 bundle.appendingPathComponent((path as NSString).lastPathComponent),
             ]
         case "web":
+            let file = path.hasSuffix("math-repair.js") ? "MathRepair.js" : "ReaderBoot.js"
             candidates = [
-                bundle.appendingPathComponent("ReaderBoot.js"),
-                bundle.appendingPathComponent("Seed/ReaderBoot.js"),
+                bundle.appendingPathComponent(file),
+                bundle.appendingPathComponent("Seed/" + file),
             ]
         case "figs":
             let rel = path.hasPrefix("/") ? String(path.dropFirst()) : path
@@ -638,7 +639,9 @@ struct ReaderWebView: UIViewRepresentable {
 
 enum ReaderContent {
     /// 回填图版与「原文第 N 页」链接，与 web 端 applyFigures 行为一致。
-    static func prepare(_ html: String, meta: AICacheMeta?, id: String) -> String {
+    static func prepare(_ raw: String, meta: AICacheMeta?, id: String) -> String {
+        // 网页存档是原网页正文，里面的代码示例不能被当成公式改写；只修 AI 重排的输出
+        let html = meta?.model == "web-import" ? raw : MathRepair.repairHTML(raw)
         guard let re = try? NSRegularExpression(pattern: "<figure\\b[^>]*data-page=\"(\\d{1,4})\"[^>]*>") else { return html }
         let ns = html as NSString
         let matches = re.matches(in: html, range: NSRange(location: 0, length: ns.length))
@@ -764,6 +767,7 @@ enum ReaderContent {
         <body><article id="paper">\(lead(doc, kicker: kicker, showAbstract: showAbstract))\(body)</article>
         <script src="flib://katex/katex.min.js"></script>
         <script src="flib://katex/auto-render.min.js"></script>
+        <script src="flib://web/math-repair.js"></script>
         <script src="flib://web/boot.js"></script>
         </body></html>
         """
@@ -809,6 +813,8 @@ enum ReaderContent {
     .katex{font-size:1.06em}
     .katex-display{margin:1.1em 0;max-width:100%;overflow-x:auto;overflow-y:hidden;padding:2px 0;-webkit-overflow-scrolling:touch}
     .katex .tag{border:1px solid rgba(215,165,72,.5);background:rgba(215,165,72,.08);padding:2px 9px;border-radius:999px;font-family:Menlo,Consolas,monospace;font-size:11px;color:#d7a548}
+    .katex .tag:has(.vlist-t){border:0;background:none;padding:0}
+    .katex .tag .vlist-t .mord.text{border:1px solid rgba(215,165,72,.5);background:rgba(215,165,72,.08);padding:1px 9px;border-radius:999px}
     .ai-figure{margin:1.4em 0;padding:14px 16px;border:1px solid rgba(111,185,198,.3);border-radius:12px;background:rgba(111,185,198,.06)}
     .fig-imgs{display:flex;flex-direction:column;gap:10px;margin-bottom:12px}
     .fig-imgs img{display:block;max-width:100%;height:auto;border-radius:8px;background:#fff;padding:6px;border:1px solid rgba(148,163,190,.25)}
@@ -853,6 +859,8 @@ enum ReaderContent {
     body tr:nth-child(even) td{background:rgba(60,74,96,.04)}
     body hr{border-top-color:rgba(60,74,96,.22)}
     body .katex .tag{border-color:rgba(47,95,208,.45);background:rgba(47,95,208,.07);color:#24469f}
+    body .katex .tag:has(.vlist-t){background:none}
+    body .katex .tag .vlist-t .mord.text{border-color:rgba(47,95,208,.45);background:rgba(47,95,208,.07)}
     body .ai-figure{border-color:rgba(14,116,117,.28);background:rgba(47,95,208,.04)}
     body .fig-imgs img{border-color:rgba(60,74,96,.2)}
     body .ai-figure figcaption{color:#0e7475}
@@ -917,12 +925,13 @@ enum ReaderContent {
         let katexJS = bundledAsset("katex.min.js").flatMap { String(data: $0, encoding: .utf8) }
         let autoJS = bundledAsset("auto-render.min.js").flatMap { String(data: $0, encoding: .utf8) }
         let bootJS = bundledAsset("ReaderBoot.js").flatMap { String(data: $0, encoding: .utf8) }
+        let mathJS = MathRepair.source ?? ""
 
         let head: String
         let tail: String
         if let katexCSS, let katexJS, let autoJS, let bootJS {
             head = "<style>\(inlineKatexFonts(katexCSS))</style>"
-            tail = inlineScript(katexJS) + inlineScript(autoJS) + inlineScript(bootJS)
+            tail = inlineScript(katexJS) + inlineScript(autoJS) + inlineScript(mathJS) + inlineScript(bootJS)
         } else {
             head = "<link rel=\"stylesheet\" href=\"https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.css\">"
             tail = """
